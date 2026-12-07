@@ -25,7 +25,7 @@ use ImportProof;
 use PAR;
 my $data = PAR::read_file('share/message.txt') // die 'Missing packaged resource';
 open my $marker, '>', $ARGV[0] or die $!;
-print {$marker} ImportProof::text(), "\n", $data;
+print {$marker} ImportProof::text(), " edited=", ImportProof::edited(), "\n", $data;
 close $marker or die $!;
 APP
 die 'Cannot build ZIP fixture' unless $zip->writeToFileNamed($archive) == Archive::Zip::AZ_OK();
@@ -91,7 +91,7 @@ my $main_loop = \&Wx::App::MainLoop;
                 die $window->{txt_cmd_io}->GetValue if $1;
                 my $text = $window->_current_makefile_text;
                 die "Missing lib or share: $text" unless $text =~ /-I "[^"]+\/lib"/
-                    && $text =~ /--addfile "[^"]+\/share;share"/;
+                    && $text =~ /--addfile "share"/;
                 die 'Could not write Makefile' unless $window->_write_makefile_file($makefile, $text);
                 $window->{_makefile_saved_path} = $makefile;
                 $window->run_makefile_file;
@@ -106,7 +106,7 @@ my $main_loop = \&Wx::App::MainLoop;
                 local $ENV{PATH} = "$ENV{SystemRoot}\\System32;$ENV{SystemRoot}";
                 system { $exe } $exe, $marker;
                 die 'EXE cannot read package resources' unless $window->_read_text_file($marker)
-                    =~ /\Alocal module loaded\r?\nbundled resource\r?\n\z/;
+                    =~ /\Alocal module loaded edited=1\r?\nbundled resource\r?\n\z/;
                 print "Imported source opened offline and packaged with $^X. Local code and share data loaded from the EXE.\n";
                 $exit = 0;
                 $timer->Stop;

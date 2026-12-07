@@ -1895,7 +1895,7 @@ sub import_project_source {
         return;
     }
 
-    my $staging = eval { File::Temp->newdir('.martha-import-XXXXXX', DIR => $parent) };
+    my $staging = eval { File::Temp->newdir('.martha-import-XXXXXX', DIR => $parent, CLEANUP => 0) };
     if (!$staging) {
         Wx::MessageBox("Cannot create a staging folder:\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $self);
         return;
@@ -1903,13 +1903,21 @@ sub import_project_source {
     my $progress = Wx::ProgressDialog->new('Import Project Source', 'Downloading or reading the archive...',
         100, $self, wxPD_APP_MODAL | wxPD_CAN_ABORT);
     my $cancel = Thread::Queue->new();
-    my $worker = threads->create(sub {
+    my $worker = eval { threads->create(sub {
         my ($input, $folder, $cancel) = @_;
         my $result = eval { App::Martha::SourceImport::stage($input, $folder, sub {
             die "Import canceled.\n" if $cancel->pending;
         }) };
         return $result || { error => "$@" };
-    }, $input, "$staging", $cancel);
+    }, $input, "$staging", $cancel) };
+    my $worker_error = $@;
+    # Only the GUI thread may remove the staged files.
+    $staging->unlink_on_destroy(1);
+    if (!$worker) {
+        $progress->Destroy;
+        Wx::MessageBox("Unable to start import:\n$worker_error", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        return;
+    }
     until ($worker->is_joinable) {
         if (!$cancel->pending && !$progress->Pulse('Reading and preparing the source files...')) {
             $cancel->enqueue(1);
@@ -1924,9 +1932,10 @@ sub import_project_source {
         return;
     }
 
-    my @choices = (@{$result->{programs}}, 'Choose a different file later');
-    my $entry = '';
-    if (@choices > 1) {
+    my @programs = @{$result->{programs}};
+    my $entry = @programs == 1 ? $programs[0] : '';
+    if (@programs > 1) {
+        my @choices = (@programs, 'Choose a different file later');
         my $program = Wx::SingleChoiceDialog->new($self, 'Choose the program to package',
             'Import Project Source', \@choices);
         $program->SetSelection(0);
@@ -2489,7 +2498,7 @@ sub run_pp_autolink {
         my $lib = File::Spec->catdir($root, 'lib');
         my $share = File::Spec->catdir($root, 'share');
         push @source_options, '-I', $lib if -d $lib;
-        push @source_options, '--addfile', "$share;share" if -d $share;
+        push @source_options, '--addfile', 'share' if -d $share;
         eval { _pcdem_arg($_) for $root, $script, @source_options };
         if ($@) {
             Wx::MessageBox("$@", 'Find DLLs', wxOK | wxICON_ERROR, $self);
@@ -2671,6 +2680,7 @@ sub run_pp_autolink {
 
             my $source_for_make = $script_path;
             $source_for_make =~ s{\\}{/}g;
+            $source_for_make =~ s/\$/\$\$/g if $root;
             $wxpar .= qq{ "$source_for_make" --gui};
 
             $qref->enqueue("\n=== Makefile with wxpar command ===\n\n");
