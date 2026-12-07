@@ -7,14 +7,14 @@ Run `martha` in a wxPerl-enabled Strawberry Perl environment to open the Windows
 In the selected PGDEM environment's command prompt, install the release and create a working copy in a new directory:
 
 ```bat
-perl -S cpanm https://github.com/The-Perl-Cottage-Guild/Martha/releases/download/v0.003/App-Martha-0.003.tar.gz
+perl -S cpanm https://github.com/The-Perl-Cottage-Guild/Martha/releases/download/v0.004/App-Martha-0.004.tar.gz
 perl -MApp::Martha -MWx -e "print qq(Perl: $^X\nMartha: $App::Martha::VERSION at $INC{'App/Martha.pm'}\nWx: $Wx::VERSION\n)"
 martha --example roundtrip
 cd roundtrip
 perl app.pl
 ```
 
-Click **Click me**. The status changes from **Ready** to **Button clicked**. Close the app before the next run.
+Click **Click me**. The status changes from **Ready** to **Button clicked**. Drag the window by its title bar. Close it with the title-bar **X** or **Alt+F4** to return to the same prompt.
 
 | File | What to do with it |
 | --- | --- |
@@ -25,3 +25,33 @@ Click **Click me**. The status changes from **Ready** to **Button clicked**. Clo
 In wxGlade, select the button in the tree. Change its label to **Try it again** and its sizer border from **8** to **20**. Keep the event name `on_click`. Save the design and choose **Generate Code**. You can also generate from the saved design with `wxglade -g perl demo.wxg`. Run `perl app.pl` again. The button moves and takes its new caption. Clicking it still updates the status.
 
 For a new event, name the handler in wxGlade and implement that method in the subclass in `app.pl`. The checked-in example includes the initial generated frame, so the first run only needs the selected Perl and Wx.
+
+## Edit Martha's own interface
+
+Open `wxglade-files/martha.wxg` from the source checkout in wxGlade 1.1.1.
+Keep **Overwrite existing sources** off and **Mark generated blocks** on.
+Martha installs as `bin/martha`, and wxGlade writes the application as
+`bin/martha.pl`. From the source checkout root, seed that output with the
+current code before generating:
+
+```bat
+copy bin\martha bin\martha.pl
+```
+
+Change a widget in wxGlade, save the design, and choose **Generate Code**.
+To review the changes, compare the generated file with `bin/martha`:
+
+```bat
+fc bin\martha bin\martha.pl
+perl bin\martha.pl
+```
+
+After review, copy the generated file back to `bin/martha` and remove the
+temporary `bin/martha.pl` before building the distribution. Track the design
+and the reviewed Perl changes together.
+
+Make layout and event-binding changes in wxGlade. Write behavior in a text
+editor or with an AI assistant, outside the `# begin wxGlade` and
+`# end wxGlade` blocks. Leave the event-handler marker lines in place and
+write the handler body outside them. The same convention applies to the
+example, where `app.pl` keeps the behavior in a separate file.

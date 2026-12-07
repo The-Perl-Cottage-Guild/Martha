@@ -8,6 +8,22 @@
 use strict;
 use warnings;
 
+# Creating an example only copies files. Handle it before loading the GUI.
+BEGIN {
+    if (@ARGV && $ARGV[0] eq '--example') {
+        die "Usage: martha --example NEW_DIRECTORY\n" unless @ARGV == 2;
+        require App::Martha;
+        require File::Spec;
+        my $directory = File::Spec->rel2abs(App::Martha::create_example($ARGV[1]));
+        my $enter = $^O eq 'MSWin32' ? 'cd /d' : 'cd';
+        print "Created the Martha example in $directory\n";
+        print "Run it from this prompt:\n  $enter \"$directory\"\n  perl app.pl\n";
+        print "Close the example with the title-bar X or Alt+F4 to return here.\n";
+        print "Open demo.wxg in wxGlade to change the layout. Edit app.pl for button behavior.\n";
+        exit 0;
+    }
+}
+
 use Wx;
 use threads;
 use Thread::Queue;
@@ -3069,14 +3085,6 @@ sub OnInit {
 # end of class MyApp
 
 package main;
-
-if (@ARGV && $ARGV[0] eq '--example') {
-    die "Usage: martha --example NEW_DIRECTORY\n" unless @ARGV == 2;
-    require App::Martha;
-    my $directory = App::Martha::create_example($ARGV[1]);
-    print "Created $directory. Open demo.wxg in wxGlade, edit app.pl for behavior, and run perl app.pl.\n";
-    exit 0;
-}
 
 my $app = MyApp->new();
 $app->MainLoop();
