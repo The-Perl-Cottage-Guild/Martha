@@ -5,6 +5,7 @@ use warnings;
 
 use Archive::Tar ();
 use Archive::Zip ();
+use Compress::Raw::Zlib ();
 use Digest::SHA ();
 use File::Basename qw(dirname);
 use File::Find ();
@@ -68,8 +69,22 @@ sub _extract {
                 if $mode && $mode != 0100000 && $mode != 0040000;
             $write_member->($member->fileName, $member->isDirectory, $member->uncompressedSize, sub {
                 my ($output) = @_;
-                die "Corrupt ZIP entry: " . $member->fileName . "\n"
-                    unless $member->extractToFileHandle($output) == Archive::Zip::AZ_OK();
+                my $error = "Corrupt ZIP entry: " . $member->fileName . "\n";
+                my ($expected_size, $expected_crc) = ($member->uncompressedSize, $member->crc32);
+                my ($count, $crc) = (0, 0);
+                $member->desiredCompressionMethod(Archive::Zip::COMPRESSION_STORED());
+                die $error unless $member->rewindData == Archive::Zip::AZ_OK();
+                while (!$member->readIsDone) {
+                    $check->();
+                    my ($chunk, $status) = $member->readChunk(65536);
+                    die $error unless $status == Archive::Zip::AZ_OK() || $status == Archive::Zip::AZ_STREAM_END();
+                    die $error if ($count += length($$chunk)) > $expected_size;
+                    $crc = Compress::Raw::Zlib::crc32($$chunk, $crc);
+                    print {$output} $$chunk or die "Cannot write ZIP entry: $!\n";
+                    last if $status == Archive::Zip::AZ_STREAM_END();
+                }
+                $member->endRead;
+                die $error unless $count == $expected_size && $crc == $expected_crc;
             });
         }
     } elsif ($magic =~ /\A\x1f\x8b/) {
@@ -114,7 +129,7 @@ sub stage {
         $archive = File::Spec->catfile($staging, 'download');
         open my $file, '>:raw', $archive or die "Cannot stage download: $!\n";
         my $http = HTTP::Tiny->new(
-            timeout => 15, verify_SSL => 1, max_redirect => 0, max_size => MAX_ARCHIVE,
+            timeout => 15, verify_SSL => 1, max_redirect => 0, max_size => 65536,
             SSL_options => { SSL_ca_file => Mozilla::CA::SSL_ca_file() },
         );
         my ($url, $size) = ($source, 0);

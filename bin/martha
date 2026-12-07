@@ -2571,7 +2571,14 @@ sub run_pp_autolink {
             return;
         }
 
-        my @cmd = qw(-c -o tmp.exe);
+        my $scan_dir = $root ? eval { File::Temp->newdir('martha-scan-XXXXXX', TMPDIR => 1) } : undef;
+        if ($root && !$scan_dir) {
+            $qref->enqueue("[worker][error] Cannot create a temporary scan directory: $@\n");
+            $qref->enqueue({ type => 'DONE', exit_code => 1 });
+            return;
+        }
+        my $scan_exe = $scan_dir ? File::Spec->catfile("$scan_dir", 'scan.exe') : 'tmp.exe';
+        my @cmd = ('-c', '-o', $scan_exe);
         push @cmd, @source_options;
         my @explicit_wx_paths;
 
