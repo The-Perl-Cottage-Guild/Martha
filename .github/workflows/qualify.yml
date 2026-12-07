@@ -1,5 +1,7 @@
 name: Qualify Martha application icon
-on: [push]
+on:
+  push:
+    branches: [martha-0.005]
 permissions:
   contents: read
 jobs:
@@ -71,3 +73,17 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python qa/icon-check.py
           exit $LASTEXITCODE
+      - name: Install and inspect the branded application
+        shell: pwsh
+        run: |
+          python qa/installer-check.py
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: martha-0.005-windows-review
+          path: |
+            *.png
+            *.log
+            Installer Project Space/branding.iss
+            Artwork Offline/branding.iss
