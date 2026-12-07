@@ -16,6 +16,11 @@
                         <handler>select_perl_script</handler>
                     </item>
                     <item>
+                        <label>Import Project Source...</label>
+                        <name>menu_import_source</name>
+                        <handler>import_project_source</handler>
+                    </item>
+                    <item>
                         <label>New Project</label>
                         <name>menu_new_project</name>
                         <handler>start_new_project</handler>

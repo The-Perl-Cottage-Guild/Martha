@@ -89,3 +89,22 @@ compile it. Update Preview regenerates the script from the project settings.
 Setup asks about running applications by default. Legacy projects that used
 force close can keep their saved script for inspection, and compiling a script
 that still contains the force-close command asks for confirmation.
+
+## Import a project archive
+
+In Martha, choose **File → Import Project Source…**. Paste the HTTPS download
+link for a ZIP or tar.gz archive, or use **Browse…** to choose a local archive.
+Choose the parent folder and name the new working directory. If the archive
+contains one top-level directory, Martha opens that directory as the project.
+Choose the program to package or select it later with **Open Perl Source**.
+
+Martha saves a project file in the new folder and remembers the source location
+and SHA-256 of the archive. Use **Open Project** to reopen the local copy
+offline. Edit the extracted files in place. Martha's import does not run
+build scripts or install dependencies.
+
+For imported projects, **Find DLLs** uses the project root and includes its
+local `lib/` in the module search path. It adds `share/` to the PAR payload
+when present. The packaged application can read those files with
+`PAR::read_file('share/filename')`. The generated build defaults to
+`Martha.mk`, leaving the project's own Makefile available for upstream builds.

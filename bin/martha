@@ -37,6 +37,7 @@ use File::Spec;
 use Cwd qw(abs_path getcwd);
 use File::Basename ();   # NOTE: we fully-qualify dirname/basename inside package MyFrame
 use JSON::PP ();
+use File::Temp ();
 
 # begin wxGlade: dependencies
 # end wxGlade
@@ -58,7 +59,7 @@ use constant {
     TAB_INNO     => 2,
     TAB_CREDITS  => 3,
 
-    PROJECT_FORMAT_VERSION => 3,
+    PROJECT_FORMAT_VERSION => 4,
 };
 
 sub new {
@@ -86,6 +87,7 @@ sub new {
     my $wxglade_tmp_menu;
     $wxglade_tmp_menu = Wx::Menu->new();
     $self->{Open} = $wxglade_tmp_menu->Append(wxID_ANY, "Open Perl Source ...", "");
+    $self->{menu_import_source} = $wxglade_tmp_menu->Append(wxID_ANY, "Import Project Source...", "");
     $self->{menu_new_project} = $wxglade_tmp_menu->Append(wxID_ANY, "New Project", "");
     $self->{menu_open_project} = $wxglade_tmp_menu->Append(wxID_ANY, "Open Project ...", "");
     $self->{menu_save_project} = $wxglade_tmp_menu->Append(wxID_ANY, "Save Project", "");
@@ -577,6 +579,7 @@ sub new {
     
     $self->Layout();
     Wx::Event::EVT_MENU($self, $self->{Open}->GetId, $self->can('select_perl_script'));
+    Wx::Event::EVT_MENU($self, $self->{menu_import_source}->GetId, $self->can('import_project_source'));
     Wx::Event::EVT_MENU($self, $self->{menu_new_project}->GetId, $self->can('start_new_project'));
     Wx::Event::EVT_MENU($self, $self->{menu_open_project}->GetId, $self->can('load_project_file'));
     Wx::Event::EVT_MENU($self, $self->{menu_save_project}->GetId, $self->can('save_project_file'));
@@ -745,7 +748,7 @@ sub _is_absolute_path {
 sub _project_root_path {
     my ($self) = @_;
 
-    my $root = _trim($self->{_proj_root});
+    my $root = _trim($self->{_source_root}) || _trim($self->{_proj_root});
     return $root if $root;
 
     my $script = $self->{perl_script_path}
@@ -1279,7 +1282,12 @@ sub _compute_project_layout_from_script {
     my $script_abs = _safe_abs($script_path);
     return if !$script_abs;
 
-    my $proj_root = File::Basename::dirname($script_abs);
+    my $proj_root = _trim($self->{_source_root}) || File::Basename::dirname($script_abs);
+    if ($self->{_source_root} && !_pcdem_inside($proj_root, $script_abs)) {
+        $self->{_source_root} = '';
+        $self->{_source_origin} = undef;
+        $proj_root = File::Basename::dirname($script_abs);
+    }
 
     $self->{_script_abs}    = $script_abs;
     $self->{_proj_root}     = $proj_root;
@@ -1617,6 +1625,8 @@ sub _project_state_hash {
         version             => PROJECT_FORMAT_VERSION,
         selected_tab        => ($self->{notebook_1} ? $self->{notebook_1}->GetSelection : TAB_GENERAL),
         perl_script_path    => ($self->{perl_script_path}->GetValue // ''),
+        source_root         => ($self->{_source_root} // ''),
+        source_origin       => $self->{_source_origin},
         makefile_saved_path => ($self->{_makefile_saved_path} // ''),
         makefile_text       => $self->_current_makefile_text(),
         iss_saved_path      => ($self->{_iss_saved_path} // ''),
@@ -1650,6 +1660,11 @@ sub _apply_project_state {
     $data ||= {};
     my $version = $data->{version} // 1;
 
+    $self->{_source_root} = _trim($data->{source_root});
+    $self->{_source_origin} = $data->{source_origin};
+    $self->{_proj_root} = '';
+    $self->{_installer_dir} = '';
+    $self->{_script_abs} = '';
     my $script = _trim($data->{perl_script_path});
     $self->{perl_script_path}->ChangeValue($script);
 
@@ -1806,6 +1821,159 @@ sub show_license_dialog {
     # end wxGlade
 }
 
+sub import_project_source {
+    my ($self, $event) = @_;
+    # wxGlade: MyFrame::import_project_source <event_handler>
+    # end wxGlade
+
+    require App::Martha::SourceImport;
+
+    my $dialog = Wx::Dialog->new($self, wxID_ANY, 'Import Project Source');
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $initial_parent = $self->{_last_import_parent} // Wx::StandardPaths::Get()->GetDocumentsDir;
+    $initial_parent = Cwd::getcwd() unless -d $initial_parent;
+    my @fields;
+    for my $field (
+        ['HTTPS archive URL or local ZIP or tar.gz', ''],
+        ['Parent folder', $initial_parent],
+        ['New folder name (optional)', ''],
+    ) {
+        my ($label, $initial) = @$field;
+        $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $label), 0, wxALL, 8);
+        my $control = Wx::TextCtrl->new($dialog, wxID_ANY, $initial, wxDefaultPosition, [420, -1]);
+        my $row = Wx::BoxSizer->new(wxHORIZONTAL);
+        $row->Add($control, 1, wxEXPAND);
+        push @fields, $control;
+        if (@fields < 3) {
+            my $pick_source = @fields == 1;
+            my $browse = Wx::Button->new($dialog, wxID_ANY, 'Browse...');
+            $row->Add($browse, 0, wxLEFT, 8);
+            Wx::Event::EVT_BUTTON($dialog, $browse->GetId, sub {
+                my $picker = $pick_source
+                    ? Wx::FileDialog->new($dialog, 'Open Source Archive', '', '',
+                        'Source archives (*.zip;*.tar.gz;*.tgz)|*.zip;*.tar.gz;*.tgz', wxFD_OPEN | wxFD_FILE_MUST_EXIST)
+                    : Wx::DirDialog->new($dialog, 'Choose Parent Folder', $control->GetValue,
+                        wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+                $control->ChangeValue($picker->GetPath) if $picker->ShowModal == wxID_OK;
+                $picker->Destroy;
+            });
+        }
+        $layout->Add($row, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
+    }
+    $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
+    $dialog->SetSizerAndFit($layout);
+    my $import = $dialog->FindWindow(wxID_OK);
+    $import->SetLabel('Import');
+    $import->SetDefault;
+    $fields[0]->SetFocus;
+    my $accepted = $dialog->ShowModal == wxID_OK;
+    my ($input, $parent, $folder) = map { _trim($_->GetValue) } @fields;
+    $dialog->Destroy;
+    return unless $accepted && length $input;
+    unless ($input =~ m{\Ahttps://}i || -f $input) {
+        Wx::MessageBox('Enter an HTTPS archive URL or choose a local archive.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    unless (-d $parent) {
+        Wx::MessageBox('Choose an existing parent folder.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    $parent = Cwd::abs_path($parent) || $parent;
+
+    my $name = $input;
+    $name =~ s/[?#].*\z// if $name =~ m{\Ahttps://}i;
+    $name = File::Basename::basename($name);
+    $name =~ s/\.(?:zip|tar\.gz|tgz)\z//i;
+    $name =~ s/[^a-zA-Z0-9._-]+/-/g;
+    $name = 'imported-project' if $name !~ /[a-zA-Z0-9]/;
+    $name = $folder if length $folder;
+    my $picked;
+    my $target = File::Spec->catdir($parent, $name);
+    my $valid = eval { App::Martha::SourceImport::_member_path($parent, $name) };
+    if (!$valid || $name =~ m{/} || $name eq '.' || -e $target || -l $target) {
+        Wx::MessageBox('Choose a valid folder name that does not already exist.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+
+    my $staging = eval { File::Temp->newdir('.martha-import-XXXXXX', DIR => $parent) };
+    if (!$staging) {
+        Wx::MessageBox("Cannot create a staging folder:\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    my $progress = Wx::ProgressDialog->new('Import Project Source', 'Downloading or reading the archive...',
+        100, $self, wxPD_APP_MODAL | wxPD_CAN_ABORT);
+    my $cancel = Thread::Queue->new();
+    my $worker = threads->create(sub {
+        my ($input, $folder, $cancel) = @_;
+        my $result = eval { App::Martha::SourceImport::stage($input, $folder, sub {
+            die "Import canceled.\n" if $cancel->pending;
+        }) };
+        return $result || { error => "$@" };
+    }, $input, "$staging", $cancel);
+    until ($worker->is_joinable) {
+        if (!$cancel->pending && !$progress->Pulse('Reading and preparing the source files...')) {
+            $cancel->enqueue(1);
+        }
+        select undef, undef, undef, 0.08;
+    }
+    my $result = $worker->join;
+    $progress->Destroy;
+    return if $cancel->pending;
+    if ($result->{error}) {
+        Wx::MessageBox($result->{error}, 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+
+    my @choices = (@{$result->{programs}}, 'Choose a different file later');
+    my $entry = '';
+    if (@choices > 1) {
+        my $program = Wx::SingleChoiceDialog->new($self, 'Choose the program to package',
+            'Import Project Source', \@choices);
+        $program->SetSelection(0);
+        $picked = $program->ShowModal == wxID_OK;
+        my $selection = $program->GetSelection;
+        $program->Destroy;
+        return unless $picked;
+        $entry = $choices[$selection] if $selection >= 0 && $selection < $#choices;
+    }
+
+    if ($self->_project_root_path || $self->{_project_saved_path}) {
+        return unless Wx::MessageBox("Open the imported project now?\nChoose Cancel to return to your current project and save your work.",
+            'Import Project Source', wxOK | wxCANCEL | wxICON_QUESTION, $self) == wxOK;
+    }
+    if (-e $target || -l $target || !rename($result->{root}, $target)) {
+        Wx::MessageBox("Cannot create the new project folder:\n$target", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+
+    my $environment = $self->{_pcdem_environment_id};
+    $self->start_new_project();
+    $self->{_pcdem_environment_id} = $environment;
+    $self->_show_pcdem_environment();
+    $self->{_last_import_parent} = $parent;
+    $self->{_source_root} = $target;
+    $self->{_source_origin} = { location => $input, sha256 => $result->{sha256} };
+    if (length $entry) {
+        my $script = File::Spec->catfile($target, split m{/}, $entry);
+        $self->{perl_script_path}->ChangeValue($script);
+        $self->_compute_project_layout_from_script($script);
+        $self->{_iss_pending_seed} = 1;
+    }
+    $self->_sync_derived_fields();
+
+    my $project = File::Spec->catfile($target, 'martha-project.wxp');
+    my $number = 1;
+    while (-e $project) {
+        $project = File::Spec->catfile($target, 'martha-project-' . $number++ . '.wxp');
+    }
+    if ($self->_save_project_to_path($project)) {
+        $self->_append_io("[project] Imported source into $target\n[project] Saved: $project\n");
+    } else {
+        Wx::MessageBox("Source imported into $target. Use File > Save Project As to save Martha's settings.",
+            'Import Project Source', wxOK | wxICON_INFORMATION, $self);
+    }
+}
+
 sub select_perl_script {
     my ($self, $event) = @_;
     # wxGlade: MyFrame::select_perl_script <event_handler>
@@ -1814,8 +1982,8 @@ sub select_perl_script {
     my $dlg = Wx::FileDialog->new(
         $self,
         "Select Perl Script",
-        "",
-        "",
+        $self->{_source_root} // '',
+        '',
         join('|',
             "Perl source files (*.pl, *.pm, or extensionless)", "*",
             "Perl scripts (*.pl)",                              "*.pl",
@@ -1942,7 +2110,7 @@ sub _resolve_exe_from_makefile {
     my $makefile_path = _trim($self->{_makefile_saved_path});
     return ('', '', 'The Makefile must be saved or loaded from disk before the EXE can be run.') if !$makefile_path;
 
-    my $make_dir = File::Basename::dirname($makefile_path);
+    my $make_dir = $self->{_source_root} || File::Basename::dirname($makefile_path);
 
     my @candidates;
     push @candidates, $exe;
@@ -2058,7 +2226,7 @@ sub load_makefile_file {
     # end wxGlade
 
     my $default_dir  = $self->{_proj_root} || '';
-    my $default_name = 'Makefile';
+    my $default_name = $self->{_source_root} ? 'Martha.mk' : 'Makefile';
 
     if ($self->{_makefile_saved_path}) {
         $default_dir  = File::Basename::dirname($self->{_makefile_saved_path});
@@ -2070,7 +2238,7 @@ sub load_makefile_file {
         "Load Makefile",
         $default_dir,
         $default_name,
-        "Makefile (Makefile)|Makefile|Text files (*.txt)|*.txt|All files (*.*)|*.*",
+        "Makefile (Makefile;*.mk)|Makefile;*.mk|Text files (*.txt)|*.txt|All files (*.*)|*.*",
         Wx::wxFD_OPEN() | Wx::wxFD_FILE_MUST_EXIST()
     );
 
@@ -2139,7 +2307,7 @@ sub save_makefile_file {
     }
 
     my $default_dir  = $self->{_proj_root} || '';
-    my $default_name = 'Makefile';
+    my $default_name = $self->{_source_root} ? 'Martha.mk' : 'Makefile';
 
     if ($self->{_makefile_saved_path}) {
         $default_dir  = File::Basename::dirname($self->{_makefile_saved_path});
@@ -2151,7 +2319,7 @@ sub save_makefile_file {
         "Save Makefile",
         $default_dir,
         $default_name,
-        "Makefile (Makefile)|Makefile|Text files (*.txt)|*.txt|All files (*.*)|*.*",
+        "Makefile (Makefile;*.mk)|Makefile;*.mk|Text files (*.txt)|*.txt|All files (*.*)|*.*",
         Wx::wxFD_SAVE() | Wx::wxFD_OVERWRITE_PROMPT()
     );
 
@@ -2223,7 +2391,13 @@ sub run_makefile_file {
         return;
     }
 
-    my $make_dir = File::Basename::dirname($makefile_path);
+    my $make_dir = $self->{_source_root} || File::Basename::dirname($makefile_path);
+    $makefile_path = File::Spec->rel2abs($makefile_path);
+    my $make_arg = eval { _pcdem_arg($makefile_path) };
+    if ($@) {
+        Wx::MessageBox("$@", 'Run Makefile', wxOK | wxICON_ERROR, $self);
+        return;
+    }
     if (!-d $make_dir) {
         Wx::MessageBox(
             "Makefile directory not found:\n$make_dir",
@@ -2244,7 +2418,7 @@ sub run_makefile_file {
     my $q = $self->{_q};
 
     threads->create(sub {
-        my ($dir, $qref, $env) = @_;
+        my ($dir, $qref, $env, $makefile, $make_arg) = @_;
 
         my $orig = eval { Cwd::getcwd() } || '';
         my $exit = 0;
@@ -2257,7 +2431,8 @@ sub run_makefile_file {
 
         $qref->enqueue("[worker] current directory: $dir\n");
 
-        my $command = $env ? _pcdem_command($env, 'gmake', 'all') : 'gmake all';
+        my $command = $env ? _pcdem_command($env, 'gmake', '-f', $makefile, 'all')
+            : 'gmake -f ' . $make_arg . ' all';
         if (open(my $fh, "$command 2>&1 |")) {
             while (my $line = <$fh>) {
                 $qref->enqueue($line);
@@ -2273,7 +2448,7 @@ sub run_makefile_file {
 
         $qref->enqueue({ type => 'MAKE_DONE', exit_code => $exit });
         return;
-    }, $make_dir, $q, $pcdem)->detach();
+    }, $make_dir, $q, $pcdem, $makefile_path, $make_arg)->detach();
 }
 
 sub run_pp_autolink {
@@ -2306,6 +2481,20 @@ sub run_pp_autolink {
     my $cur = $self->{notebook_1}->GetSelection;
     if (defined($cur) && $cur == TAB_INNO) {
         $self->_seed_iss_fields_from_script();
+    }
+
+    my $root = $self->{_source_root} // '';
+    my @source_options;
+    if ($root) {
+        my $lib = File::Spec->catdir($root, 'lib');
+        my $share = File::Spec->catdir($root, 'share');
+        push @source_options, '-I', $lib if -d $lib;
+        push @source_options, '--addfile', "$share;share" if -d $share;
+        eval { _pcdem_arg($_) for $root, $script, @source_options };
+        if ($@) {
+            Wx::MessageBox("$@", 'Find DLLs', wxOK | wxICON_ERROR, $self);
+            return;
+        }
     }
 
     my $pcdem = eval { $self->_pcdem_build_environment() };
@@ -2350,9 +2539,8 @@ sub run_pp_autolink {
     $self->_sync_derived_fields();
 
     my $q = $self->{_q};
-
     threads->create(sub {
-        my ($script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe) = @_;
+        my ($script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, @source_options) = @_;
 
         $qref->enqueue("[worker] thread started\n\n");
 
@@ -2375,6 +2563,7 @@ sub run_pp_autolink {
         }
 
         my @cmd = qw(-c -o tmp.exe);
+        push @cmd, @source_options;
         my @explicit_wx_paths;
 
         if ($env && ref($env->{nativeModules}) eq 'HASH' &&
@@ -2412,6 +2601,7 @@ sub run_pp_autolink {
         }
         $qref->enqueue("[worker] cmd: $pretty\n");
 
+        $pretty = 'cd /d ' . _pcdem_arg($root) . ' && ' . $pretty if $root;
         my $cmdline = $pretty . ' 2>&1';
         $qref->enqueue("\n=== Finding DLLs and generating Makefile ===\n");
 
@@ -2465,6 +2655,11 @@ sub run_pp_autolink {
                 $wxpar = qq{"$tool"};
             }
             $wxpar .= ' -o "$(STAGED)" -I .';
+            for my $arg (@source_options) {
+                $arg =~ tr{\\}{/};
+                $arg =~ s/\$/\$\$/g;
+                $wxpar .= ' ' . _pcdem_arg($arg);
+            }
             for my $lib (@filtered_libs) {
                 $lib =~ s/^["']|["']$//g;
                 next if !$lib;
@@ -2531,7 +2726,7 @@ EOF
 
         $qref->enqueue({ type => 'DONE', exit_code => $exit });
         return;
-    }, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command)->detach();
+    }, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command, $root, @source_options)->detach();
 }
 
 sub generate_iss_appid_guid {
@@ -3309,6 +3504,8 @@ sub start_new_project {
     $self->{_iss_pending_seed}         = 0;
     $self->{_script_abs}               = '';
     $self->{_proj_root}                = '';
+    $self->{_source_root}              = '';
+    $self->{_source_origin}            = undef;
     $self->{_installer_dir}            = '';
     $self->{_dist_dir}                 = '';
     $self->{_release_dir}              = '';
