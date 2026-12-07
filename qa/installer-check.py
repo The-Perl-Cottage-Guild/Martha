@@ -50,8 +50,10 @@ subprocess.run([
 ], env=env, check=True, timeout=45)
 
 iscc = Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"
-if not iscc.is_file():
-    subprocess.run(["choco", "install", "innosetup", "-y", "--no-progress"], check=True, timeout=360)
+if not iscc.is_file() or subprocess.check_output([
+    "powershell", "-NoProfile", "-Command", f"(Get-Item -LiteralPath '{iscc}').VersionInfo.FileVersion",
+], text=True).strip().startswith(("6.0.", "6.1.", "6.2.", "6.3.", "6.4.", "6.5.0", "6.5.1")):
+    subprocess.run(["choco", "upgrade", "innosetup", "-y", "--no-progress"], check=True, timeout=360)
 subprocess.run([str(iscc), str(root / "branding.iss")], check=True, timeout=180)
 setup = checkout / "Martha Setup.exe"
 shutil.move(root / "release" / setup.name, setup)

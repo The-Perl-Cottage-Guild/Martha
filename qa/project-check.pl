@@ -69,6 +69,8 @@ my $main_loop = \&Wx::App::MainLoop;
             print "One-icon defaults verified. Script with overrides: $iss\n";
             $window->{notebook_1}->SetSelection(4);
             if ($ENV{MARTHA_QA_SCREENSHOT}) {
+                Wx::Yield();
+                $window->Update();
                 system('import', '-window', 'root', $ENV{MARTHA_QA_SCREENSHOT}) == 0 or die 'Screenshot failed';
             }
             $window->Close;

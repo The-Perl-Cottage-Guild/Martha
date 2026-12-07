@@ -70,7 +70,7 @@ The older project's **Application Icon** was used for Setup and the shortcuts.
 It now loads into those three override fields. The application EXE icon
 is a separate choice. The welcome and header previews show the artwork
 scaled to a reference area. Actual dimensions depend on Windows display scaling
-and the Inno Setup version.
+and the Inno Setup version. PNG wizard artwork requires Inno Setup 6.5.2 or newer. Use BMP with older compilers.
 
 For application EXE icons, install [rcedit 2.0.0](https://github.com/electron/rcedit/releases/tag/v2.0.0)
 and set its full path in the PGDEM shell before starting Martha:
