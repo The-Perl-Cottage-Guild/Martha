@@ -23,6 +23,42 @@ sub _pe_image_end {
     return $end;
 }
 
+# PAR::Packer writes ZIP central-directory and local-header offsets from
+# the start of the EXE. If the PE grows, rebase those offsets. The member
+# bytes, CRCs, cache identity and relative PAR trailer are untouched.
+sub _move_par_archive {
+    my ($payload, $old_end, $growth) = @_;
+    my $footer = length($payload) - 18;
+    my $cache_marker = substr($payload, $footer, 6);
+    my $zip_end = $footer - ($cache_marker eq "\0CACHE" ? 40 : 0);
+    die "Unrecognized PAR footer\n"
+        unless $zip_end > 22 && ($cache_marker eq "\0CACHE" || $cache_marker eq "\0CLEAN");
+    my $eocd = rindex($payload, "PK\x05\x06", $zip_end - 22);
+    die "Unrecognized PAR ZIP directory\n" if $eocd < 0;
+    my ($disk, $directory_disk, $disk_count, $count, $directory_size, $offset, $comment_size)
+        = unpack('vvvvVVv', substr($payload, $eocd + 4, 18));
+    die "Unsupported PAR ZIP layout or ZIP64 archive\n"
+        unless !$disk && !$directory_disk && $disk_count == $count && $count < 0xffff &&
+            $eocd + 22 + $comment_size == $zip_end && $directory_size <= $eocd &&
+            $offset == $old_end + $eocd - $directory_size && $offset + $growth < 0xffffffff;
+    my $entry = $eocd - $directory_size;
+    for (1 .. $count) {
+        die "Invalid PAR ZIP entry\n" unless $entry + 46 <= $eocd &&
+            substr($payload, $entry, 4) eq "PK\x01\x02";
+        my ($name, $extra, $comment) = unpack('vvv', substr($payload, $entry + 28, 6));
+        my $local = unpack('V', substr($payload, $entry + 42, 4));
+        die "Invalid PAR ZIP local header\n"
+            unless $local >= $old_end && $local - $old_end < $entry &&
+                $local + $growth < 0xffffffff &&
+                substr($payload, $local - $old_end, 4) eq "PK\x03\x04";
+        substr($payload, $entry + 42, 4) = pack('V', $local + $growth);
+        $entry += 46 + $name + $extra + $comment;
+    }
+    die "Inconsistent PAR ZIP directory length\n" unless $entry == $eocd;
+    substr($payload, $eocd + 16, 4) = pack('V', $offset + $growth);
+    return $payload;
+}
+
 sub apply {
     my ($exe, $ico, $rcedit) = @_;
     die "Select an existing .ico file\n" unless defined($ico) && $ico =~ /\.ico\z/i && -f $ico;
@@ -34,8 +70,7 @@ sub apply {
     my $payload = substr($packed, $end);
     die "Unrecognized PAR payload in $exe\n" unless $payload =~ /\nPAR\.pm\n\z/;
 
-    # Update only the native shell. Resource editors can discard the PAR
-    # overlay. Its offsets are relative to its own trailer.
+    # Update only the native shell. Resource editors can discard the PAR overlay.
     my $work = tempdir('martha-icon-XXXXXX', DIR => dirname($exe), CLEANUP => 1);
     my $image = "$work/loader.exe";
     open my $shell, '>:raw', $image or die "Write $image: $!\n";
@@ -43,6 +78,13 @@ sub apply {
     close $shell or die "Close $image: $!\n";
     system { $rcedit } $rcedit, $image, '--set-icon', $ico;
     die "rcedit could not update the application icon (status $?)\n" if $? != 0;
+    my $updated_length = -s $image;
+    die "Resource editor produced an empty launcher\n" unless $updated_length;
+    if ($updated_length < $end) {
+        $payload = ("\0" x ($end - $updated_length)) . $payload;
+    } elsif ($updated_length > $end) {
+        $payload = _move_par_archive($payload, $end, $updated_length - $end);
+    }
     open my $output, '>>:raw', $image or die "Open $image: $!\n";
     print {$output} $payload or die "Restore PAR payload: $!\n";
     close $output or die "Close $image: $!\n";

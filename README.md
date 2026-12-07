@@ -80,8 +80,8 @@ set "MARTHA_RCEDIT=C:\Tools\rcedit-x64.exe"
 martha
 ```
 
-Martha runs rcedit against a temporary copy of the PE launcher, then reattaches
-the original PAR payload. After changing the application icon, regenerate
+Martha runs rcedit against a temporary copy of the PE launcher, then restores
+the packed archive. If the launcher grows, Martha updates the ZIP offsets. After changing the application icon, regenerate
 the Makefile using **Find DLLs**. On the Inno Setup tab, choose **Update Preview**
 after changing installer artwork. Edit the preview as needed, then save or
 compile it. Update Preview regenerates the script from the project settings.

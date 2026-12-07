@@ -96,6 +96,8 @@ jobs:
           $source = (Get-Content qa/release-source.txt).Trim()
           $hash = ((Get-Content qa/release-sha256.txt) -split '\s+')[0]
           if ((Get-FileHash App-Martha-0.005.tar.gz).Hash -ne $hash) { throw 'Archive digest mismatch' }
+          $current = gh api repos/The-Perl-Cottage-Guild/Martha/git/ref/heads/martha-0.005 --jq .object.sha
+          if ($LASTEXITCODE -or $current -ne $env:GITHUB_SHA) { throw 'This qualification run was superseded.' }
           gh release create v0.005 --target $source --title 'App::Martha 0.005' --notes 'PGDEM environment selection and Windows application and installer branding. See the README for the optional application resource editor.' App-Martha-0.005.tar.gz
           exit $LASTEXITCODE
       - name: Download and install the exact public asset

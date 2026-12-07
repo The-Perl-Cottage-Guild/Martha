@@ -1,16 +1,20 @@
 import os
+from random import Random
 from pathlib import Path
 import shutil
 import subprocess
 
-from PIL import Image
+from PIL import Image, ImageDraw
 from pywinauto import Desktop, timings
 
 checkout = Path.cwd()
 project = checkout / "Icon Proof"
 shutil.copytree("share/roundtrip", project)
 icon = project / "Artwork.ico"
-Image.new("RGBA", (64, 64), "#cb2979").save(icon, sizes=[(32, 32), (48, 48)])
+# Include a detailed 256-pixel layer so this exercises a growing PE shell.
+image = Image.frombytes("RGB", (256, 256), Random(549).randbytes(256 * 256 * 3))
+ImageDraw.Draw(image).rectangle((80, 80, 176, 176), fill="#cb2979")
+image.save(icon, sizes=[(32, 32), (48, 48), (256, 256)])
 source = project / "app.pl"
 source.write_bytes(b"use Wx::Perl::Packager;\n" + source.read_bytes())
 build = project / "build.cmd"
