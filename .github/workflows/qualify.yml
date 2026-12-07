@@ -1,0 +1,73 @@
+name: Qualify Martha application icon
+on: [push]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        id: toolkit
+        with:
+          path: C:\martha-perl
+          key: strawberry-1a-wx-3.008-2022-v1
+      - name: Fetch PGDEM recipe 1a sources
+        if: steps.toolkit.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $recipe = @(
+            @('https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54021_64bit_UCRT/strawberry-perl-5.40.2.1-64bit-portable.zip','7707700d5ad027773b775134fe48cd9610abf221433fcfb68c8eb0ec9c6fde8c'),
+            @('https://github.com/sciurius/perl-Alien-wxWidgets/releases/download/R0.71/Alien-wxWidgets-0.71.tar.gz','9876ff69dd348193842fb1a282e045a90ac5f1d09d4216e010d3b33a25b85490'),
+            @('https://github.com/sciurius/wxPerl/releases/download/R3.008/Wx-3.008.tar.gz','a5ba4314a2d2d695fe4de6d544c3aeea91bbc92638ae3ae6d34d6e1844063470')
+          )
+          foreach ($asset in $recipe) {
+            $file = Split-Path -Leaf $asset[0]
+            curl.exe -fLsS --retry 2 -o $file $asset[0]
+            if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $asset[1]) { throw "Download failed for $file" }
+          }
+          New-Item -Type Directory C:\martha-perl
+          tar.exe -xf strawberry-perl-5.40.2.1-64bit-portable.zip -C C:\martha-perl
+          if ($LASTEXITCODE) { throw 'Strawberry extraction failed' }
+      - name: Build PGDEM recipe 1a dependencies
+        if: steps.toolkit.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          set "PATH=%SystemRoot%\System32;%SystemRoot%;%SystemRoot%\System32\WindowsPowerShell\v1.0"
+          set "SHELL=%ComSpec%"
+          set "MAKESHELL=%ComSpec%"
+          set "MAKEFLAGS="
+          set "MFLAGS="
+          call C:\martha-perl\portableshell.bat /SETENV
+          set "PERL=C:\martha-perl\perl\bin\perl.exe"
+          set "CPANM=C:\martha-perl\perl\bin\cpanm"
+          set "WXDIR="
+          set "WXWIN="
+          set "PERL_CPANM_HOME=%RUNNER_TEMP%\martha-cpanm"
+          "%PERL%" "%CPANM%" --verbose --no-notest Alien-wxWidgets-0.71.tar.gz > alien.log 2>&1 || exit /b 1
+          set "MAKEFLAGS="
+          "%PERL%" "%CPANM%" --verbose --notest Wx-3.008.tar.gz > wx.log 2>&1 || exit /b 1
+      - uses: actions/cache/save@v4
+        if: steps.toolkit.outputs.cache-hit != 'true'
+        with:
+          path: C:\martha-perl
+          key: strawberry-1a-wx-3.008-2022-v1
+      - name: Install PGDEM packaging tools
+        shell: cmd
+        run: |
+          call C:\martha-perl\portableshell.bat /SETENV
+          perl -S cpanm PAR::Packer App::PP::Autolink Wx::Perl::Packager
+          exit /b %ERRORLEVEL%
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Qualify packed icon and application
+        shell: pwsh
+        run: |
+          python -m pip install Pillow pywinauto
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          curl.exe -fsSL -o rcedit.exe https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python qa/icon-check.py
+          exit $LASTEXITCODE
