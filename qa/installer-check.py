@@ -61,6 +61,7 @@ source = root.rename(checkout / "Artwork Offline")
 
 recipient = checkout / "Clean Recipient"
 os.environ["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
+powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
 subprocess.run([
     str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/TASKS=desktopicon",
     f"/DIR={recipient}", f"/LOG={checkout / 'recipient.log'}",
@@ -78,7 +79,7 @@ if (!$ws.CreateShortcut($start).IconLocation.Contains('\branding\start_icon.ico'
 if (!$ws.CreateShortcut($desktop).IconLocation.Contains('\branding\desktop_icon.ico')) { throw 'Incorrect desktop icon' }
 Write-Output 'Both Windows shortcuts refer to their installed icon files.'
 """
-subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True, timeout=30)
+subprocess.run([str(powershell), "-NoProfile", "-Command", script], check=True, timeout=30)
 app = subprocess.Popen([str(recipient / "proof.exe")], cwd=recipient)
 frame = Desktop(backend="win32").window(title="Martha round trip")
 try:
@@ -92,7 +93,7 @@ try:
         wizard = Desktop(backend="win32").window(title_re=r"Setup.*Martha Branding Proof.*")
         wizard.wait("visible", timeout=30)
         wizard.capture_as_image().save(checkout / "installer-welcome.png")
-        wizard.close()
+        wizard.post_message(0x0010)  # WM_CLOSE opens the confirmation dialog.
         confirm = Desktop(backend="win32").window(title="Exit Setup")
         confirm.wait("visible", timeout=15)
         confirm.child_window(title="Yes", class_name="Button").click()
