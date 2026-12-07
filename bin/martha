@@ -10,6 +10,12 @@ use warnings;
 
 # Creating an example only copies files. Handle it before loading the GUI.
 BEGIN {
+    if (@ARGV && $ARGV[0] eq '--set-exe-icon') {
+        die "Usage: martha --set-exe-icon APPLICATION.exe ICON.ico\n" unless @ARGV == 3;
+        require App::Martha::ExeIcon;
+        App::Martha::ExeIcon::apply(@ARGV[1, 2], $ENV{MARTHA_RCEDIT});
+        exit 0;
+    }
     if (@ARGV && $ARGV[0] eq '--example') {
         die "Usage: martha --example NEW_DIRECTORY\n" unless @ARGV == 2;
         require App::Martha;
@@ -84,6 +90,7 @@ sub new {
     $self->{menu_open_project} = $wxglade_tmp_menu->Append(wxID_ANY, "Open Project ...", "");
     $self->{menu_save_project} = $wxglade_tmp_menu->Append(wxID_ANY, "Save Project", "");
     $self->{menu_save_project_as} = $wxglade_tmp_menu->Append(wxID_ANY, "Save Project As ...", "");
+    $self->{menu_environment} = $wxglade_tmp_menu->Append(wxID_ANY, "Select PGDEM Environment\N{U+2026}", "");
     $self->{Exit} = $wxglade_tmp_menu->Append(wxID_ANY, "Exit", "");
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "File");
     $wxglade_tmp_menu = Wx::Menu->new();
@@ -105,6 +112,9 @@ sub new {
     $self->{notebook_1}->AddPage($self->{general_config_tab}, "General Config");
     
     $self->{general_config_sizer} = Wx::BoxSizer->new(wxVERTICAL);
+
+    $self->{environment_summary} = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Build environment");
+    $self->{general_config_sizer}->Add($self->{environment_summary}, 0, wxALL|wxEXPAND, 8);
     
     my $general_config_help = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Select the Perl source once, then define the shared build output, executable name, release output, and DLL directory used by every tab.");
     $general_config_help->SetFont(Wx::Font->new(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, 0, ""));
@@ -153,7 +163,7 @@ sub new {
     $self->{makefile_cbin_row} = Wx::BoxSizer->new(wxHORIZONTAL);
     $self->{makefile_vars_grid}->Add($self->{makefile_cbin_row}, 1, wxEXPAND, 0);
     
-    $self->{makefile_cbin} = Wx::TextCtrl->new($self->{general_config_tab}, wxID_ANY, "C:\\sw\\pdl\\c\\bin");
+    $self->{makefile_cbin} = Wx::TextCtrl->new($self->{general_config_tab}, wxID_ANY, "");
     $self->{makefile_cbin}->SetToolTip("Directory containing the Strawberry Perl and wxWidgets DLLs used by pp_autolink and wxpar.");
     $self->{makefile_cbin_row}->Add($self->{makefile_cbin}, 1, wxEXPAND, 0);
     
@@ -354,18 +364,6 @@ sub new {
     $self->{iss_installer_exe_path}->SetToolTip("Computed from Installer Output Directory (RELEASE) and Installer Base Filename. This is the file run by Test Installer.");
     $self->{iss_form_grid}->Add($self->{iss_installer_exe_path}, 1, wxEXPAND, 0);
     
-    my $iss_lbl_icon = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Application Icon (.ico)");
-    $self->{iss_form_grid}->Add($iss_lbl_icon, 0, wxALIGN_CENTER_VERTICAL, 0);
-    
-    $self->{iss_icon_row} = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{iss_form_grid}->Add($self->{iss_icon_row}, 1, wxEXPAND, 0);
-    
-    $self->{iss_icon_path} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "");
-    $self->{iss_icon_row}->Add($self->{iss_icon_path}, 1, wxEXPAND, 0);
-    
-    $self->{iss_btn_browse_icon} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Browse\N{U+2026}");
-    $self->{iss_icon_row}->Add($self->{iss_btn_browse_icon}, 0, wxEXPAND|wxLEFT, 6);
-    
     my $iss_lbl_scope = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Install Scope");
     $self->{iss_form_grid}->Add($iss_lbl_scope, 0, wxALIGN_CENTER_VERTICAL, 0);
     
@@ -399,8 +397,7 @@ sub new {
     $self->{iss_chk_launch}->SetValue(1);
     $self->{iss_opt_sizer}->Add($self->{iss_chk_launch}, 0, wxEXPAND, 0);
     
-    $self->{iss_chk_kill_running} = Wx::CheckBox->new($self->{inno_setup_tab}, wxID_ANY, "Kill running app on upgrade (taskkill in [Code])");
-    $self->{iss_chk_kill_running}->SetValue(1);
+    $self->{iss_chk_kill_running} = Wx::CheckBox->new($self->{inno_setup_tab}, wxID_ANY, "Force close the running app on upgrade (advanced)");
     $self->{iss_opt_sizer}->Add($self->{iss_chk_kill_running}, 0, wxEXPAND, 0);
     
     $self->{iss_btn_row} = Wx::BoxSizer->new(wxHORIZONTAL);
@@ -460,6 +457,106 @@ sub new {
     
     $self->{credits_main_sizer}->Add(10, 10, 1, wxEXPAND, 0);
     
+    $self->{branding_tab} = Wx::Panel->new($self->{notebook_1}, wxID_ANY);
+    $self->{notebook_1}->AddPage($self->{branding_tab}, "Branding");
+
+    $self->{branding_sizer} = Wx::BoxSizer->new(wxVERTICAL);
+
+    my $branding_help = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Choose one application icon to use throughout. Blank overrides inherit the application icon.");
+    $self->{branding_sizer}->Add($branding_help, 0, wxALL|wxEXPAND, 12);
+
+    my $label_app_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Application EXE icon (.ico)");
+    $self->{branding_sizer}->Add($label_app_icon, 0, wxEXPAND|wxLEFT|wxTOP, 12);
+
+    $self->{row_app_icon} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{branding_sizer}->Add($self->{row_app_icon}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
+
+    $self->{art_app_icon} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
+    $self->{row_app_icon}->Add($self->{art_app_icon}, 1, wxEXPAND, 0);
+
+    $self->{choose_app_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
+    $self->{row_app_icon}->Add($self->{choose_app_icon}, 0, wxLEFT, 6);
+
+    $self->{preview_app_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
+    $self->{row_app_icon}->Add($self->{preview_app_icon}, 0, wxLEFT, 6);
+
+    my $label_setup_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Installer EXE icon (.ico)");
+    $self->{branding_sizer}->Add($label_setup_icon, 0, wxEXPAND|wxLEFT|wxTOP, 12);
+
+    $self->{row_setup_icon} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{branding_sizer}->Add($self->{row_setup_icon}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
+
+    $self->{art_setup_icon} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
+    $self->{row_setup_icon}->Add($self->{art_setup_icon}, 1, wxEXPAND, 0);
+
+    $self->{choose_setup_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
+    $self->{row_setup_icon}->Add($self->{choose_setup_icon}, 0, wxLEFT, 6);
+
+    $self->{preview_setup_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
+    $self->{row_setup_icon}->Add($self->{preview_setup_icon}, 0, wxLEFT, 6);
+
+    my $label_start_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Start Menu shortcut icon (.ico)");
+    $self->{branding_sizer}->Add($label_start_icon, 0, wxEXPAND|wxLEFT|wxTOP, 12);
+
+    $self->{row_start_icon} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{branding_sizer}->Add($self->{row_start_icon}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
+
+    $self->{art_start_icon} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
+    $self->{row_start_icon}->Add($self->{art_start_icon}, 1, wxEXPAND, 0);
+
+    $self->{choose_start_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
+    $self->{row_start_icon}->Add($self->{choose_start_icon}, 0, wxLEFT, 6);
+
+    $self->{preview_start_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
+    $self->{row_start_icon}->Add($self->{preview_start_icon}, 0, wxLEFT, 6);
+
+    my $label_desktop_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Desktop shortcut icon (.ico)");
+    $self->{branding_sizer}->Add($label_desktop_icon, 0, wxEXPAND|wxLEFT|wxTOP, 12);
+
+    $self->{row_desktop_icon} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{branding_sizer}->Add($self->{row_desktop_icon}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
+
+    $self->{art_desktop_icon} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
+    $self->{row_desktop_icon}->Add($self->{art_desktop_icon}, 1, wxEXPAND, 0);
+
+    $self->{choose_desktop_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
+    $self->{row_desktop_icon}->Add($self->{choose_desktop_icon}, 0, wxLEFT, 6);
+
+    $self->{preview_desktop_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
+    $self->{row_desktop_icon}->Add($self->{preview_desktop_icon}, 0, wxLEFT, 6);
+
+    my $label_welcome = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Welcome and completion image (.png or .bmp)");
+    $self->{branding_sizer}->Add($label_welcome, 0, wxEXPAND|wxLEFT|wxTOP, 12);
+
+    $self->{row_welcome} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{branding_sizer}->Add($self->{row_welcome}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
+
+    $self->{art_welcome} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
+    $self->{row_welcome}->Add($self->{art_welcome}, 1, wxEXPAND, 0);
+
+    $self->{choose_welcome} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
+    $self->{row_welcome}->Add($self->{choose_welcome}, 0, wxLEFT, 6);
+
+    $self->{preview_welcome} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
+    $self->{row_welcome}->Add($self->{preview_welcome}, 0, wxLEFT, 6);
+
+    my $label_header = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Installer header image (.png or .bmp)");
+    $self->{branding_sizer}->Add($label_header, 0, wxEXPAND|wxLEFT|wxTOP, 12);
+
+    $self->{row_header} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{branding_sizer}->Add($self->{row_header}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
+
+    $self->{art_header} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
+    $self->{row_header}->Add($self->{art_header}, 1, wxEXPAND, 0);
+
+    $self->{choose_header} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
+    $self->{row_header}->Add($self->{choose_header}, 0, wxLEFT, 6);
+
+    $self->{preview_header} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
+    $self->{row_header}->Add($self->{preview_header}, 0, wxLEFT, 6);
+
+    $self->{branding_tab}->SetSizer($self->{branding_sizer});
+
     $self->{credits_tab}->SetSizer($self->{credits_main_sizer});
     
     $self->{iss_form_grid}->AddGrowableCol(1);
@@ -479,15 +576,12 @@ sub new {
     $self->{panel_1}->SetSizer($self->{sizer_1});
     
     $self->Layout();
-    my $environment_menu = $self->{frame_menubar}->GetMenu(0);
-    my $environment_item = Wx::MenuItem->new($environment_menu, wxID_ANY, "Select PCDEM Environment ...");
-    $environment_menu->Insert(5, $environment_item);
-    Wx::Event::EVT_MENU($self, $environment_item->GetId, $self->can('select_pcdem_environment'));
     Wx::Event::EVT_MENU($self, $self->{Open}->GetId, $self->can('select_perl_script'));
     Wx::Event::EVT_MENU($self, $self->{menu_new_project}->GetId, $self->can('start_new_project'));
     Wx::Event::EVT_MENU($self, $self->{menu_open_project}->GetId, $self->can('load_project_file'));
     Wx::Event::EVT_MENU($self, $self->{menu_save_project}->GetId, $self->can('save_project_file'));
     Wx::Event::EVT_MENU($self, $self->{menu_save_project_as}->GetId, $self->can('save_project_file_as'));
+    Wx::Event::EVT_MENU($self, $self->{menu_environment}->GetId, $self->can('select_pcdem_environment'));
     Wx::Event::EVT_MENU($self, $self->{Exit}->GetId, $self->can('DoQuit'));
     Wx::Event::EVT_MENU($self, $self->{Aboutt}->GetId, $self->can('show_license_dialog'));
     Wx::Event::EVT_BUTTON($self, $self->{button_browse_pl}->GetId, $self->can('select_perl_script'));
@@ -501,13 +595,24 @@ sub new {
     Wx::Event::EVT_BUTTON($self, $self->{button_2}->GetId, $self->can('run_makefile_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_5}->GetId, $self->can('run_exe_file'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_gen_guid}->GetId, $self->can('generate_iss_appid_guid'));
-    Wx::Event::EVT_BUTTON($self, $self->{iss_btn_browse_icon}->GetId, $self->can('select_iss_icon_file'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_browse_exe}->GetId, $self->can('select_iss_exe'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_generate}->GetId, $self->can('generate_iss_preview'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_save}->GetId, $self->can('save_iss_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_6}->GetId, $self->can('load_iss_file'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_compile}->GetId, $self->can('compile_iss_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_7}->GetId, $self->can('run_app_installer'));
+    Wx::Event::EVT_BUTTON($self, $self->{choose_app_icon}->GetId, $self->can('choose_branding'));
+    Wx::Event::EVT_BUTTON($self, $self->{preview_app_icon}->GetId, $self->can('preview_branding'));
+    Wx::Event::EVT_BUTTON($self, $self->{choose_setup_icon}->GetId, $self->can('choose_branding'));
+    Wx::Event::EVT_BUTTON($self, $self->{preview_setup_icon}->GetId, $self->can('preview_branding'));
+    Wx::Event::EVT_BUTTON($self, $self->{choose_start_icon}->GetId, $self->can('choose_branding'));
+    Wx::Event::EVT_BUTTON($self, $self->{preview_start_icon}->GetId, $self->can('preview_branding'));
+    Wx::Event::EVT_BUTTON($self, $self->{choose_desktop_icon}->GetId, $self->can('choose_branding'));
+    Wx::Event::EVT_BUTTON($self, $self->{preview_desktop_icon}->GetId, $self->can('preview_branding'));
+    Wx::Event::EVT_BUTTON($self, $self->{choose_welcome}->GetId, $self->can('choose_branding'));
+    Wx::Event::EVT_BUTTON($self, $self->{preview_welcome}->GetId, $self->can('preview_branding'));
+    Wx::Event::EVT_BUTTON($self, $self->{choose_header}->GetId, $self->can('choose_branding'));
+    Wx::Event::EVT_BUTTON($self, $self->{preview_header}->GetId, $self->can('preview_branding'));
 
     # end wxGlade
 
@@ -546,6 +651,7 @@ sub new {
     Wx::Event::EVT_TIMER($self, $self->{_timer}, sub { $self->_drain_worker_queue });
 
     $self->_apply_safe_default_paths();
+    $self->_use_current_pcdem();
     $self->_bind_canonical_field_events();
     $self->_sync_derived_fields();
     $self->{_timer}->Start(100); # 100 ms poll
@@ -893,20 +999,14 @@ sub _drain_worker_queue {
                 next;
             }
             if (($msg->{type} // '') eq 'ISS_COMPILE_BEGIN') {
-                $self->{iss_preview}->Clear;
-                $self->{iss_preview}->SetValue($msg->{text} // '');
-                $self->{iss_preview}->ShowPosition($self->{iss_preview}->GetLastPosition);
+                $self->_append_io($msg->{text} // '');
                 next;
             }
             if (($msg->{type} // '') eq 'ISS_COMPILE_LINE') {
-                $self->{iss_preview}->AppendText($msg->{text} // '');
-                $self->{iss_preview}->ShowPosition($self->{iss_preview}->GetLastPosition);
+                $self->_append_io($msg->{text} // '');
                 next;
             }
             if (($msg->{type} // '') eq 'ISS_COMPILE_DONE') {
-                $self->{iss_preview}->AppendText("\n[iss compile done] exit_code=$msg->{exit_code}\n");
-                $self->{iss_preview}->ShowPosition($self->{iss_preview}->GetLastPosition);
-
                 $self->_append_io("\n[iss compile done] exit_code=$msg->{exit_code}\n");
                 $self->_mark_iss_compile_complete($msg->{exit_code});
 
@@ -939,34 +1039,72 @@ sub _pcdem_environments {
 
 sub select_pcdem_environment {
     my ($self) = @_;
-    my @env;
-    if (!eval { @env = _pcdem_environments(); 1 }) {
-        Wx::MessageBox("$@", "PCDEM Environments", wxOK | wxICON_INFORMATION, $self);
-        return;
-    }
+    # wxGlade: MyFrame::select_pcdem_environment <event_handler>
+    # end wxGlade
+    my @env = eval { _pcdem_environments() };
+    my $message = $@ || 'Choose the Perl environment for this project.';
     my @choices = ('Use the current Perl (manual setup)', map {
         my $ready = ref($_->{readiness}) eq 'HASH' && $_->{readiness}{packaging}
             ? 'packaging ready' : 'packaging tools incomplete';
         join(' | ', $_->{name} // $_->{id}, $ready, $_->{root} // '')
     } @env);
-    my $dlg = Wx::SingleChoiceDialog->new($self, "Choose the Perl environment for this project's builds.",
-        "PCDEM Environments", \@choices);
+    my $dlg = Wx::SingleChoiceDialog->new($self, $message,
+        "PGDEM Environment", \@choices);
     my ($current) = grep { $env[$_]{id} eq ($self->{_pcdem_environment_id} // '') } 0 .. $#env;
     $dlg->SetSelection(defined $current ? $current + 1 : 0);
     if ($dlg->ShowModal == wxID_OK) {
         my $i = $dlg->GetSelection;
         my $choice = $i > 0 ? $env[$i - 1] : undef;
         $self->{_pcdem_environment_id} = $choice ? $choice->{id} : '';
-        if ($choice) {
-            $self->{makefile_cbin}->ChangeValue($choice->{toolchainBin} // '');
-            my $current_iscc = _expand_env_vars_windows($self->{text_iss_exe}->GetValue);
-            my $detected_iscc = _pcdem_inno_compiler();
-            $self->{text_iss_exe}->ChangeValue($detected_iscc) if $detected_iscc && !-f $current_iscc;
-        }
+        $self->_show_pcdem_environment();
         $self->_sync_derived_fields();
         $self->_append_io("[environment] " . ($choice ? $choice->{root} : 'Manual setup') . "\n");
     }
     $dlg->Destroy;
+}
+
+sub _use_current_pcdem {
+    my ($self) = @_;
+    my $path_key = sub {
+        my $path = Cwd::abs_path($_[0] // '') // return '';
+        $path =~ tr{\\}{/};
+        return lc $path;
+    };
+    my $current = $path_key->($^X);
+    my ($match) = grep { $current && $current eq $path_key->($_->{perl}) }
+        eval { _pcdem_environments() };
+    $self->{_pcdem_environment_id} = $match ? $match->{id} : '';
+    $self->_show_pcdem_environment();
+}
+
+sub _show_pcdem_environment {
+    my ($self) = @_;
+    my $id = $self->{_pcdem_environment_id} // '';
+    my ($entry) = $id ? grep { $_->{id} eq $id } eval { _pcdem_environments() } : ();
+    my $description = "Current Perl: $^X (manual setup)";
+    if ($entry) {
+        $description = join(' | ', grep { defined && length }
+            @{$entry}{qw(name perlVersion edition root)});
+        my $receipt_path = File::Spec->catfile($entry->{root} // '', 'pcdem-environment.json');
+        if (open my $fh, '<:raw', $receipt_path) {
+            my $receipt = eval { JSON::PP::decode_json(do { local $/; <$fh> }) };
+            if (ref($receipt) eq 'HASH' && ($receipt->{instanceId} // '') eq $id &&
+                    ref($receipt->{wxTests}) eq 'HASH') {
+                my %test = (passed => 'passed', failed => 'failed', skipped => 'skipped');
+                my $status = $test{$receipt->{wxTests}{status} // ''};
+                $description .= " | Wx tests: $status" if $status;
+            }
+        }
+        $self->{makefile_cbin}->ChangeValue($entry->{toolchainBin} // '');
+    } elsif ($id) {
+        $description = 'Saved PGDEM environment unavailable. Choose an environment from File.';
+    }
+    my $compiler = _pcdem_inno_compiler();
+    my $configured = _expand_env_vars_windows($self->{text_iss_exe}->GetValue);
+    $self->{text_iss_exe}->ChangeValue($compiler) if $compiler && !-f $configured;
+    $self->{environment_summary}->SetLabel($description);
+    $self->{environment_summary}->SetToolTip($description);
+    $self->{general_config_tab}->Layout();
 }
 
 sub _pcdem_inno_compiler {
@@ -1033,7 +1171,9 @@ sub _pcdem_command {
 sub _apply_safe_default_paths {
     my ($self) = @_;
 
-    my $default_cbin = join('\\', 'c:', 'sw', 'pdl', 'c', 'bin');
+    my $root = File::Spec->rel2abs(File::Spec->catdir(File::Basename::dirname($^X), '..', '..'));
+    my $default_cbin = File::Spec->catdir($root, 'c', 'bin');
+    $default_cbin = '' unless -d $default_cbin;
 
     $self->{makefile_cbin}->ChangeValue($default_cbin)
         if $self->{makefile_cbin};
@@ -1329,7 +1469,7 @@ sub _load_iss_into_form {
         if exists $vals{appid};
     $self->{iss_output_base}->SetValue($vals{output_base})
         if exists $vals{output_base};
-    $self->{iss_icon_path}->SetValue($vals{icon_path})
+    $self->{art_setup_icon}->SetValue($vals{icon_path})
         if exists $vals{icon_path};
 
     my $iss_dir = _trim($path)
@@ -1410,6 +1550,64 @@ sub _project_default_name {
     return 'project.wxp';
 }
 
+my @branding_fields = qw(app_icon setup_icon start_icon desktop_icon welcome header);
+
+sub _branding_asset {
+    my ($self, $key) = @_;
+    return $self->_resolve_project_file(_trim($self->{"art_$key"}->GetValue));
+}
+
+sub _branding_effective_asset {
+    my ($self, $key) = @_;
+    return $self->_branding_asset($key) ||
+        ($key =~ /^(?:setup|start|desktop)_icon$/ ? $self->_branding_asset('app_icon') : '');
+}
+
+sub choose_branding {
+    my ($self, $event) = @_;
+    # wxGlade: MyFrame::choose_branding <event_handler>
+    # end wxGlade
+    my ($key) = grep { $self->{"choose_$_"}->GetId == $event->GetId } @branding_fields;
+    return unless defined $key;
+    my $filter = $key =~ /_icon$/ ? 'Windows icon (*.ico)|*.ico' : 'Installer image (*.png;*.bmp)|*.png;*.bmp';
+    my $picker = Wx::FileDialog->new($self, 'Select branding artwork', $self->_project_root_path(),
+        '', $filter, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    if ($picker->ShowModal == wxID_OK) {
+        $self->{"art_$key"}->SetValue($self->_path_for_project_field($picker->GetPath));
+    }
+    $picker->Destroy;
+}
+
+sub preview_branding {
+    my ($self, $event) = @_;
+    # wxGlade: MyFrame::preview_branding <event_handler>
+    # end wxGlade
+    my ($key) = grep { $self->{"preview_$_"}->GetId == $event->GetId } @branding_fields;
+    return unless defined $key;
+    my $asset = $self->_branding_effective_asset($key);
+    if (!$asset || !-f $asset) {
+        Wx::MessageBox($asset ? "Artwork was not found:\n$asset" : 'This destination uses its default artwork.',
+            'Branding preview', wxOK | wxICON_INFORMATION, $self);
+        return;
+    }
+    my $image = Wx::Image->new($asset, wxBITMAP_TYPE_ANY);
+    if (!$image->IsOk) {
+        Wx::MessageBox("Could not read the image:\n$asset", 'Branding preview', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    my ($w, $h) = $key eq 'welcome' ? (164, 314) : $key eq 'header' ? (55, 55) : (48, 48);
+    my $scaled = $image->Scale($w, $h, wxIMAGE_QUALITY_HIGH);
+    my $dialog = Wx::Dialog->new($self, wxID_ANY, 'Branding preview');
+    my $sizer = Wx::BoxSizer->new(wxVERTICAL);
+    my $dimensions = $image->GetWidth . ' × ' . $image->GetHeight;
+    $sizer->Add(Wx::StaticText->new($dialog, wxID_ANY, "Source: $dimensions. Preview: $w × $h."), 0, wxALL, 10);
+    $sizer->Add(Wx::StaticBitmap->new($dialog, wxID_ANY, Wx::Bitmap->new($scaled)), 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 10);
+    $sizer->Add($dialog->CreateButtonSizer(wxOK), 0, wxALL | wxEXPAND, 10);
+    $dialog->SetSizerAndFit($sizer);
+    $dialog->ShowModal;
+    $dialog->Destroy;
+}
+
 sub _project_state_hash {
     my ($self) = @_;
 
@@ -1430,13 +1628,13 @@ sub _project_state_hash {
             release => ($self->{makefile_release}->GetValue // ''),
             exe     => ($self->{makefile_exe}->GetValue // ''),
         },
+        branding            => { map { $_ => $self->_path_for_project_field($self->{"art_$_"}->GetValue) } @branding_fields },
         iss_fields          => {
             app_name      => ($self->{iss_app_name}->GetValue // ''),
             app_version   => ($self->{iss_app_version}->GetValue // ''),
             app_publisher => ($self->{iss_app_publisher}->GetValue // ''),
             appid         => ($self->{iss_appid}->GetValue // ''),
             output_base   => ($self->{iss_output_base}->GetValue // ''),
-            icon_path     => ($self->{iss_icon_path}->GetValue // ''),
             install_scope => ($self->{iss_install_scope}->GetSelection // 0),
             desktop_icon  => ($self->{iss_chk_desktop_icon}->GetValue ? 1 : 0),
             launch_after  => ($self->{iss_chk_launch}->GetValue ? 1 : 0),
@@ -1512,13 +1710,20 @@ sub _apply_project_state {
     $self->{iss_app_publisher}->SetValue($iss->{app_publisher} // '');
     $self->{iss_appid}->SetValue($iss->{appid} // '');
     $self->{iss_output_base}->SetValue($iss->{output_base} // '');
-    $self->{iss_icon_path}->SetValue($iss->{icon_path} // '');
+    my $branding = $data->{branding};
+    if (ref($branding) ne 'HASH') {
+        my $legacy_icon = $iss->{icon_path} // '';
+        $branding = { map { $_ => $legacy_icon } qw(setup_icon start_icon desktop_icon) };
+    }
+    $self->{"art_$_"}->ChangeValue($branding->{$_} // '') for @branding_fields;
     $self->{iss_install_scope}->SetSelection(
         defined($iss->{install_scope}) ? $iss->{install_scope} : 0
     );
     $self->{iss_chk_desktop_icon}->SetValue($iss->{desktop_icon} ? 1 : 0);
     $self->{iss_chk_launch}->SetValue($iss->{launch_after} ? 1 : 0);
-    $self->{iss_chk_kill_running}->SetValue($iss->{kill_running} ? 1 : 0);
+    $self->{iss_chk_kill_running}->SetValue(0);
+    $self->_append_io("[installer] Review the older project's force-close setting before regenerating.\n")
+        if $iss->{kill_running};
     $self->{text_iss_exe}->SetValue($iss->{iss_exe} // '');
 
     my $makefile_text = $data->{makefile_text} // '';
@@ -1535,8 +1740,11 @@ sub _apply_project_state {
     $self->{_iss_saved_path}      = _trim($data->{iss_saved_path});
     $self->{_project_saved_path}  = _trim($path);
     $self->{_pcdem_environment_id} = _trim($data->{pcdem_environment_id});
+    $self->_show_pcdem_environment();
 
     $self->_set_preview_text($data->{iss_preview_text} // '');
+    $self->_append_io("[installer] The older project enabled force close. Review the existing preview or regenerate it.\n")
+        if $iss->{kill_running};
     $self->_sync_derived_fields();
 
     $self->{_iss_has_compiled}        = 0;
@@ -2105,6 +2313,26 @@ sub run_pp_autolink {
         Wx::MessageBox("$@", "PCDEM Environments", wxOK | wxICON_ERROR, $self);
         return;
     }
+    my $app_icon = $self->_branding_asset('app_icon');
+    my $icon_command = '';
+    if ($app_icon) {
+        my $command = eval {
+            die "Select an existing application .ico file.\n" unless $app_icon =~ /\.ico\z/i && -f $app_icon;
+            die "Set MARTHA_RCEDIT to the full path to rcedit-x64.exe and reopen Martha.\n"
+                unless -f ($ENV{MARTHA_RCEDIT} // '');
+            my $perl = _pcdem_arg($^X);
+            my $icon = _pcdem_arg($app_icon);
+            s/\$/\$\$/g for ($perl, $icon);
+            $perl . ' -MApp::Martha::ExeIcon -e '
+                . '"App::Martha::ExeIcon::apply(@ARGV, $$ENV{MARTHA_RCEDIT})" '
+                . '"$(STAGED)" ' . $icon;
+        };
+        if ($@) {
+            Wx::MessageBox("$@", 'Application icon', wxOK | wxICON_ERROR, $self);
+            return;
+        }
+        $icon_command = "\t$command\n";
+    }
     $self->{button_3}->Enable(0);
     $self->{_generated_makefile}  = '';
     $self->{_makefile_saved_path} = '';
@@ -2124,7 +2352,7 @@ sub run_pp_autolink {
     my $q = $self->{_q};
 
     threads->create(sub {
-        my ($script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env) = @_;
+        my ($script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe) = @_;
 
         $qref->enqueue("[worker] thread started\n\n");
 
@@ -2236,7 +2464,7 @@ sub run_pp_autolink {
                 $tool =~ tr{\\}{/};
                 $wxpar = qq{"$tool"};
             }
-            $wxpar .= ' -o "$(TARGET)"';
+            $wxpar .= ' -o "$(STAGED)" -I .';
             for my $lib (@filtered_libs) {
                 $lib =~ s/^["']|["']$//g;
                 next if !$lib;
@@ -2270,6 +2498,7 @@ DIST    := $dist
 RELEASE := $release
 EXE     := $exe
 TARGET  := \$(DIST)/\$(EXE)
+STAGED  := \$(DIST)/martha-build-\$(EXE)
 
 clean:
 \t\@if exist "\$(DIST)\\*" del /Q /F "\$(DIST)\\*" 2>NUL
@@ -2278,7 +2507,10 @@ clean:
 all: exe
 
 exe: prepdirs
+\t\@if exist "\$(STAGED)" del /Q /F "\$(STAGED)"
 \t$wxpar
+\t\@if not exist "\$(STAGED)" exit /b 1
+$icon_recipe\t\@move /Y "\$(STAGED)" "\$(TARGET)" >NUL
 
 prepdirs:
 \t\@if not exist "\$(DIST)" mkdir "\$(DIST)"
@@ -2299,7 +2531,7 @@ EOF
 
         $qref->enqueue({ type => 'DONE', exit_code => $exit });
         return;
-    }, $script, $q, $cbin, $dist, $release, $exe, $pcdem)->detach();
+    }, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command)->detach();
 }
 
 sub generate_iss_appid_guid {
@@ -2345,31 +2577,6 @@ sub select_iss_output_dir {
     return $self->select_makefile_release($event);
 }
 
-sub select_iss_icon_file {
-    my ($self, $event) = @_;
-    # wxGlade: MyFrame::select_iss_icon_file <event_handler>
-    # end wxGlade
-
-    my $dlg = Wx::FileDialog->new(
-        $self,
-        "Select .ico (used for installer and shortcuts)",
-        "", "",
-        "Icons (*.ico)|*.ico|All files (*.*)|*.*",
-        Wx::wxFD_OPEN() | Wx::wxFD_FILE_MUST_EXIST()
-    );
-
-    if ($dlg->ShowModal == Wx::wxID_OK()) {
-        my $p = $dlg->GetPath;
-
-        if ($self->{_installer_dir}) {
-            $p = _abs2rel_if_possible($self->{_installer_dir}, $p);
-        }
-        $self->{iss_icon_path}->SetValue($p);
-    }
-
-    $dlg->Destroy;
-}
-
 sub _collect_iss_values {
     my ($self) = @_;
 
@@ -2385,10 +2592,10 @@ sub _collect_iss_values {
     my $dist_exe_path = $self->_built_exe_path();
     my $output_dir    = $self->_configured_release_path();
     my $output_base   = _trim($self->{iss_output_base}->GetValue);
-    my $icon_path     = _trim($self->{iss_icon_path}->GetValue);
+    my $icon_path     = $self->_branding_effective_asset('setup_icon');
 
     $output_base =~ s/\.exe\z//i;
-    $icon_path = $self->_resolve_project_file($icon_path) if $icon_path;
+
 
     my $scope_sel = $self->{iss_install_scope}->GetSelection;
     $scope_sel = 0 if !defined($scope_sel) || $scope_sel < 0;
@@ -2455,12 +2662,35 @@ sub generate_iss_preview {
     ) = $self->_collect_iss_values();
 
     my $appid_effective = $appid || ('{{' . _new_guid_upper() . '}}');
+    $self->{iss_appid}->ChangeValue($appid_effective) unless $appid;
 
     my $priv_lines = $per_user
         ? "PrivilegesRequired=lowest\nPrivilegesRequiredOverridesAllowed=commandline"
         : "PrivilegesRequired=admin";
 
-    my $setup_icon_line = $icon_path ? "SetupIconFile=$icon_path" : '';
+    my %branding = map { $_ => $self->_branding_asset($_) } @branding_fields;
+    my @setup_art;
+    my @shortcut_art;
+    for my $key (qw(setup_icon start_icon desktop_icon welcome header)) {
+        my $path = $key eq 'setup_icon' ? $icon_path : $branding{$key};
+        next if !$path || ($key eq 'desktop_icon' && !$desktop_icon);
+        my $pattern = $key =~ /icon$/ ? qr/\.ico\z/i : qr/\.(?:png|bmp)\z/i;
+        if ($path !~ $pattern || !-f $path || $path =~ /["\r\n\{\*?]/ ||
+                ($key =~ /^(?:welcome|header)$/ && $path =~ /,/)) {
+            Wx::MessageBox("Select a valid file for this branding destination:\n$path",
+                'Installer branding', wxOK | wxICON_ERROR, $self);
+            return;
+        }
+        my %directive = (setup_icon => 'SetupIconFile', welcome => 'WizardImageFile', header => 'WizardSmallImageFile');
+        if ($directive{$key}) {
+            push @setup_art, "$directive{$key}=$path";
+        } else {
+            push @shortcut_art, qq{Source: "$path"; DestDir: "{app}\\branding"; DestName: "$key.ico"; Flags: ignoreversion};
+        }
+    }
+    push @setup_art, "DisableWelcomePage=no" if $branding{welcome};
+    my $setup_art = join("\n", @setup_art);
+    my $shortcut_art = join("\n", @shortcut_art);
 
     my $tasks_block = '';
     if ($desktop_icon) {
@@ -2532,20 +2762,21 @@ UninstallDisplayIcon={app}\\{#MyAppExe}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
+$setup_art
 
 OutputDir=$output_dir
 OutputBaseFilename=$output_base
 ISS
 
-    if ($setup_icon_line) {
-        $iss .= $setup_icon_line . "\n";
-    }
 
     $iss .= <<"ISS2";
 
 [Files]
 
 Source: "$dist_exe_path"; DestDir: "{app}"; Flags: ignoreversion
+$shortcut_art
 
 $tasks_block
 [Icons]
@@ -2554,8 +2785,8 @@ $tasks_block
 ISS2
 
     my $icon_param = '';
-    if (defined($icon_path) && length($icon_path)) {
-        $icon_param = qq{; IconFilename: "$icon_path"};
+    if ($branding{start_icon}) {
+        $icon_param = qq{; IconFilename: "{app}\\branding\\start_icon.ico"};
     }
 
     my $start_menu_line =
@@ -2571,8 +2802,8 @@ ISS3
 
     if ($desktop_icon) {
         my $icon_param = '';
-        if (defined($icon_path) && length($icon_path)) {
-            $icon_param = qq{; IconFilename: "$icon_path"};
+        if ($branding{desktop_icon}) {
+            $icon_param = qq{; IconFilename: "{app}\\branding\\desktop_icon.ico"};
         }
 
         my $line =
@@ -2607,7 +2838,7 @@ sub save_iss_file {
         return;
     }
 
-    $self->generate_iss_preview(undef);
+    $self->generate_iss_preview(undef) unless _trim($self->_iss_preview_text());
     my $text = $self->{iss_preview}->GetValue // '';
     if (!$text) {
         Wx::MessageBox("Nothing to save (preview is empty).", "Save .iss", wxOK|wxICON_INFORMATION, $self);
@@ -2662,7 +2893,7 @@ sub compile_iss_file {
         return;
     }
 
-    $self->generate_iss_preview(undef);
+    $self->generate_iss_preview(undef) unless _trim($self->_iss_preview_text());
 
     my $text = $self->_iss_preview_text();
     if (!$text) {
@@ -2672,6 +2903,12 @@ sub compile_iss_file {
             wxOK | wxICON_INFORMATION,
             $self
         );
+        return;
+    }
+
+    if ($text =~ /taskkill[^\r\n]*\/F\b/i &&
+            Wx::MessageBox('This script forcibly closes the installed application. Compile it anyway?',
+                'Review upgrade behavior', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) != wxYES) {
         return;
     }
 
@@ -3075,11 +3312,10 @@ sub start_new_project {
     $self->{_iss_has_compiled}         = 0;
     $self->{_iss_last_compile_exit}    = undef;
     $self->{_project_saved_path}       = '';
-    $self->{_pcdem_environment_id}     = '';
+
 
     $self->_reset_run_exe_state();
     $self->_apply_safe_default_paths();
-
     $self->{iss_app_name}->SetValue('My Program')
         if $self->{iss_app_name};
     $self->{iss_app_version}->SetValue('1.0.0')
@@ -3090,20 +3326,20 @@ sub start_new_project {
         if $self->{iss_appid};
     $self->{iss_output_base}->SetValue('myprog-setup')
         if $self->{iss_output_base};
-    $self->{iss_icon_path}->SetValue('')
-        if $self->{iss_icon_path};
+    $self->{"art_$_"}->ChangeValue('') for @branding_fields;
     $self->{iss_install_scope}->SetSelection(0)
         if $self->{iss_install_scope};
     $self->{iss_chk_desktop_icon}->SetValue(1)
         if $self->{iss_chk_desktop_icon};
     $self->{iss_chk_launch}->SetValue(1)
         if $self->{iss_chk_launch};
-    $self->{iss_chk_kill_running}->SetValue(1)
+    $self->{iss_chk_kill_running}->SetValue(0)
         if $self->{iss_chk_kill_running};
     $self->{text_iss_exe}->SetValue(
         '%LOCALAPPDATA%\\Programs\\Inno Setup 6\\ISCC.exe'
     ) if $self->{text_iss_exe};
 
+    $self->_use_current_pcdem();
     $self->_sync_derived_fields();
     $self->{notebook_1}->SetSelection(TAB_GENERAL)
         if $self->{notebook_1};
@@ -3220,6 +3456,9 @@ sub button_browse_pl {
     $event->Skip;
     # end wxGlade
 }
+
+
+
 
 # end of class MyFrame
 

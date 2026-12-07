@@ -4,7 +4,7 @@ import shutil
 import subprocess
 
 from PIL import Image
-from pywinauto import Application, timings
+from pywinauto import Desktop, timings
 
 checkout = Path.cwd()
 project = checkout / "Icon Proof"
@@ -40,16 +40,17 @@ Write-Output "Windows extracted the expected icon color $pixel"
 """
 subprocess.run(["powershell", "-NoProfile", "-Command", powershell], cwd=project, check=True, timeout=30)
 os.environ["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
-app = Application(backend="win32").start(f'"{exe}"', wait_for_idle=False)
+app = subprocess.Popen([str(exe)], cwd=project)
 try:
-    frame = app.window(title="Martha round trip")
+    frame = Desktop(backend="win32").window(title="Martha round trip")
     frame.wait("visible", timeout=45)
     status = frame.child_window(title="Ready", class_name="Static").wrapper_object()
     frame.child_window(title="Click me", class_name="Button").click()
     timings.wait_until(15, 0.2, status.window_text, value="Button clicked")
     print("Packed application opened and handled a button click.")
     frame.close()
-    app.wait_for_process_exit(timeout=20)
+    assert app.wait(timeout=20) == 0
 finally:
-    if app.is_process_running():
+    if app.poll() is None:
         app.kill()
+        app.wait()

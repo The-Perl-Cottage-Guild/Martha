@@ -36,6 +36,11 @@
                         <handler>save_project_file_as</handler>
                     </item>
                     <item>
+                        <label>Select PGDEM Environment…</label>
+                        <name>menu_environment</name>
+                        <handler>select_pcdem_environment</handler>
+                    </item>
+                    <item>
                         <label>Exit</label>
                         <name>Exit</name>
                         <handler>DoQuit</handler>
@@ -64,11 +69,18 @@
                             <tab window="makefile_tab">Makefile</tab>
                             <tab window="inno_setup_tab">Inno Setup</tab>
                             <tab window="credits_tab">Credits</tab>
+                            <tab window="branding_tab">Branding</tab>
                         </tabs>
                         <object class="wxPanel" name="general_config_tab" base="EditPanel">
                             <style>wxTAB_TRAVERSAL</style>
                             <object class="wxBoxSizer" name="general_config_sizer" base="EditBoxSizer">
                                 <orient>wxVERTICAL</orient>
+                                <object class="sizeritem">
+                                    <option>0</option><border>8</border><flag>wxALL|wxEXPAND</flag>
+                                    <object class="wxStaticText" name="environment_summary" base="EditStaticText">
+                                        <attribute>1</attribute><label>Build environment</label>
+                                    </object>
+                                </object>
                                 <object class="sizeritem">
                                     <option>0</option>
                                     <border>8</border>
@@ -211,7 +223,7 @@
                                                     <flag>wxEXPAND</flag>
                                                     <object class="wxTextCtrl" name="makefile_cbin" base="EditTextCtrl">
                                                         <tooltip>Directory containing the Strawberry Perl and wxWidgets DLLs used by pp_autolink and wxpar.</tooltip>
-                                                        <value>C:\sw\pdl\c\bin</value>
+
                                                     </object>
                                                 </object>
                                                 <object class="sizeritem">
@@ -762,40 +774,6 @@
                                                     <option>0</option>
                                                     <border>0</border>
                                                     <flag>wxALIGN_CENTER_VERTICAL</flag>
-                                                    <object class="wxStaticText" name="iss_lbl_icon" base="EditStaticText">
-                                                        <label>Application Icon (.ico)</label>
-                                                    </object>
-                                                </object>
-                                                <object class="sizeritem">
-                                                    <option>1</option>
-                                                    <border>0</border>
-                                                    <flag>wxEXPAND</flag>
-                                                    <object class="wxBoxSizer" name="iss_icon_row" base="EditBoxSizer">
-                                                        <orient>wxHORIZONTAL</orient>
-                                                        <object class="sizeritem">
-                                                            <option>1</option>
-                                                            <border>0</border>
-                                                            <flag>wxEXPAND</flag>
-                                                            <object class="wxTextCtrl" name="iss_icon_path" base="EditTextCtrl">
-                                                            </object>
-                                                        </object>
-                                                        <object class="sizeritem">
-                                                            <option>0</option>
-                                                            <border>6</border>
-                                                            <flag>wxLEFT|wxEXPAND</flag>
-                                                            <object class="wxButton" name="iss_btn_browse_icon" base="EditButton">
-                                                                <events>
-                                                                    <handler event="EVT_BUTTON">select_iss_icon_file</handler>
-                                                                </events>
-                                                                <label>Browse…</label>
-                                                            </object>
-                                                        </object>
-                                                    </object>
-                                                </object>
-                                                <object class="sizeritem">
-                                                    <option>0</option>
-                                                    <border>0</border>
-                                                    <flag>wxALIGN_CENTER_VERTICAL</flag>
                                                     <object class="wxStaticText" name="iss_lbl_scope" base="EditStaticText">
                                                         <label>Install Scope</label>
                                                     </object>
@@ -886,8 +864,7 @@
                                                     <border>0</border>
                                                     <flag>wxEXPAND</flag>
                                                     <object class="wxCheckBox" name="iss_chk_kill_running" base="EditCheckBox">
-                                                        <label>Kill running app on upgrade (taskkill in [Code])</label>
-                                                        <checked>1</checked>
+                                                        <label>Force close the running app on upgrade (advanced)</label>
                                                     </object>
                                                 </object>
                                             </object>
@@ -1076,6 +1053,284 @@
                                     <object class="spacer" name="spacer" base="EditSpacer">
                                         <width>10</width>
                                         <height>10</height>
+                                    </object>
+                                </object>
+                            </object>
+                        </object>
+                        <object class="wxPanel" name="branding_tab" base="EditPanel">
+                            <style>wxTAB_TRAVERSAL</style>
+                            <object class="wxBoxSizer" name="branding_sizer" base="EditBoxSizer">
+                                <orient>wxVERTICAL</orient>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxALL|wxEXPAND</flag>
+                                    <object class="wxStaticText" name="branding_help" base="EditStaticText">
+                                        <label>Choose one application icon to use throughout. Blank overrides inherit the application icon.</label>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxLEFT|wxTOP|wxEXPAND</flag>
+                                    <object class="wxStaticText" name="label_app_icon" base="EditStaticText">
+                                        <label>Application EXE icon (.ico)</label>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxLEFT|wxRIGHT|wxEXPAND</flag>
+                                    <object class="wxBoxSizer" name="row_app_icon" base="EditBoxSizer">
+                                        <orient>wxHORIZONTAL</orient>
+                                        <object class="sizeritem">
+                                            <option>1</option>
+                                            <border>0</border>
+                                            <flag>wxEXPAND</flag>
+                                            <object class="wxTextCtrl" name="art_app_icon" base="EditTextCtrl"></object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="choose_app_icon" base="EditButton">
+                                                <label>Browse…</label>
+                                                <events>
+                                                    <handler event="EVT_BUTTON">choose_branding</handler>
+                                                </events>
+                                            </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="preview_app_icon" base="EditButton">
+                                                <label>Preview…</label>
+                                                <events>
+                                                    <handler event="EVT_BUTTON">preview_branding</handler>
+                                                </events>
+                                            </object>
+                                        </object>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxLEFT|wxTOP|wxEXPAND</flag>
+                                    <object class="wxStaticText" name="label_setup_icon" base="EditStaticText">
+                                        <label>Installer EXE icon (.ico)</label>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxLEFT|wxRIGHT|wxEXPAND</flag>
+                                    <object class="wxBoxSizer" name="row_setup_icon" base="EditBoxSizer">
+                                        <orient>wxHORIZONTAL</orient>
+                                        <object class="sizeritem">
+                                            <option>1</option>
+                                            <border>0</border>
+                                            <flag>wxEXPAND</flag>
+                                            <object class="wxTextCtrl" name="art_setup_icon" base="EditTextCtrl"></object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="choose_setup_icon" base="EditButton">
+                                                <label>Browse…</label>
+                                                <events>
+                                                    <handler event="EVT_BUTTON">choose_branding</handler>
+                                                </events>
+                                            </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="preview_setup_icon" base="EditButton">
+                                                <label>Preview…</label>
+                                                <events>
+                                                    <handler event="EVT_BUTTON">preview_branding</handler>
+                                                </events>
+                                            </object>
+                                        </object>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxLEFT|wxTOP|wxEXPAND</flag>
+                                    <object class="wxStaticText" name="label_start_icon" base="EditStaticText">
+                                        <label>Start Menu shortcut icon (.ico)</label>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxLEFT|wxRIGHT|wxEXPAND</flag>
+                                    <object class="wxBoxSizer" name="row_start_icon" base="EditBoxSizer">
+                                        <orient>wxHORIZONTAL</orient>
+                                        <object class="sizeritem">
+                                            <option>1</option>
+                                            <border>0</border>
+                                            <flag>wxEXPAND</flag>
+                                            <object class="wxTextCtrl" name="art_start_icon" base="EditTextCtrl"></object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="choose_start_icon" base="EditButton">
+                                                <label>Browse…</label>
+                                                <events>
+                                                    <handler event="EVT_BUTTON">choose_branding</handler>
+                                                </events>
+                                            </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="preview_start_icon" base="EditButton">
+                                                <label>Preview…</label>
+                                                <events>
+                                                    <handler event="EVT_BUTTON">preview_branding</handler>
+                                                </events>
+                                            </object>
+                                        </object>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxLEFT|wxTOP|wxEXPAND</flag>
+                                    <object class="wxStaticText" name="label_desktop_icon" base="EditStaticText">
+                                        <label>Desktop shortcut icon (.ico)</label>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxLEFT|wxRIGHT|wxEXPAND</flag>
+                                    <object class="wxBoxSizer" name="row_desktop_icon" base="EditBoxSizer">
+                                        <orient>wxHORIZONTAL</orient>
+                                        <object class="sizeritem">
+                                            <option>1</option>
+                                            <border>0</border>
+                                            <flag>wxEXPAND</flag>
+                                            <object class="wxTextCtrl" name="art_desktop_icon" base="EditTextCtrl"></object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="choose_desktop_icon" base="EditButton">
+                                                <label>Browse…</label>
+                                                <events>
+                                                    <handler event="EVT_BUTTON">choose_branding</handler>
+                                                </events>
+                                            </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="preview_desktop_icon" base="EditButton">
+                                                <label>Preview…</label>
+                                                <events>
+                                                    <handler event="EVT_BUTTON">preview_branding</handler>
+                                                </events>
+                                            </object>
+                                        </object>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxLEFT|wxTOP|wxEXPAND</flag>
+                                    <object class="wxStaticText" name="label_welcome" base="EditStaticText">
+                                        <label>Welcome and completion image (.png or .bmp)</label>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxLEFT|wxRIGHT|wxEXPAND</flag>
+                                    <object class="wxBoxSizer" name="row_welcome" base="EditBoxSizer">
+                                        <orient>wxHORIZONTAL</orient>
+                                        <object class="sizeritem">
+                                            <option>1</option>
+                                            <border>0</border>
+                                            <flag>wxEXPAND</flag>
+                                            <object class="wxTextCtrl" name="art_welcome" base="EditTextCtrl"></object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="choose_welcome" base="EditButton">
+                                                <label>Browse…</label>
+                                                <events>
+                                                    <handler event="EVT_BUTTON">choose_branding</handler>
+                                                </events>
+                                            </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="preview_welcome" base="EditButton">
+                                                <label>Preview…</label>
+                                                <events>
+                                                    <handler event="EVT_BUTTON">preview_branding</handler>
+                                                </events>
+                                            </object>
+                                        </object>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxLEFT|wxTOP|wxEXPAND</flag>
+                                    <object class="wxStaticText" name="label_header" base="EditStaticText">
+                                        <label>Installer header image (.png or .bmp)</label>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>12</border>
+                                    <flag>wxLEFT|wxRIGHT|wxEXPAND</flag>
+                                    <object class="wxBoxSizer" name="row_header" base="EditBoxSizer">
+                                        <orient>wxHORIZONTAL</orient>
+                                        <object class="sizeritem">
+                                            <option>1</option>
+                                            <border>0</border>
+                                            <flag>wxEXPAND</flag>
+                                            <object class="wxTextCtrl" name="art_header" base="EditTextCtrl"></object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="choose_header" base="EditButton">
+                                                <label>Browse…</label>
+                                                <events>
+                                                    <handler event="EVT_BUTTON">choose_branding</handler>
+                                                </events>
+                                            </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="preview_header" base="EditButton">
+                                                <label>Preview…</label>
+                                                <events>
+                                                    <handler event="EVT_BUTTON">preview_branding</handler>
+                                                </events>
+                                            </object>
+                                        </object>
                                     </object>
                                 </object>
                             </object>

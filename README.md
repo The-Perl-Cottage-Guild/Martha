@@ -55,3 +55,37 @@ editor or with an AI assistant, outside the `# begin wxGlade` and
 `# end wxGlade` blocks. Leave the event-handler marker lines in place and
 write the handler body outside them. The same convention applies to the
 example, where `app.pl` keeps the behavior in a separate file.
+
+## Build and brand a Windows application
+
+Open Martha in your selected PGDEM shell. General Config shows the detected
+environment. Use **File → Select PGDEM Environment…** to change environments
+or to use the current Perl manually. Save the environment selection with
+the project. Open PGDEM and reverify an environment if its tools or DLL
+observations are stale.
+
+Set your artwork in **Branding**. Choose one application icon to reuse it
+for Setup and both shortcuts. Clear an override field to inherit the default.
+The older project's **Application Icon** was used for Setup and the shortcuts.
+It now loads into those three override fields. The application EXE icon
+is a separate choice. The welcome and header previews show the artwork
+scaled to a reference area. Actual dimensions depend on Windows display scaling
+and the Inno Setup version.
+
+For application EXE icons, install [rcedit 2.0.0](https://github.com/electron/rcedit/releases/tag/v2.0.0)
+and set its full path in the PGDEM shell before starting Martha:
+
+```bat
+set "MARTHA_RCEDIT=C:\Tools\rcedit-x64.exe"
+martha
+```
+
+Martha runs rcedit against a temporary copy of the PE launcher, then reattaches
+the original PAR payload. After changing the application icon, regenerate
+the Makefile using **Find DLLs**. On the Inno Setup tab, choose **Update Preview**
+after changing installer artwork. Edit the preview as needed, then save or
+compile it. Update Preview regenerates the script from the project settings.
+
+Setup asks about running applications by default. Legacy projects that used
+force close can keep their saved script for inspection, and compiling a script
+that still contains the force-close command asks for confirmation.
