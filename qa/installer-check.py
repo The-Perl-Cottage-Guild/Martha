@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import shutil
@@ -26,9 +27,26 @@ env = os.environ.copy()
 env["PATH"] = os.pathsep.join(str(Path(r"C:\martha-perl") / item) for item in (
     r"perl\site\bin", r"perl\bin", r"c\bin",
 )) + os.pathsep + env["PATH"]
-env["LOCALAPPDATA"] = str(root / "Manual setup")
+env["LOCALAPPDATA"] = str(root / "Metadata")
+manifest = Path(env["LOCALAPPDATA"]) / "PCDEM"
+manifest.mkdir(parents=True)
+strawberry = perl.parents[2]
+activation = strawberry / "qa-activate.cmd"
+activation.write_text(r'@call "%~dp0portableshell.bat" /SETENV' + "\n", encoding="ascii")
+tools = {"gmake": str(strawberry / "c/bin/gmake.exe")}
+for tool in ("pp", "pp_autolink", "wxpar"):
+    tools[tool] = str(next(strawberry.glob(f"perl/*/bin/{tool}.bat"), strawberry / f"perl/bin/{tool}.bat"))
+environment_id = "30768665-fd2b-403c-9183-eee4526bc51c"
+(manifest / "martha-environments.json").write_text(json.dumps({
+    "schemaVersion": 1,
+    "environments": [{
+        "id": environment_id, "name": "PGDEM recipe 1a", "root": str(strawberry),
+        "perl": str(perl), "activation": str(activation), "tools": tools,
+        "toolchainBin": str(strawberry / "c/bin"), "readiness": {"perl": True, "wx": True, "packaging": True},
+    }],
+}), encoding="utf-8")
 subprocess.run([
-    str(perl), "qa/project-check.pl", str(checkout / "bin/martha"), str(root),
+    str(perl), "qa/project-check.pl", str(checkout / "bin/martha"), str(root), environment_id,
 ], env=env, check=True, timeout=45)
 
 iscc = Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"

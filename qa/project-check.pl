@@ -4,7 +4,7 @@ use File::Spec;
 use JSON::PP;
 use Wx;
 
-my ($martha, $root) = @ARGV;
+my ($martha, $root, $expected_id) = @ARGV;
 my ($iss, $saved) = map { File::Spec->catfile($root, $_) } qw(branding.iss saved.wxp);
 my $script = File::Spec->catfile($root, 'application.pl');
 my $main_loop = \&Wx::App::MainLoop;
@@ -16,6 +16,12 @@ my $main_loop = \&Wx::App::MainLoop;
         my $test_timer = Wx::Timer->new($window);
         Wx::Event::EVT_TIMER($window, $test_timer->GetId, sub {
             $test_timer->Stop;
+            if ($expected_id) {
+                die 'Current Perl was not matched to PGDEM' unless $window->{_pcdem_environment_id} eq $expected_id;
+                my $environment = $window->_pcdem_build_environment();
+                die 'Wrong packaging tool' unless MyFrame::_pcdem_command($environment, 'wxpar', '--version')
+                    =~ /wxpar\.bat/i;
+            }
             my $baseline = {
                 perl_script_path => $script, version => 3,
                 makefile_fields => { exe => 'proof.exe', dist => 'dist', release => 'release' },
@@ -29,6 +35,7 @@ my $main_loop = \&Wx::App::MainLoop;
             for my $key (qw(setup_icon start_icon desktop_icon)) {
                 die "Missing old $key" unless $window->{"art_$key"}->GetValue eq 'setup.ico';
             }
+            $window->{_pcdem_environment_id} = $expected_id if $expected_id;
             for my $key (qw(app_icon setup_icon start_icon desktop_icon)) {
                 $window->{"art_$key"}->ChangeValue("$key.ico");
             }
@@ -40,7 +47,7 @@ my $main_loop = \&Wx::App::MainLoop;
             close $file;
             $window->_apply_project_state($loaded, $saved);
             die 'Application art did not persist' unless $window->{art_app_icon}->GetValue eq 'app_icon.ico';
-            die 'Wrong environment' unless ($window->{_pcdem_environment_id} // '') eq '';
+            die 'Wrong environment' unless ($window->{_pcdem_environment_id} // '') eq ($expected_id // '');
             $window->{notebook_1}->SetSelection(2);
             $window->generate_iss_preview;
             my $text = $window->_iss_preview_text;
