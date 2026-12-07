@@ -50,7 +50,7 @@ for my $tool (qw(pp pp_autolink wxpar)) {
     ($tools{$tool}) = grep { -f $_ } map { "$strawberry/$_/$tool.bat" } qw(perl/site/bin perl/bin);
 }
 my %environment = (
-    id => 'source-import-qa', name => 'PGDEM recipe 1a', root => $strawberry,
+    id => '8f746715-fe45-4a62-8ac0-cf0bbcbdf836', name => 'PGDEM recipe 1a', root => $strawberry,
     perl => abs_path($^X), activation => "$strawberry/portableshell.bat",
     toolchainBin => "$strawberry/c/bin", tools => \%tools, readiness => { packaging => 1 },
 );
