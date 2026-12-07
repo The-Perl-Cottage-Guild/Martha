@@ -7,6 +7,8 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2022
+    permissions:
+      contents: write
     timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
@@ -78,11 +80,40 @@ jobs:
         run: |
           python qa/installer-check.py
           exit $LASTEXITCODE
+      - name: Install and smoke-test the candidate archive
+        shell: cmd
+        run: |
+          call C:\martha-perl\portableshell.bat /SETENV
+          perl -S cpanm "App-Martha-0.005.tar.gz" || exit /b 1
+          perl -MApp::Martha -e "die unless $App::Martha::VERSION eq '0.005'; print qq($^X $INC{'App/Martha.pm'}\n)" || exit /b 1
+          call martha --example "Released Example" || exit /b 1
+          perl -c "Released Example\app.pl" || exit /b 1
+      - name: Publish the checked archive
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $source = (Get-Content qa/release-source.txt).Trim()
+          $hash = ((Get-Content qa/release-sha256.txt) -split '\s+')[0]
+          if ((Get-FileHash App-Martha-0.005.tar.gz).Hash -ne $hash) { throw 'Archive digest mismatch' }
+          gh release create v0.005 --target $source --title 'App::Martha 0.005' --notes 'PGDEM environment selection and Windows application and installer branding. See the README for the optional application resource editor.' App-Martha-0.005.tar.gz
+          exit $LASTEXITCODE
+      - name: Download and install the exact public asset
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/The-Perl-Cottage-Guild/Martha/releases/download/v0.005/App-Martha-0.005.tar.gz'
+          curl.exe -fLsS --retry 5 --retry-all-errors -o public-0.005.tar.gz $url
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = ((Get-Content qa/release-sha256.txt) -split '\s+')[0]
+          if ((Get-FileHash public-0.005.tar.gz).Hash -ne $hash) { throw 'Public archive digest mismatch' }
+          & C:\martha-perl\perl\bin\perl.exe C:\martha-perl\perl\bin\cpanm --reinstall $url
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: martha-0.005-windows-review
           path: |
+            App-Martha-0.005.tar.gz
             *.png
             *.log
             Installer Project Space/branding.iss
