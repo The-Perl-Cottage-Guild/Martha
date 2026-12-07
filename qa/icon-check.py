@@ -39,7 +39,11 @@ $icon = [Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path 'proof.exe').Path)
 if (!$icon) { throw 'Windows could not extract the icon' }
 $bitmap = $icon.ToBitmap()
 $pixel = $bitmap.GetPixel([int]($bitmap.Width/2), [int]($bitmap.Height/2))
-if ($pixel.R -ne 203 -or $pixel.G -ne 41 -or $pixel.B -ne 121) { throw "Unexpected icon color $pixel" }
+# Windows can round color channels when converting the extracted icon to a bitmap.
+if ($pixel.A -lt 250 -or [Math]::Abs($pixel.R - 203) -gt 2 -or
+    [Math]::Abs($pixel.G - 41) -gt 2 -or [Math]::Abs($pixel.B - 121) -gt 2) {
+    throw "Unexpected icon color $pixel"
+}
 Write-Output "Windows extracted the expected icon color $pixel"
 """
 subprocess.run(["powershell", "-NoProfile", "-Command", powershell], cwd=project, check=True, timeout=30)
