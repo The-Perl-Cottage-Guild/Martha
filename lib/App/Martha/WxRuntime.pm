@@ -3,6 +3,7 @@ package App::Martha::WxRuntime;
 use strict;
 use warnings;
 use File::Basename qw(basename dirname);
+use File::Find qw(find);
 use File::Spec;
 
 sub resolve {
@@ -37,6 +38,19 @@ sub resolve {
     my @files = $valid->($binding) ? ($binding) : ();
     my $objdump = $env && ref($env->{tools}) eq 'HASH' ? $env->{tools}{objdump} : undef;
     my @imports = @files && $valid->($objdump) ? _wx_imports($objdump, $binding) : ();
+    if ($env && (!@imports || grep { !exists $by_name{$_} } @imports)) {
+        # Alien can keep its DLLs in a private toolkit tree outside PATH.
+        for my $lib (qw(site vendor)) {
+            my $alien = File::Spec->catdir($env->{root}, 'perl', $lib, qw(lib Alien wxWidgets));
+            next unless -d $alien && $inside->($env->{root}, $alien);
+            find({ no_chdir => 1, wanted => sub {
+                my $path = $File::Find::name;
+                my $name = lc basename($path);
+                return unless $name =~ /^(?:lib)?wx(?:base|msw).+\.dll\z/ && $valid->($path);
+                $by_name{$name} //= $path;
+            } }, $alien);
+        }
+    }
     if ((grep { /^(?:lib)?wxmsw\d+u_core_/ } @imports) &&
         (grep { /^(?:lib)?wxbase\d+u_/ } @imports)) {
         my @missing = grep { !exists $by_name{$_} } @imports;

@@ -27,4 +27,14 @@ $env->{observation}{wxWidgetsVersion} = '3.3.1';
 unlink $dlls[2] or die $!;
 ($found, $missing) = App::Martha::WxRuntime::resolve($env, $toolchain, $within);
 is_deeply($missing, ['matching base and core'], 'Missing 3.3.1 core never falls back to another version');
+my $private = File::Spec->catdir($root, qw(perl site lib Alien wxWidgets msw_3_3_1 lib gcc_dll));
+make_path($private);
+my @private_dlls = map { File::Spec->catfile($private, $_) }
+    qw(wxbase331u_gcc_custom.dll wxmsw331u_core_gcc_custom.dll);
+unlink $dlls[1] or die $!;
+for my $path (@private_dlls) { open my $fh, '>', $path or die $!; close $fh }
+($found, $missing) = App::Martha::WxRuntime::resolve($env, $toolchain, $within);
+is_deeply([map { File::Spec->canonpath($_) } @$found], [$dlls[0], @private_dlls],
+    'Find matching DLLs in the private Alien toolkit tree');
+is_deeply($missing, [], 'Private toolkit resolves the requested version');
 done_testing;
