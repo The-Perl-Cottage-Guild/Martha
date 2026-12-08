@@ -146,6 +146,8 @@ for my $path (@Config{qw(installsitelib installsitearch installsitebin installsi
     print "[preflight] Writable: $parent\n";
 }
 
+# cpanm can read a list of modules from redirected stdin. A GUI install supplies its own list.
+open STDIN, "<", File::Spec->devnull or die "Cannot close installer input: $!\n";
 system {$^X} $^X, $cpanm, '--version';
 die "Could not run cpanm with $^X.\n" if $? != 0;
 
