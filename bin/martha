@@ -2138,8 +2138,9 @@ sub _dependency_command {
 sub _probe_project_dependencies {
     my ($env, $root, $entry, @package_modules) = @_;
     require App::Martha::Dependencies;
-    my $requirements = App::Martha::Dependencies::requirements($root, $entry);
-    $requirements->{$_} //= '0' for @package_modules;
+    my ($requirements, $local) = App::Martha::Dependencies::requirements($root, $entry);
+    my %local = map { $_->{module} => 1 } @$local;
+    $requirements->{$_} //= '0' for grep { !$local{$_} } @package_modules;
     my $dir = File::Temp->newdir('martha-deps-XXXXXX', TMPDIR => 1);
     my ($probe, $input, $output) = map { File::Spec->catfile("$dir", $_) } qw(probe.pl modules.json result.json);
     for my $file ([$probe, App::Martha::Dependencies::probe_source()], [$input, JSON::PP::encode_json($requirements)]) {
@@ -2154,7 +2155,7 @@ sub _probe_project_dependencies {
     my $checks = JSON::PP::decode_json(do { local $/; <$fh> });
     close $fh;
     die "Perl dependency probe failed (exit $exit).\n$log" if $exit;
-    return { checks => $checks, log => $log };
+    return { checks => [@$local, @$checks], log => $log };
 }
 
 sub _check_project_dependencies {
@@ -2174,7 +2175,7 @@ sub _check_project_dependencies {
         return;
     }
     my @checks = @{$result->{checks}};
-    my @blocked = grep { $_->{state} ne 'Ready' } @checks;
+    my @blocked = grep { $_->{state} ne 'Ready' && $_->{state} ne 'Included in project' } @checks;
     my ($pdl) = grep { $_->{module} eq 'PDL' } @checks;
     my $pdl_blocked = $pdl && $pdl->{state} ne 'Ready';
     my $header = join "\n", ($env->{name} // 'Current Perl'), ($env->{edition} || 'Edition unknown'), $env->{perl};
@@ -2346,6 +2347,12 @@ sub _install_project_dependencies {
     return $after;
 }
 
+sub _default_projects_folder {
+    my $config = Wx::FileConfig->new('Martha', 'PerlCommunity.org');
+    my $home = $ENV{USERPROFILE} || $ENV{HOME} || Wx::StandardPaths::Get()->GetDocumentsDir;
+    return $config->Read('ProjectsFolder', File::Spec->catdir($home, 'wxPerl'));
+}
+
 sub import_project_source {
     my ($self, $event) = @_;
     # wxGlade: MyFrame::import_project_source <event_handler>
@@ -2355,13 +2362,13 @@ sub import_project_source {
 
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Import Project Source'));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
-    my $initial_parent = $self->{_last_import_parent} // Wx::StandardPaths::Get()->GetDocumentsDir;
-    $initial_parent = Cwd::getcwd() unless -d $initial_parent;
+    my $initial_parent = _default_projects_folder();
+    my $update_destination;
     my @fields;
     for my $field (
-        ['HTTPS archive URL or local ZIP or tar.gz', ''],
-        ['Parent folder', $initial_parent],
-        ['New folder name (optional)', ''],
+        ['SourceForge SVN page, HTTPS archive URL, or local archive', ''],
+        ['Projects folder', $initial_parent],
+        ['Project folder name', ''],
     ) {
         my ($label, $initial) = @$field;
         $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $label), 0, wxALL, 8);
@@ -2380,131 +2387,166 @@ sub import_project_source {
                     : Wx::DirDialog->new($dialog, 'Choose Parent Folder', $control->GetValue,
                         wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
                 _rose_window($picker);
-                $control->ChangeValue($picker->GetPath) if $picker->ShowModal == wxID_OK;
+                $control->SetValue($picker->GetPath) if $picker->ShowModal == wxID_OK;
                 $picker->Destroy;
             });
         }
         $layout->Add($row, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
     }
+    my $destination = Wx::TextCtrl->new($dialog, wxID_ANY, '', wxDefaultPosition, [420, -1], wxTE_READONLY);
+    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Import into'), 0, wxALL, 8);
+    $layout->Add($destination, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
+    my $browser = Wx::Button->new($dialog, wxID_ANY, 'Open snapshot page');
+    $layout->Add($browser, 0, wxALL, 8);
+    Wx::Event::EVT_BUTTON($dialog, $browser->GetId, sub {
+        my ($url) = App::Martha::SourceImport::sourceforge_tree(_trim($fields[0]->GetValue));
+        Wx::LaunchDefaultBrowser($url) if $url;
+    });
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);
     my $import = $dialog->FindWindow(wxID_OK);
     $import->SetLabel('Import');
     $import->SetDefault;
-    $fields[0]->SetFocus;
-    my $accepted = $dialog->ShowModal == wxID_OK;
-    my ($input, $parent, $folder) = map { _trim($_->GetValue) } @fields;
-    $dialog->Destroy;
-    return unless $accepted && length $input;
-    unless ($input =~ m{\Ahttps://}i || -f $input) {
-        _message_box('Enter an HTTPS archive URL or choose a local archive.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
-    unless (-d $parent) {
-        _message_box('Choose an existing parent folder.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
-    $parent = Cwd::abs_path($parent) || $parent;
-
-    my $name = $input;
-    $name =~ s/[?#].*\z// if $name =~ m{\Ahttps://}i;
-    $name = File::Basename::basename($name);
-    $name =~ s/\.(?:zip|tar\.gz|tgz)\z//i;
-    $name =~ s/[^a-zA-Z0-9._-]+/-/g;
-    $name = 'imported-project' if $name !~ /[a-zA-Z0-9]/;
-    $name = $folder if length $folder;
-    my $picked;
-    my $target = File::Spec->catdir($parent, $name);
-    my $valid = eval { App::Martha::SourceImport::_member_path($parent, $name) };
-    if (!$valid || $name =~ m{/} || $name eq '.' || -e $target || -l $target) {
-        _message_box('Choose a valid folder name that does not already exist.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
-
-    my $staging = eval { File::Temp->newdir('.martha-import-XXXXXX', DIR => $parent, CLEANUP => 0) };
-    if (!$staging) {
-        _message_box("Cannot create a staging folder:\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
-    my $progress = _rose_window(Wx::ProgressDialog->new('Import Project Source', 'Downloading or reading the archive...',
-        100, $self, wxPD_APP_MODAL | wxPD_CAN_ABORT));
-    my $cancel = Thread::Queue->new();
-    my $worker = eval { threads->create(sub {
-        my ($input, $folder, $cancel) = @_;
-        my $result = eval { App::Martha::SourceImport::stage($input, $folder, sub {
-            die "Import canceled.\n" if $cancel->pending;
-        }) };
-        return $result || { error => "$@" };
-    }, $input, "$staging", $cancel) };
-    my $worker_error = $@;
-    # Only the GUI thread may remove the staged files.
-    $staging->unlink_on_destroy(1);
-    if (!$worker) {
-        $progress->Destroy;
-        _message_box("Unable to start import:\n$worker_error", 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
-    until ($worker->is_joinable) {
-        if (!$cancel->pending && !$progress->Pulse('Reading and preparing the source files...')) {
-            $cancel->enqueue(1);
+    my $custom_name = 0;
+    $update_destination = sub {
+        my ($source, $parent, $name) = map { _trim($_->GetValue) } @fields;
+        my $tree = App::Martha::SourceImport::sourceforge_tree($source);
+        $browser->Enable($tree ? 1 : 0);
+        if (!$custom_name) {
+            $name = App::Martha::SourceImport::suggested_name($source);
+            $fields[2]->ChangeValue($name);
         }
-        select undef, undef, undef, 0.08;
-    }
-    my $result = $worker->join;
-    $progress->Destroy;
-    return if $cancel->pending;
-    if ($result->{error}) {
-        _message_box($result->{error}, 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
+        $destination->ChangeValue(length($parent) && length($name)
+            ? File::Spec->catdir($parent, $name) : '');
+    };
+    Wx::Event::EVT_TEXT($dialog, $_->GetId, sub { $update_destination->(); }) for @fields[0, 1];
+    Wx::Event::EVT_TEXT($dialog, $fields[2]->GetId, sub {
+        $custom_name = length(_trim($fields[2]->GetValue)) > 0;
+        $update_destination->();
+    });
+    $update_destination->();
+    $fields[0]->SetFocus;
+    IMPORT: while ($dialog->ShowModal == wxID_OK) {
+        my ($input, $parent, $name) = map { _trim($_->GetValue) } @fields;
+        unless ($input =~ m{\Ahttps://}i || -f $input) {
+            _message_box('Paste a SourceForge SVN page or HTTPS archive URL, or choose a local archive.',
+                'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+            next IMPORT;
+        }
+        unless (File::Spec->file_name_is_absolute($parent)) {
+            _message_box('Choose an absolute projects folder.', 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+            next IMPORT;
+        }
+        my $picked;
+        my $target = File::Spec->catdir($parent, $name);
+        my $valid = eval { App::Martha::SourceImport::_member_path($parent, $name) };
+        if (!$valid || $name =~ m{/} || $name eq '.' || -e $target || -l $target) {
+            _message_box('Choose a valid, unused project folder name. Existing files stay in place.',
+                'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+            next IMPORT;
+        }
+        if (!-d $parent) {
+            require File::Path;
+            eval { File::Path::make_path($parent); 1 };
+            unless (-d $parent) {
+                _message_box("Cannot create the projects folder:\n$parent\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+                next IMPORT;
+            }
+        }
 
-    my @programs = @{$result->{programs}};
-    my $entry = @programs == 1 ? $programs[0] : '';
-    if (@programs > 1) {
-        my @choices = (@programs, 'Choose a different file later');
-        my $program = _rose_window(Wx::SingleChoiceDialog->new($self, 'Choose the program to package',
-            'Import Project Source', \@choices));
-        $program->SetSelection(0);
-        $picked = $program->ShowModal == wxID_OK;
-        my $selection = $program->GetSelection;
-        $program->Destroy;
-        return unless $picked;
-        $entry = $choices[$selection] if $selection >= 0 && $selection < $#choices;
-    }
+        my $staging = eval { File::Temp->newdir('.martha-import-XXXXXX', DIR => $parent, CLEANUP => 0) };
+        if (!$staging) {
+            _message_box("Cannot create a staging folder:\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+            next IMPORT;
+        }
+        my $progress = _rose_window(Wx::ProgressDialog->new('Import Project Source', 'Downloading or reading the archive...',
+            100, $self, wxPD_APP_MODAL | wxPD_CAN_ABORT));
+        my $cancel = Thread::Queue->new();
+        my $messages = Thread::Queue->new();
+        my $worker = eval { threads->create(sub {
+            my ($input, $folder, $cancel, $messages) = @_;
+            my $result = eval { App::Martha::SourceImport::stage($input, $folder, sub {
+                die "Import canceled.\n" if $cancel->pending;
+            }, sub { $messages->enqueue($_[0]); }) };
+            return $result || { error => "$@" };
+        }, $input, "$staging", $cancel, $messages) };
+        my $worker_error = $@;
+        # Only the GUI thread may remove the staged files.
+        $staging->unlink_on_destroy(1);
+        if (!$worker) {
+            $progress->Destroy;
+            _message_box("Unable to start import:\n$worker_error", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+            next IMPORT;
+        }
+        my $progress_text = 'Reading and preparing the source files...';
+        until ($worker->is_joinable) {
+            $progress_text = $messages->dequeue_nb while $messages->pending;
+            if (!$cancel->pending && !$progress->Pulse($progress_text)) {
+                $cancel->enqueue(1);
+            }
+            select undef, undef, undef, 0.08;
+        }
+        my $result = $worker->join;
+        $progress->Destroy;
+        next IMPORT if $cancel->pending;
+        if ($result->{error}) {
+            my $tree = App::Martha::SourceImport::sourceforge_tree($input);
+            $custom_name = 1 if $tree;
+            my $hint = $tree
+                ? "\nUse Open snapshot page to download the ZIP, then choose it here. Your destination is retained." : '';
+            _message_box($result->{error} . $hint, 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+            next IMPORT;
+        }
 
-    return unless $self->_allow_project_change();
-    if (-e $target || -l $target || !rename($result->{root}, $target)) {
-        _message_box("Cannot create the new project folder:\n$target", 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
+        my @programs = @{$result->{programs}};
+        my $entry = @programs == 1 ? $programs[0] : '';
+        if (@programs > 1) {
+            my @choices = (@programs, 'Choose a different file later');
+            my $program = _rose_window(Wx::SingleChoiceDialog->new($self, 'Choose the program to package',
+                'Import Project Source', \@choices));
+            $program->SetSelection(0);
+            $picked = $program->ShowModal == wxID_OK;
+            my $selection = $program->GetSelection;
+            $program->Destroy;
+            next IMPORT unless $picked;
+            $entry = $choices[$selection] if $selection >= 0 && $selection < $#choices;
+        }
 
-    my $environment = $self->{_pcdem_environment_id};
-    $self->_reset_project();
-    $self->{_pcdem_environment_id} = $environment;
-    $self->_show_pcdem_environment();
-    $self->{_last_import_parent} = $parent;
-    $self->{_source_root} = $target;
-    $self->{_source_origin} = { location => $input, sha256 => $result->{sha256} };
-    if (length $entry) {
-        my $script = File::Spec->catfile($target, split m{/}, $entry);
-        $self->{perl_script_path}->ChangeValue($script);
-        $self->_compute_project_layout_from_script($script);
-        $self->{_iss_pending_seed} = 1;
-    }
-    $self->_sync_derived_fields();
+        next IMPORT unless $self->_allow_project_change();
+        if (-e $target || -l $target || !rename($result->{root}, $target)) {
+            _message_box("Cannot create the new project folder:\n$target", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+            next IMPORT;
+        }
 
-    my $project = File::Spec->catfile($target, 'martha-project.wxp');
-    my $number = 1;
-    while (-e $project) {
-        $project = File::Spec->catfile($target, 'martha-project-' . $number++ . '.wxp');
+        my $environment = $self->{_pcdem_environment_id};
+        $self->_reset_project();
+        $self->{_pcdem_environment_id} = $environment;
+        $self->_show_pcdem_environment();
+        $self->{_source_root} = $target;
+        $self->{_source_origin} = { location => $input, sha256 => $result->{sha256} };
+        if (length $entry) {
+            my $script = File::Spec->catfile($target, split m{/}, $entry);
+            $self->{perl_script_path}->ChangeValue($script);
+            $self->_compute_project_layout_from_script($script);
+            $self->{_iss_pending_seed} = 1;
+        }
+        $self->_sync_derived_fields();
+
+        my $project = File::Spec->catfile($target, 'martha-project.wxp');
+        my $number = 1;
+        while (-e $project) {
+            $project = File::Spec->catfile($target, 'martha-project-' . $number++ . '.wxp');
+        }
+        if ($self->_save_project_to_path($project)) {
+            $self->_append_io("[project] Imported source into $target\n[project] Saved: $project\n");
+        } else {
+            _message_box("Source imported into $target. Use File > Save Project As to save Martha's settings.",
+                'Import Project Source', wxOK | wxICON_INFORMATION, $self);
+        }
+        $self->_check_project_dependencies(-1) if length $entry;
+        last IMPORT;
     }
-    if ($self->_save_project_to_path($project)) {
-        $self->_append_io("[project] Imported source into $target\n[project] Saved: $project\n");
-    } else {
-        _message_box("Source imported into $target. Use File > Save Project As to save Martha's settings.",
-            'Import Project Source', wxOK | wxICON_INFORMATION, $self);
-    }
-    $self->_check_project_dependencies(-1) if length $entry;
+    $dialog->Destroy;
 }
 
 sub select_perl_script {
@@ -3003,13 +3045,14 @@ sub run_pp_autolink {
         $self->_seed_iss_fields_from_script();
     }
 
-    my $root = $self->{_source_root} // '';
+    require App::Martha::Dependencies;
+    my $root = App::Martha::Dependencies::application_root($self->_project_root_path, $script);
     my @source_options;
     if ($root) {
         my $lib = File::Spec->catdir($root, 'lib');
         my $share = File::Spec->catdir($root, 'share');
         push @source_options, '-I', $lib if -d $lib;
-        push @source_options, '--addfile', 'share' if -d $share;
+        push @source_options, '--addfile', $share . ';share' if -d $share;
         eval { _pcdem_arg($_) for $root, $script, @source_options };
         if ($@) {
             _message_box("$@", 'Generate Makefile', wxOK | wxICON_ERROR, $self);
@@ -4258,20 +4301,37 @@ sub show_preferences {
     # wxGlade: MyFrame::show_preferences <event_handler>
     # end wxGlade
     my $config = Wx::FileConfig->new('Martha', 'PerlCommunity.org');
-    my $dialog = _rose_window(Wx::TextEntryDialog->new($self, 'Default Inno Setup compiler (ISCC.exe). Leave blank for PGDEM discovery.',
-        'Preferences', $config->Read('ISCC', '')));
-    if ($dialog->ShowModal == wxID_OK) {
-        my $path = _trim($dialog->GetValue);
-        if (length($path) && !-f $path) {
-            _message_box('Choose an existing ISCC.exe path.', 'Preferences', wxOK | wxICON_ERROR, $self);
-        } else {
-            $config->Write('ISCC', $path);
-            $config->Flush;
-            $self->_show_pcdem_environment();
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Preferences'));
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my @controls;
+    for my $field (['Default projects folder', _default_projects_folder()],
+                  ['Default Inno Setup compiler (blank uses PGDEM discovery)', $config->Read('ISCC', '')]) {
+        $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $field->[0]), 0, wxALL, 8);
+        my $control = Wx::TextCtrl->new($dialog, wxID_ANY, $field->[1], wxDefaultPosition, [460, -1]);
+        push @controls, $control;
+        $layout->Add($control, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
+    }
+    $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
+    $dialog->SetSizerAndFit($layout);
+    while ($dialog->ShowModal == wxID_OK) {
+        my ($projects, $compiler) = map { _trim($_->GetValue) } @controls;
+        if (!File::Spec->file_name_is_absolute($projects)) {
+            _message_box('Enter an absolute projects folder.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
+            next;
         }
+        if (length($compiler) && !-f $compiler) {
+            _message_box('Choose an existing ISCC.exe path.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
+            next;
+        }
+        $config->Write('ProjectsFolder', $projects);
+        $config->Write('ISCC', $compiler);
+        $config->Flush;
+        $self->_show_pcdem_environment();
+        last;
     }
     $dialog->Destroy;
 }
+
 
 
 sub show_environment_details {

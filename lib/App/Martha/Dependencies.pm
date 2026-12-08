@@ -3,13 +3,39 @@ package App::Martha::Dependencies;
 use strict;
 use warnings;
 use CPAN::Meta ();
+use Cwd qw(abs_path);
+use File::Basename qw(dirname);
 use CPAN::Meta::Requirements ();
 use File::Find ();
 use File::Spec;
 use Perl::PrereqScanner ();
 
+sub application_root {
+    my ($root, $entry) = @_;
+    my $base = abs_path($root) // return $root;
+    my $directory = dirname(abs_path($entry) // return $root);
+    my $relative = File::Spec->abs2rel($directory, $base);
+    return $root if File::Spec->file_name_is_absolute($relative)
+        || grep { $_ eq '..' } File::Spec->splitdir($relative);
+
+    while ($directory ne $base) {
+        return $directory if -d File::Spec->catdir($directory, 'lib')
+            && grep { -f File::Spec->catfile($directory, $_) } qw(Makefile.PL Build.PL META.json META.yml cpanfile);
+        my ($volume, $folders, $name) = File::Spec->splitpath($directory);
+        if ($name =~ /\A(?:bin|script)\z/i) {
+            my $parent = dirname($directory);
+            return $parent if -d File::Spec->catdir($parent, 'lib');
+        }
+        my $parent = dirname($directory);
+        last if $parent eq $directory;
+        $directory = $parent;
+    }
+    return $root;
+}
+
 sub requirements {
     my ($root, $entry) = @_;
+    $root = application_root($root, $entry);
     my $requirements = CPAN::Meta::Requirements->new;
     my @files = ($entry);
     my $lib = File::Spec->catdir($root, 'lib');
@@ -32,17 +58,23 @@ sub requirements {
     }
 
     my $modules = $requirements->as_string_hash;
-    for my $module (keys %$modules) {
+    my @local;
+    for my $module (sort keys %$modules) {
         next unless $module =~ /\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a;
         my @parts = split /::/, $module;
         $parts[-1] .= '.pm';
-        delete $modules->{$module} if -f File::Spec->catfile($lib, @parts)
-            || -f File::Spec->catfile($root, @parts);
+        for my $path (File::Spec->catfile($lib, @parts), File::Spec->catfile($root, @parts)) {
+            next unless -f $path;
+            push @local, { module => $module, required => $modules->{$module},
+                state => 'Included in project', detail => $path };
+            delete $modules->{$module};
+            last;
+        }
     }
     if (grep { /\APDL(?:::|\z)/ } keys %$modules) {
         $modules->{PDL} //= '0';
     }
-    return $modules;
+    return wantarray ? ($modules, \@local) : $modules;
 }
 
 # Run by the selected Perl. Keep this probe limited to Perl core modules so

@@ -7,7 +7,11 @@ use Archive::Tar ();
 use Archive::Zip ();
 use Compress::Raw::Zlib ();
 use Digest::SHA ();
-use File::Basename qw(dirname);
+use File::Basename qw(basename dirname);
+use HTML::Form ();
+use HTTP::Cookies ();
+use JSON::PP ();
+use LWP::UserAgent ();
 use File::Find ();
 use File::Path qw(make_path);
 use File::Spec;
@@ -120,9 +124,81 @@ sub _extract {
     die "The archive contains no source files.\n" unless keys %written;
 }
 
+sub sourceforge_tree {
+    my ($source) = @_;
+    return $source =~ m{\Ahttps://sourceforge[.]net(/p/([a-z0-9_-]+)/[a-z0-9_-]+/(?:HEAD|[0-9]+)/tree(?:/[^?#]*)?)(?:[?#].*)?\z}i
+        ? ("https://sourceforge.net$1", $2) : ();
+}
+
+sub suggested_name {
+    my ($source) = @_;
+    return '' unless length $source;
+    my ($tree, $project) = sourceforge_tree($source);
+    return $project if $tree;
+    $source =~ s{[?#].*\z}{} if $source =~ m{\Ahttps://}i;
+    $source =~ tr{\\}{/};
+    my $name = basename($source);
+    $name =~ s/\.(?:zip|tar\.gz|tgz)\z//i;
+    $name =~ s/-svn-r[0-9]+(?:-.+)?\z//i;
+    $name =~ s/[^a-zA-Z0-9._-]+/-/g;
+    return $name =~ /[a-zA-Z0-9]/ ? $name : 'imported-project';
+}
+
+sub _sourceforge_archive {
+    my ($tree, $check, $progress) = @_;
+    my $ua = LWP::UserAgent->new(timeout => 15, max_size => 2 * 1024 * 1024,
+        cookie_jar => HTTP::Cookies->new, max_redirect => 0,
+        ssl_opts => { verify_hostname => 1, SSL_ca_file => Mozilla::CA::SSL_ca_file() });
+    my $get = sub {
+        my ($url) = @_;
+        $check->();
+        my $response = $ua->get($url);
+        die "SourceForge returned " . $response->status_line . ".\n" unless $response->is_success;
+        return $response;
+    };
+    $progress->('Requesting a SourceForge snapshot...');
+    my $page = $get->($tree);
+    my ($form) = grep { ($_->attr('class') // '') eq 'tarball' } HTML::Form->parse($page);
+    die "SourceForge did not offer a snapshot on that page.\n" unless $form;
+    my ($repo) = $tree =~ m{\Ahttps://sourceforge[.]net(/p/[^/]+/[^/]+)/};
+    my $origin = 'https://sourceforge.net';
+    my $request = $form->make_request;
+    die "SourceForge returned an unexpected snapshot form.\n"
+        unless $request->method eq 'POST'
+            && $request->uri->as_string =~ m{\A\Q$origin$repo\E/(?:HEAD|[0-9]+)/tarball\z};
+    $request->header(Referer => $tree, Origin => $origin);
+    my $response = $ua->request($request);
+    if ($response->code =~ /\A30[23]\z/) {
+        my $location = URI->new_abs($response->header('Location') // '', $origin);
+        die "SourceForge returned an unexpected snapshot page.\n"
+            unless $location->as_string =~ m{\A\Q$origin$repo\E/(?:HEAD|[0-9]+)/tarball(?:\?[^#]*)?\z};
+        $response = $get->($location);
+    }
+    die "SourceForge did not accept the snapshot request (" . $response->status_line . ").\n"
+        unless $response->is_success;
+    my $job = $response->decoded_content;
+    my ($status) = $job =~ m{["'](\Q$repo\E/[0-9]+/tarball_status(?:\?[^"']*)?)["']};
+    my ($download) = $job =~ m{["'](https://sourceforge[.]net/code-snapshots/svn/[^"'<> ]+\.zip)["']};
+    die "SourceForge did not provide a snapshot download link.\n" unless $download;
+    return $download if !$status && $job =~ /<h2 class="complete">/;
+    die "SourceForge did not provide a snapshot status.\n" unless $status;
+    $progress->('Waiting for SourceForge to prepare the snapshot...');
+    for (1 .. 30) {
+        my $state = JSON::PP::decode_json($get->($origin . $status)->decoded_content)->{status};
+        return $download if $state eq 'complete';
+        die "SourceForge could not prepare the snapshot ($state).\n" unless $state eq 'busy' || $state eq 'pending' || $state eq 'ready';
+        for (1 .. 10) { $check->(); select undef, undef, undef, 0.2; }
+    }
+    die "SourceForge is still preparing the snapshot. Try again or download it in your browser.\n";
+}
+
 sub stage {
-    my ($source, $staging, $check) = @_;
+    my ($source, $staging, $check, $progress) = @_;
     $check ||= sub {};
+    $progress ||= sub {};
+    my ($tree) = sourceforge_tree($source);
+    $source = _sourceforge_archive($tree, $check, $progress) if $tree;
+    $progress->('Downloading or reading the archive...');
     my $archive = $source;
     if ($source =~ m{\Ahttps://}i) {
         die "Enter an HTTPS URL without embedded credentials.\n" if $source =~ m{\Ahttps://[^/]*@}i;
@@ -179,7 +255,7 @@ sub stage {
         return unless -f $path;
         my $relative = File::Spec->abs2rel($path, $root);
         $relative =~ tr{\\}{/};
-        if ($relative =~ /\.pl\z/i || $relative =~ m{\A(?:bin|script)/[^./]+(?:\.pm)?\z}i) {
+        if ($relative =~ /\.pl\z/i || $relative =~ m{(?:\A|/)(?:bin|script)/[^./]+\z}i) {
             push @programs, $relative;
         }
     }}, $root);

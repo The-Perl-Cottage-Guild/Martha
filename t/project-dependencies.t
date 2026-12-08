@@ -24,6 +24,18 @@ ok(exists $requirements->{PDL}, 'PDL add-on implies base PDL');
 ok(exists $requirements->{'PDL::NetCDF'} && exists $requirements->{'Util::H2O::More'}, 'both independent NHC imports found');
 ok(exists $requirements->{'HTTP::Tiny'} && !exists $requirements->{LocalProject}, 'scan project modules without installing them');
 
+make_path(map { File::Spec->catdir($dir, split m{/}, $_) }
+    qw(dev/stable/bin dev/stable/lib dev/other/lib));
+my $nested = write_file('dev/stable/bin/kephra', "use Kephra;\n");
+write_file('dev/stable/lib/Kephra.pm', "package Kephra;\nuse External::KephraDependency;\n1;\n");
+write_file('dev/other/lib/Kephra.pm', "package Kephra;\nuse Wrong::OtherBranch;\n1;\n");
+my ($nested_requirements, $local) = App::Martha::Dependencies::requirements($dir, $nested);
+ok(!exists($nested_requirements->{Kephra}) && exists($nested_requirements->{'External::KephraDependency'}),
+    'nested launcher scans its local module and keeps the external requirement');
+ok(!exists $nested_requirements->{'Wrong::OtherBranch'}, 'ignore sibling distribution');
+is_deeply([map { [$_->{module}, $_->{state}] } @$local], [['Kephra', 'Included in project']],
+    'report Kephra as part of the current project');
+
 my $probe = write_file('probe.pl', App::Martha::Dependencies::probe_source());
 my $input = write_file('input.json', encode_json({ PDL => 0, 'PDL::NetCDF' => 0, 'Missing::MarthaTest' => 0 }));
 my $output = File::Spec->catfile($dir, 'output.json');
