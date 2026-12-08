@@ -77,7 +77,7 @@ for my $module (sort { ($b eq 'PDL') <=> ($a eq 'PDL') || $a cmp $b } keys %$mod
             $check{detail} = "$@";
         } else {
             $check{version} = eval { '' . $module->VERSION } || '0';
-            if ($module eq 'PDL' && !eval { PDL::pdl(1, 2, 3)->sum == 6 }) {
+            if ($module eq 'PDL' && !eval { PDL->import; main::pdl(1, 2, 3)->sum == 6 }) {
                 $check{state} = 'Load failed';
                 $check{detail} = $@ || 'PDL calculation returned an unexpected result';
             }
