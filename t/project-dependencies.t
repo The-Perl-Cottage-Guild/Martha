@@ -36,7 +36,7 @@ sub states {
 }
 is_deeply(states(), { PDL => 'Load failed', 'PDL::NetCDF' => 'Needs working PDL', 'Missing::MarthaTest' => 'Missing' },
     'broken PDL is a blocker while independent modules still get checked');
-write_file('isolated/PDL.pm', 'package PDL; our $VERSION = 2; sub pdl { bless {}, __PACKAGE__ } sub sum { 6 } 1;');
+write_file('isolated/PDL.pm', 'package PDL; our $VERSION = 2; sub import { *main::pdl = sub { bless {}, __PACKAGE__ } } sub sum { 6 } 1;');
 write_file('isolated/PDL/NetCDF.pm', "die \"Can't locate PDL/NetCDF.pm in \\\@INC\\n\";");
 is_deeply(states(), { PDL => 'Ready', 'PDL::NetCDF' => 'Missing', 'Missing::MarthaTest' => 'Missing' },
     'working PDL leaves the NetCDF add-on eligible for repair');
