@@ -1,0 +1,45 @@
+name: Publish qualified release
+on:
+  push:
+    branches: [publish-martha-release-20261208]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and publish the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag='v0.005_07'
+          target='87c7a6d95cb5712e0257294799ec7bdd502e7e10'
+          release="repos/$GH_REPO/releases"
+          id=$(gh api --paginate "$release" | jq -er --arg tag "$tag" '.[] | select(.tag_name == $tag) | .id')
+          test -n "$id"
+          metadata=$(gh api "$release/$id")
+          test "$(jq -r .target_commitish <<< "$metadata")" = "$target"
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq .object.sha)
+          compare=$(gh api "repos/$GH_REPO/compare/$target...$head" --jq .status)
+          case "$compare" in ahead|identical) ;; *) exit 1 ;; esac
+          for file in App-Martha-0.005_07.tar.gz; do
+            name=$(basename "$file")
+            asset_id=$(gh api "$release/$id/assets" | jq -er --arg name "$name" '.[] | select(.name == $name) | .id')
+            gh api -H 'Accept: application/octet-stream' "$release/assets/$asset_id" > "$RUNNER_TEMP/$name"
+            cmp "$RUNNER_TEMP/$name" "$file"
+          done
+          if [ "$(jq -r .draft <<< "$metadata")" = true ]; then
+            gh api -X PATCH "$release/$id" -F draft=false -F prerelease=true -f body="$(cat docs/wiki/Release-notes.md)" > "$RUNNER_TEMP/published.json"
+          else
+            printf '%s' "$metadata" > "$RUNNER_TEMP/published.json"
+          fi
+          jq -e '(.draft == false) and (.prerelease == true) and (.published_at != null)' "$RUNNER_TEMP/published.json"
+          tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)
+          test "$tag_sha" = "$target"
+          url=$(jq -r .html_url "$RUNNER_TEMP/published.json")
+          echo "$url" >> "$GITHUB_STEP_SUMMARY"
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com notes --ref=martha-published-20261208 add -m "$url | published, tag and assets verified | run $GITHUB_RUN_ID" "$GITHUB_SHA"
+          git push origin refs/notes/martha-published-20261208

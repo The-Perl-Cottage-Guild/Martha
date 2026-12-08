@@ -6,6 +6,6 @@ From the selected Strawberry Perl shell, run:
 
     perl -S cpanm --reinstall https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/a8913029a97779dc9dfc5536a54e53e8fe9df8a6/App-Martha-0.005_07.tar.gz
 
-[Companion project documentation](https://github.com/The-Perl-Cottage-Guild/pcdem/blob/prepare-draft-pgdem-20261208/docs/wiki/Home.md)
+[Companion project documentation](https://github.com/The-Perl-Cottage-Guild/pcdem/blob/main/docs/wiki/Home.md)
 
 Source commit: 87c7a6d95cb5712e0257294799ec7bdd502e7e10
