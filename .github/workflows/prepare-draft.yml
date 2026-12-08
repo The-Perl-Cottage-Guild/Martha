@@ -1,0 +1,38 @@
+name: Prepare release draft
+on:
+  push:
+    branches: [prepare-draft-martha-20261208]
+permissions:
+  contents: write
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Save draft and verify release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag='v0.005_07'
+          target='87c7a6d95cb5712e0257294799ec7bdd502e7e10'
+          id=$(gh api --paginate "repos/$GH_REPO/releases" | jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | .id')
+          if [ -z "$id" ]; then
+            id=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$tag" -f target_commitish="$target" -f name='App::Martha 0.005_07' -f body="$(cat docs/wiki/Release-notes.md)" -F draft=true -F prerelease=true --jq .id)
+          fi
+          test "$(gh api "repos/$GH_REPO/releases/$id" --jq .draft)" = true
+          for asset in App-Martha-0.005_07.tar.gz; do
+            name=$(basename "$asset")
+            sum=$(sha256sum "$asset" | cut -d ' ' -f1)
+            asset_id=$(gh api "repos/$GH_REPO/releases/$id/assets" | jq -r --arg name "$name" '.[] | select(.name == $name) | .id')
+            if [ -z "$asset_id" ]; then
+              asset_id=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' --data-binary "@$asset" "https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$name" | jq -r '.id')
+            fi
+            gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$asset_id" > "$RUNNER_TEMP/$name"
+            test "$(sha256sum "$RUNNER_TEMP/$name" | cut -d ' ' -f1)" = "$sum"
+          done
+          url=$(gh api "repos/$GH_REPO/releases/$id" --jq .html_url)
+          echo "$url" >> "$GITHUB_STEP_SUMMARY"
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com notes --ref=martha-draft-20261208 add -m "$url | assets verified | run $GITHUB_RUN_ID" "$GITHUB_SHA"
+          git push origin refs/notes/martha-draft-20261208
