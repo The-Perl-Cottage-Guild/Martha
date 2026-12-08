@@ -1,7 +1,7 @@
 name: Qualify Martha application icon
 on:
   push:
-    branches: [martha-0.005, martha-source-import]
+    branches: [martha-0.005, martha-source-import, martha-dependency-preview]
 permissions:
   contents: read
 jobs:
@@ -64,12 +64,13 @@ jobs:
           perl -S cpanm PAR::Packer App::PP::Autolink Wx::Perl::Packager
           exit /b %ERRORLEVEL%
       - name: Verify project source import and packaging
-        if: github.ref_name == 'martha-source-import'
+        if: github.ref_name == 'martha-source-import' || github.ref_name == 'martha-dependency-preview'
         shell: cmd
         run: |
           call C:\martha-perl\portableshell.bat /SETENV
-          perl -S cpanm Archive::Zip IO::Socket::SSL Mozilla::CA URI || exit /b 1
+          perl -S cpanm Archive::Zip IO::Socket::SSL Mozilla::CA URI Perl::PrereqScanner || exit /b 1
           perl -Ilib t/source-import.t || exit /b 1
+          perl -Ilib t/project-dependencies.t || exit /b 1
           perl -Ilib qa/source-import-check.pl
           exit /b %ERRORLEVEL%
       - uses: actions/setup-python@v5

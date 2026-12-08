@@ -108,3 +108,18 @@ local `lib/` in the module search path. It adds `share/` to the PAR payload
 when present. The packaged application can read those files with
 `PAR::read_file('share/filename')`. The generated build defaults to
 `Martha.mk`, leaving the project's own Makefile available for upstream builds.
+
+## Check project dependencies before packaging
+
+After import, Martha checks the selected Perl and lists missing or incompatible
+modules in the Makefile output. Use **Review Dependencies** to select modules
+to install through that Perl's cpanm. If a project needs PDL, Martha checks a
+small calculation and requires a working PDL before offering its add-ons.
+For a missing or broken PDL base, use PGDEM to select, install, or verify a PDL
+environment, then recheck in Martha. The dependency report combines release
+metadata with literal imports, so runtime-loaded plugins may need separate review.
+
+The **Always Include DLLs** list stores full paths in the project. Those files
+are passed to both the dependency scan and the generated build. A failed scan
+preserves the previous Makefile and requires a successful scan before packaging.
+Use **Copy All Output** to copy the diagnostic log.

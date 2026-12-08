@@ -1,0 +1,43 @@
+use strict;
+use warnings;
+use Test::More;
+use File::Path qw(make_path);
+use File::Spec;
+use File::Temp qw(tempdir);
+use JSON::PP;
+use App::Martha::Dependencies ();
+
+my $dir = tempdir(CLEANUP => 1);
+sub write_file {
+    my ($name, $text) = @_;
+    my $path = File::Spec->catfile($dir, split m{/}, $name);
+    open my $fh, '>', $path or die $!;
+    print {$fh} $text or die $!;
+    close $fh or die $!;
+    return $path;
+}
+make_path(File::Spec->catdir($dir, 'lib'), File::Spec->catdir($dir, 'isolated', 'PDL'));
+my $entry = write_file('app.pl', "use PDL::NetCDF;\nuse Util::H2O::More;\nuse LocalProject;\n");
+write_file('lib/LocalProject.pm', "package LocalProject;\nuse HTTP::Tiny;\n1;\n");
+my $requirements = App::Martha::Dependencies::requirements($dir, $entry);
+ok(exists $requirements->{PDL}, 'PDL add-on implies base PDL');
+ok(exists $requirements->{'PDL::NetCDF'} && exists $requirements->{'Util::H2O::More'}, 'both independent NHC imports found');
+ok(exists $requirements->{'HTTP::Tiny'} && !exists $requirements->{LocalProject}, 'scan project modules without installing them');
+
+my $probe = write_file('probe.pl', App::Martha::Dependencies::probe_source());
+my $input = write_file('input.json', encode_json({ PDL => 0, 'PDL::NetCDF' => 0, 'Missing::MarthaTest' => 0 }));
+my $output = File::Spec->catfile($dir, 'output.json');
+my $fake = File::Spec->catdir($dir, 'isolated');
+write_file('isolated/PDL.pm', "die \"broken PDL in probe fixture\\n\";");
+sub states {
+    system($^X, "-I$fake", $probe, $input, $output) == 0 or die "Probe failed: $?";
+    open my $fh, '<', $output or die $!;
+    return { map { $_->{module} => $_->{state} } @{decode_json(do { local $/; <$fh> })} };
+}
+is_deeply(states(), { PDL => 'Load failed', 'PDL::NetCDF' => 'Needs working PDL', 'Missing::MarthaTest' => 'Missing' },
+    'broken PDL is a blocker while independent modules still get checked');
+write_file('isolated/PDL.pm', 'package PDL; our $VERSION = 2; sub pdl { bless {}, __PACKAGE__ } sub sum { 6 } 1;');
+write_file('isolated/PDL/NetCDF.pm', "die \"Can't locate PDL/NetCDF.pm in \\\@INC\\n\";");
+is_deeply(states(), { PDL => 'Ready', 'PDL::NetCDF' => 'Missing', 'Missing::MarthaTest' => 'Missing' },
+    'working PDL leaves the NetCDF add-on eligible for repair');
+done_testing;
