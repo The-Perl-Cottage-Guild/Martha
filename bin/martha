@@ -76,7 +76,7 @@ sub new {
 
     $self = $self->SUPER::new( $parent, $id, $title, $pos, $size, $style, $name );
     $self->SetSize(Wx::Size->new(1050, 700));
-    $self->SetTitle("wxPerl GUI Helper for Windows By Perl-Guilds.net");
+    $self->SetTitle("wxPerl GUI Helper for Windows by Perl-Guilds.net");
 
 
 
@@ -733,7 +733,7 @@ sub new {
     return $self;
 }
 
-sub _rose_icon {
+sub _rose_bitmap {
     my ($size) = @_;
     $size //= 32;
     my $dir = eval {
@@ -745,8 +745,13 @@ sub _rose_icon {
     return unless $path && -f $path;
     my $image = Wx::Image->new($path, wxBITMAP_TYPE_PNG);
     return unless $image->IsOk;
+    return Wx::Bitmap->new($image->Scale($size, $size));
+}
+
+sub _rose_icon {
+    my $bitmap = _rose_bitmap(@_) or return;
     my $icon = Wx::Icon->new();
-    $icon->CopyFromBitmap(Wx::Bitmap->new($image->Scale($size, $size)));
+    $icon->CopyFromBitmap($bitmap);
     return $icon;
 }
 
@@ -1952,16 +1957,80 @@ sub show_license_dialog {
     # wxGlade: MyFrame::show_license_dialog <event_handler>
     # end wxGlade
     require App::Martha;
-    my $info = Wx::AboutDialogInfo->new;
-    $info->SetName('Martha');
-    $info->SetVersion($App::Martha::VERSION);
-    $info->SetCopyright('Copyright 2026 Brett Estrade and PerlCommunity.org');
-    $info->SetDescription("Package wxPerl applications for Windows and build Inno Setup installers.\n\n"
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'About Martha'));
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $heading = Wx::BoxSizer->new(wxHORIZONTAL);
+    my $rose = _rose_bitmap(60);
+    if ($rose) {
+        $heading->Add(Wx::StaticBitmap->new($dialog, wxID_ANY, $rose), 0, wxRIGHT, 18);
+    }
+    my $bold_label = sub {
+        my ($text, $large) = @_;
+        my $label = Wx::StaticText->new($dialog, wxID_ANY, $text);
+        my $font = $label->GetFont;
+        $font->SetWeight(wxFONTWEIGHT_BOLD);
+        $font->SetPointSize(18) if $large;
+        $label->SetFont($font);
+        return $label;
+    };
+    my $identity = Wx::BoxSizer->new(wxVERTICAL);
+    $identity->Add($bold_label->('Martha', 1), 0);
+    $identity->Add(Wx::StaticText->new($dialog, wxID_ANY, $self->GetTitle), 0);
+    $identity->Add(Wx::StaticText->new($dialog, wxID_ANY, $App::Martha::VERSION), 0);
+    $heading->Add($identity, 0, wxALIGN_CENTER_VERTICAL);
+    $layout->Add($heading, 0, wxALL, 16);
+
+    my $description = Wx::StaticText->new($dialog, wxID_ANY,
+        "Martha is part of the Perl Lazarus Project. It packages wxPerl applications for Windows and builds Inno Setup installers.");
+    $description->Wrap(560);
+    $layout->Add($description, 0, wxLEFT | wxRIGHT | wxBOTTOM, 16);
+
+    my $add_links = sub {
+        my ($column, $section, @links) = @_;
+        $column->Add($bold_label->($section), 0, wxBOTTOM, 4);
+        for my $link (@links) {
+            my $control = Wx::HyperlinkCtrl->new($dialog, wxID_ANY, @$link);
+            $column->Add($control, 0, wxBOTTOM, 4);
+        }
+    };
+    my $columns = Wx::BoxSizer->new(wxHORIZONTAL);
+    my $license = Wx::BoxSizer->new(wxVERTICAL);
+    my $community = Wx::BoxSizer->new(wxVERTICAL);
+    $add_links->($license, 'License and source',
+        ['Perl 5 license terms', 'https://dev.perl.org/licenses/'],
+        ['Martha source repository', 'https://github.com/The-Perl-Cottage-Guild/Martha'],
+    );
+    $license->AddSpacer(18);
+    $add_links->($license, 'Support the work',
+        ['RoboPerl and its mission', 'https://roboperl.org/about.html'],
+        ['Support RoboPerl, a 501(c)(3) nonprofit', 'https://roboperl.org/support-us.html'],
+    );
+    my $wiki = 'https://wiki.perl-guilds.net/index.php?title=';
+    $add_links->($community, 'Projects and acknowledgments',
+        ['PGDEM', 'https://github.com/The-Perl-Cottage-Guild/pcdem'],
+        ['Strawberry Perl', 'https://strawberryperl.com/support.html'],
+        ['Perl Data Language (PDL)', 'https://pdl.perl.org/'],
+        ['Perl Lazarus Project', $wiki . 'The_Perl_Craftsman_Returns_to_the_Windows_Desktop'],
+        ['wxPerl on Windows development and packaging guide',
+            $wiki . 'Developing_and_Distributing_wxPerl_Applications_on_Windows'],
+        ['Perl Community Conference', 'https://www.perlcommunity.org/conference/'],
+    );
+    $columns->Add($license, 1, wxRIGHT, 24);
+    $columns->Add($community, 1);
+    $layout->Add($columns, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 16);
+
+    my $credits = Wx::StaticText->new($dialog, wxID_ANY,
+        "Copyright 2026 Brett Estrade and PerlCommunity.org\n\n"
         . "Martha, Martha, thou art careful, and art troubled about many things. "
         . "But one thing is necessary. Mary hath chosen the best part, which shall not be taken away from her. Luke 10:41-42");
-    my $icon = _rose_icon();
-    $info->SetIcon($icon) if $icon;
-    Wx::AboutBox($info);
+    $credits->Wrap(560);
+    $layout->Add($credits, 0, wxLEFT | wxRIGHT | wxBOTTOM, 16);
+    my $buttons = $dialog->CreateButtonSizer(wxOK);
+    $dialog->FindWindow(wxID_OK)->SetLabel('Close');
+    $layout->Add($buttons, 0, wxALL | wxEXPAND, 12);
+    $dialog->SetSizerAndFit($layout);
+    $dialog->ShowModal;
+    $dialog->Destroy;
 }
 
 
