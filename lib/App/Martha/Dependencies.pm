@@ -76,7 +76,8 @@ for my $module (sort { ($b eq 'PDL') <=> ($a eq 'PDL') || $a cmp $b } keys %$mod
             $check{state} = $@ =~ /\ACan't locate \Q$path\E in \@INC/ ? 'Missing' : 'Load failed';
             $check{detail} = "$@";
         } else {
-            $check{version} = eval { '' . $module->VERSION } || '0';
+            my $version = eval { $module->VERSION };
+            $check{version} = "$version" if defined $version;
             if ($module eq 'PDL' && !eval { PDL->import; main::pdl(1, 2, 3)->sum == 6 }) {
                 $check{state} = 'Load failed';
                 $check{detail} = $@ || 'PDL calculation returned an unexpected result';
@@ -85,7 +86,7 @@ for my $module (sort { ($b eq 'PDL') <=> ($a eq 'PDL') || $a cmp $b } keys %$mod
     } else {
         next;
     }
-    if ($check{state} eq 'Ready' && !eval { $constraints->accepts_module($module, $check{version}) }) {
+    if ($check{state} eq 'Ready' && !eval { $constraints->accepts_module($module, $check{version} // '0') }) {
         $check{state} = 'Version too old or incompatible';
     }
     $pdl_ok = $check{state} eq 'Ready' if $module eq 'PDL';
@@ -95,6 +96,62 @@ open my $out, '>:raw', $output or die $!;
 print {$out} encode_json(\@checks) or die $!;
 close $out or die $!;
 PROBE
+}
+
+sub installer_source {
+    return <<'INSTALLER';
+use strict;
+use warnings;
+use Config;
+use Errno qw(EACCES EPERM);
+use File::Basename qw(dirname);
+use File::Spec;
+use Fcntl qw(O_WRONLY O_CREAT O_EXCL);
+
+$| = 1;
+my ($cpanm) = @ARGV;
+my $directory = dirname(File::Spec->rel2abs($0));
+chdir $directory or die "Cannot open requirements folder $directory: $!\n";
+
+# Keep the install in the selected Perl rather than an inherited local::lib.
+delete @ENV{qw(PERL_CPANM_OPT PERL_MM_OPT PERL_MB_OPT PERL_LOCAL_LIB_ROOT PERL5LIB PERLLIB PERL5OPT)};
+my $home = $ENV{USERPROFILE} || $ENV{HOME};
+$ENV{PERL_CPANM_HOME} ||= File::Spec->catdir($home || $directory, '.cpanm');
+
+print "[cpanm] Working directory: $directory\n";
+my @command = ($^X, $cpanm, '--verbose', '--installdeps', '.');
+print '[cpanm] ', join(' ', map { qq{"$_"} } @command), "\n";
+my %checked;
+for my $path (@Config{qw(installsitelib installsitearch installsitebin installsitescript)},
+        $ENV{PERL_CPANM_HOME}, File::Spec->catdir($ENV{PERL_CPANM_HOME}, 'work')) {
+    next unless defined($path) && length($path);
+    my $parent = File::Spec->rel2abs($path);
+    until (-d $parent) {
+        die "Install destination is not a directory: $parent\n" if -e $parent;
+        my $next = dirname($parent);
+        die "Install destination is unavailable: $path\n" if $next eq $parent;
+        $parent = $next;
+    }
+    next if $checked{$parent}++;
+    my $probe = File::Spec->catfile($parent, ".martha-write-check-$$");
+    my $file;
+    unless (sysopen($file, $probe, O_WRONLY | O_CREAT | O_EXCL)) {
+        my ($error, $denied) = ("$!", $! == EACCES || $! == EPERM);
+        die "Cannot write to $parent: $error\n"
+            . ($denied && $^O eq 'MSWin32'
+                ? "Reopen Martha as Administrator or select a writable PGDEM environment.\n" : '');
+    }
+    close $file or die "Cannot close write check $probe: $!\n";
+    unlink $probe or die "Cannot remove write check $probe: $!\n";
+    print "[preflight] Writable: $parent\n";
+}
+
+system {$^X} $^X, $cpanm, '--version';
+die "Could not run cpanm with $^X.\n" if $? != 0;
+
+system {$^X} @command;
+exit($? == -1 ? 1 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
+INSTALLER
 }
 
 1;

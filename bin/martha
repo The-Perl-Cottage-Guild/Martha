@@ -1954,14 +1954,14 @@ sub _probe_project_dependencies {
 }
 
 sub _check_project_dependencies {
-    my ($self, $show) = @_;
+    my ($self, $show, $result) = @_;
     my $entry = $self->{perl_script_path}->GetValue;
     if (!-f $entry) {
         Wx::MessageBox('Choose a Perl program first.', 'Project Dependencies', wxOK, $self) if $show;
         return;
     }
     my ($env) = eval { $self->_dependency_environment() };
-    my $result = $env ? $self->_run_dependency_task('Checking Project Dependencies',
+    $result //= $env ? $self->_run_dependency_task('Checking Project Dependencies',
         \&_probe_project_dependencies, $env, $self->_project_root_path, $entry) : { error => "$@" };
     if ($result->{error}) {
         $self->SetStatusText('Dependency check failed. See Makefile output.');
@@ -1999,7 +1999,8 @@ sub _check_project_dependencies {
             $self->select_pcdem_environment();
         }
     } elsif (@repair) {
-        my @names = map { "$_->{module} (requires $_->{required})" } @repair;
+        my @names = map { $_->{module} . ($_->{required} eq '0' ? ' (any version)'
+            : " (requires $_->{required})") } @repair;
         my $dialog = Wx::Dialog->new($self, wxID_ANY, 'Install Project Dependencies');
         my $layout = Wx::BoxSizer->new(wxVERTICAL);
         my $label = Wx::StaticText->new($dialog, wxID_ANY, "$message\n\nInstall the checked packages with cpanm?");
@@ -2013,8 +2014,8 @@ sub _check_project_dependencies {
         my @selected = $dialog->ShowModal == wxID_OK ? grep { $list->IsChecked($_) } 0 .. $#names : ();
         $dialog->Destroy;
         if (@selected) {
-            $self->_install_project_dependencies($env, @repair[@selected]);
-            return $self->_check_project_dependencies(-1);
+            my $after = $self->_install_project_dependencies($env, @repair[@selected]);
+            return $self->_check_project_dependencies(-1, $after) if $after;
         }
     } elsif ($show) {
         Wx::MessageBox($message . (@blocked ? "\n\nSee build output for loader details." : ''),
@@ -2024,6 +2025,7 @@ sub _check_project_dependencies {
 }
 
 sub _install_project_dependencies {
+    require App::Martha::Dependencies;
     my ($self, $env, @checks) = @_;
     my @modules = map { $_->{module} } @checks;
     my $script = File::Spec->catfile(File::Basename::dirname($env->{perl}), 'cpanm');
@@ -2035,26 +2037,104 @@ sub _install_project_dependencies {
         Wx::MessageBox('This environment has no cpanm script. Verify it in PGDEM.', 'Project Dependencies', wxOK, $self);
         return;
     }
-    my $result = $self->_run_dependency_task('Installing Project Dependencies', sub {
-        my ($target, $cpanm, @packages) = @_;
-        my $dir = File::Temp->newdir('martha-cpanm-XXXXXX', TMPDIR => 1);
-        my $recipe = File::Spec->catfile("$dir", 'cpanfile');
-        open my $fh, '>:raw', $recipe or die "Cannot write cpanm requirements: $!\n";
-        for my $package (@packages) {
-            my ($module, $version) = @{$package}{qw(module required)};
-            die "Unsupported dependency requirement: $module $version\n"
-                unless $module =~ /\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a
-                    && $version =~ /\A[0-9v_.<>=!, ]+\z/;
-            print {$fh} "requires '$module', '$version';\n" or die "Cannot write requirements: $!\n";
+    my $queue = Thread::Queue->new();
+    my $root = $self->_project_root_path;
+    my $entry = $self->{perl_script_path}->GetValue;
+    my $worker = threads->create(sub {
+        my ($queue, $target, $cpanm, $root, $entry, @packages) = @_;
+        my $exit;
+        my $ok = eval {
+            my $dir = File::Temp->newdir('martha-cpanm-XXXXXX', TMPDIR => 1);
+            my $recipe = File::Spec->catfile("$dir", 'cpanfile');
+            open my $fh, '>:raw', $recipe or die "Cannot write cpanm requirements: $!\n";
+            for my $package (@packages) {
+                my ($module, $version) = @{$package}{qw(module required)};
+                die "Unsupported dependency requirement: $module $version\n"
+                    unless $module =~ /\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a
+                        && $version =~ /\A[0-9v_.<>=!, ]+\z/;
+                print {$fh} "requires '$module', '$version';\n" or die "Cannot write requirements: $!\n";
+            }
+            close $fh or die "Cannot save requirements: $!\n";
+            my $launcher = File::Spec->catfile("$dir", 'install.pl');
+            open my $run, '>:raw', $launcher or die "Cannot create cpanm launcher: $!\n";
+            print {$run} App::Martha::Dependencies::installer_source() or die "Cannot write launcher: $!\n";
+            close $run or die "Cannot save launcher: $!\n";
+            my $command = _dependency_command($target, "$dir", $launcher, $cpanm);
+            open my $pipe, "$command 2>&1 |" or die "Cannot start installer: $!\n";
+            while (defined(my $line = <$pipe>)) {
+                $queue->enqueue($line);
+            }
+            close $pipe;
+            $exit = $? >> 8;
+            $queue->enqueue("\n[cpanm] exit_code=$exit\n");
+            1;
+        };
+        if (!$ok) {
+            $queue->enqueue($@);
+            return;
         }
-        close $fh or die "Cannot save requirements: $!\n";
-        my $command = _dependency_command($target, "$dir", $cpanm, '--verbose', '--installdeps', "$dir");
-        my $log = qx($command 2>&1);
-        return { log => $log, exit => $? >> 8 };
-    }, $env, $script, @checks);
-    $self->_append_io("[cpanm] $env->{perl} $script " . join(' ', @modules) . "\n");
-    $self->_append_io($result->{error} // ($result->{log} . "\n[cpanm] exit_code=$result->{exit}\n"));
-    $self->_append_io("[PGDEM] Verify this environment in PGDEM to refresh its inventory.\n") if $env->{activation};
+        my $after = eval { _probe_project_dependencies($target, $root, $entry) };
+        if (!$after) {
+            $queue->enqueue("\nCould not recheck project dependencies.\n$@");
+            return { error => "$@" };
+        }
+        my %requested = map { $_->{module} => 1 } @packages;
+        my %state = map { $_->{module} => $_->{state} } @{$after->{checks}};
+        $queue->enqueue("\nDependency status after install\n",
+            map { "  $_: " . ($state{$_} // 'Could not verify') . "\n" } sort keys %requested);
+        $queue->enqueue("Review Dependencies again to retry any remaining modules.\n")
+            if grep { ($state{$_} // '') ne 'Ready' } keys %requested;
+        $queue->enqueue("[PGDEM] Verify this environment in PGDEM to refresh its inventory.\n")
+            if $target->{activation} && grep { ($state{$_} // '') eq 'Ready' } keys %requested;
+        return $after;
+    }, $queue, $env, $script, $root, $entry, @checks);
+
+    my $dialog = Wx::Dialog->new($self, wxID_ANY, 'Dependency Install Output',
+        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $output = Wx::TextCtrl->new($dialog, wxID_ANY, '', wxDefaultPosition, [700, 340],
+        wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
+    my $buttons = Wx::BoxSizer->new(wxHORIZONTAL);
+    my $copy = Wx::Button->new($dialog, wxID_ANY, '&Copy All Output');
+    my $close = Wx::Button->new($dialog, wxID_CLOSE, 'Close');
+    $close->Disable;
+    $buttons->Add($copy, 0, wxRIGHT, 8);
+    $buttons->Add($close);
+    $layout->Add($output, 1, wxALL | wxEXPAND, 8);
+    $layout->Add($buttons, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    $dialog->SetSizerAndFit($layout);
+    my $write = sub {
+        $output->AppendText($_[0]);
+        $self->_append_io($_[0]);
+    };
+    $write->("\n=== Installing Project Dependencies ===\n$env->{name}\n$env->{perl}\n"
+        . "Selected modules: " . join(', ', @modules) . "\n");
+    Wx::Event::EVT_BUTTON($dialog, $copy, sub { $self->_copy_text($output->GetValue); });
+    my ($after, $finished);
+    Wx::Event::EVT_BUTTON($dialog, $close, sub { $dialog->EndModal(wxID_CLOSE) if $finished; });
+    Wx::Event::EVT_CLOSE($dialog, sub {
+        my (undef, $event) = @_;
+        if ($finished) { $dialog->EndModal(wxID_CLOSE); }
+        else { $event->Veto; }
+    });
+    my $timer = Wx::Timer->new($dialog);
+    Wx::Event::EVT_TIMER($dialog, $timer, sub {
+        my $batch = '';
+        for (1 .. 250) {
+            my $line = $queue->dequeue_nb // last;
+            $batch .= $line;
+        }
+        $write->($batch) if length $batch;
+        return unless $worker->is_joinable && !$queue->pending;
+        $after = $worker->join;
+        $timer->Stop;
+        $finished = 1;
+        $close->Enable;
+    });
+    $timer->Start(80);
+    $dialog->ShowModal;
+    $dialog->Destroy;
+    return $after;
 }
 
 sub import_project_source {
