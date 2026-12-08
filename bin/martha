@@ -76,7 +76,7 @@ sub new {
 
     $self = $self->SUPER::new( $parent, $id, $title, $pos, $size, $style, $name );
     $self->SetSize(Wx::Size->new(1050, 700));
-    $self->SetTitle("wxPerl GUI Helper for Windows by Perl-Guilds.net");
+    $self->SetTitle("Martha \N{U+2014} a wxPerl GUI Helper for Windows");
 
 
 
@@ -1975,7 +1975,7 @@ sub show_license_dialog {
     };
     my $identity = Wx::BoxSizer->new(wxVERTICAL);
     $identity->Add($bold_label->('Martha', 1), 0);
-    $identity->Add(Wx::StaticText->new($dialog, wxID_ANY, $self->GetTitle), 0);
+    $identity->Add(Wx::StaticText->new($dialog, wxID_ANY, "wxPerl GUI Helper for Windows by Perl-Guilds.net"), 0);
     $identity->Add(Wx::StaticText->new($dialog, wxID_ANY, $App::Martha::VERSION), 0);
     $heading->Add($identity, 0, wxALIGN_CENTER_VERTICAL);
     $layout->Add($heading, 0, wxALL, 16);
