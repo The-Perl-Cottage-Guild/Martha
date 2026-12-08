@@ -1034,7 +1034,7 @@ sub _drain_worker_queue {
 }
 
 
-sub _pcdem_environments {
+sub _pcdem_manifest {
     my $base = $ENV{LOCALAPPDATA} // '';
     die "LOCALAPPDATA is not set.\n" unless length $base;
     my $file = File::Spec->catfile($base, 'PCDEM', 'martha-environments.json');
@@ -1045,8 +1045,34 @@ sub _pcdem_environments {
     die "PCDEM's environment list is unreadable or uses an unsupported schema.\n"
         unless ref($data) eq 'HASH' && ($data->{schemaVersion} // '') eq '1'
             && ref($data->{environments}) eq 'ARRAY';
+    return $data;
+}
+
+sub _pcdem_environments {
+    my $data = _pcdem_manifest();
     return grep { ref($_) eq 'HASH' && ($_->{id} // '') =~ /\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/i } @{$data->{environments}};
 }
+
+sub _refresh_pgdem_environment {
+    my ($env) = @_;
+    my $manifest = _pcdem_manifest();
+    my $refresh = $manifest->{refresh};
+    my $exe = ref($refresh) eq 'HASH' && ($refresh->{protocol} // '') eq '1' ? $refresh->{executable} : undef;
+    return { message => 'Open PGDEM and verify this environment to refresh its inventory.' }
+        unless $^O eq 'MSWin32' && defined($exe) && File::Spec->file_name_is_absolute($exe)
+            && $exe =~ m{[/\\]PGDEM\.exe\z}i && -f $exe;
+    my $dir = File::Temp->newdir('martha-pgdem-XXXXXX', TMPDIR => 1);
+    my $path = File::Spec->catfile("$dir", 'refresh.json');
+    my $code = system {$exe} $exe, '--refresh-environment', $env->{id}, $path;
+    die "Run Martha normally to refresh PGDEM from your Windows account.\n" if $code == (5 << 8);
+    open my $result, '<:raw', $path or die "PGDEM did not return a refresh result (status $code).\n";
+    my $data = JSON::PP::decode_json(do { local $/; <$result> });
+    close $result;
+    die "PGDEM could not refresh the environment. " . ($data->{error} // "Status $code.") . "\n"
+        if $code || !$data->{ok} || lc($data->{id} // '') ne lc($env->{id});
+    return { message => "Refreshed $env->{name} ($data->{checkedAt})." };
+}
+
 
 sub select_pcdem_environment {
     my ($self) = @_;
@@ -2084,8 +2110,12 @@ sub _install_project_dependencies {
             map { "  $_: " . ($state{$_} // 'Could not verify') . "\n" } sort keys %requested);
         $queue->enqueue("Review Dependencies again to retry any remaining modules.\n")
             if grep { ($state{$_} // '') ne 'Ready' } keys %requested;
-        $queue->enqueue("[PGDEM] Verify this environment in PGDEM to refresh its inventory.\n")
-            if $target->{activation} && grep { ($state{$_} // '') eq 'Ready' } keys %requested;
+        if ($target->{id} && grep { ($state{$_} // '') eq 'Ready' } keys %requested) {
+            $queue->enqueue("[PGDEM] Refreshing the selected environment.\n");
+            my $refresh = eval { _refresh_pgdem_environment($target) };
+            $queue->enqueue($refresh ? "[PGDEM] $refresh->{message}\n"
+                : "[PGDEM] $@Use Config > Environment Details to retry the refresh.\n");
+        }
         return $after;
     }, $queue, $env, $script, $root, $entry, @checks);
 
@@ -2927,31 +2957,17 @@ sub run_pp_autolink {
         my @cmd = ('-c', '-o', $scan_exe);
         push @cmd, @source_options;
         push @cmd, map { ('--link', $_) } @$always_include;
-        my @explicit_wx_paths;
-
-        if ($env && ref($env->{nativeModules}) eq 'HASH' &&
-            ref($env->{nativeModules}{Wx}) eq 'HASH' && ref($env->{nativeModules}{Wx}{runtimeFiles}) eq 'ARRAY') {
-            for my $dll (@{$env->{nativeModules}{Wx}{runtimeFiles}}) {
-                next unless ref($dll) eq 'HASH' && _pcdem_bundled_dll($env, $dll->{path});
-                push @explicit_wx_paths, $dll->{path};
-                push @cmd, '--link', $dll->{path};
-            }
+        require App::Martha::WxRuntime;
+        my ($paths, $missing) = App::Martha::WxRuntime::resolve($env, $ui_cbin, \&_pcdem_inside);
+        if (@$missing) {
+            my $message = "Could not find the selected environment's wxWidgets DLLs: " . join(', ', @$missing);
+            $qref->enqueue("[build] $message. Verify the environment in PGDEM. The existing Makefile was preserved.\n");
+            $qref->enqueue({ type => 'DONE', exit_code => 1, error => $message });
+            return;
         }
-        for my $dll_name (@explicit_wx_paths ? () : qw(
-            wxbase32u_gcc_custom.dll
-            wxmsw32u_core_gcc_custom.dll
-            wxmsw32u_stc_gcc_custom.dll
-        )) {
-            my $dll_path = File::Spec->catfile($ui_cbin, $dll_name);
-            if (-f $dll_path) {
-                push @cmd, '--link', $dll_path;
-                push @explicit_wx_paths, $dll_path;
-                $qref->enqueue("[worker] Explicit Wx DLL: $dll_path\n");
-            }
-            else {
-                $qref->enqueue("[worker][warning] Required Wx DLL not found: $dll_path\n");
-            }
-        }
+        my @explicit_wx_paths = @$paths;
+        push @cmd, map { ('--link', $_) } @explicit_wx_paths;
+        $qref->enqueue("[worker] Explicit Wx DLL: $_\n") for @explicit_wx_paths;
 
         push @cmd, $script_path;
 
@@ -4076,9 +4092,33 @@ sub show_environment_details {
         $details .= "$receipt [" . (-f $receipt ? 'present' : 'missing') . "]\n";
         $details .= $self->_read_text_file($receipt) . "\n" if -f $receipt;
     }
+    my $dialog = Wx::Dialog->new($self, wxID_ANY, 'Environment Details',
+        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $field = Wx::TextCtrl->new($dialog, wxID_ANY, $details . "\n" . $text,
+        wxDefaultPosition, [700, 360], wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
+    my $buttons = Wx::BoxSizer->new(wxHORIZONTAL);
+    my $refresh = Wx::Button->new($dialog, wxID_ANY, '&Refresh in PGDEM');
+    $refresh->Enable($env && $env->{id} ? 1 : 0);
+    my $copy = Wx::Button->new($dialog, wxID_ANY, '&Copy All Output');
+    my $close = Wx::Button->new($dialog, wxID_CANCEL, 'Close');
+    $buttons->Add($_, 0, wxRIGHT, 8) for ($refresh, $copy, $close);
+    $layout->Add($field, 1, wxALL | wxEXPAND, 8);
+    $layout->Add($buttons, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    $dialog->SetSizerAndFit($layout);
+    Wx::Event::EVT_BUTTON($dialog, $copy, sub { $self->_copy_text($field->GetValue); });
+    Wx::Event::EVT_BUTTON($dialog, $refresh, sub {
+        $refresh->Disable;
+        my $result = $self->_run_dependency_task('Refreshing PGDEM', \&_refresh_pgdem_environment, $env);
+        my $message = "[PGDEM] " . ($result->{error} // $result->{message}) . "\n";
+        $field->AppendText("\n" . $message);
+        $self->_append_io($message);
+        $self->_show_pcdem_environment();
+        $refresh->Enable;
+    });
     $self->_show_pcdem_environment();
-    $self->_copy_text($details . $text) if Wx::MessageBox($details . "\nCopy details to the clipboard?",
-        'Environment Details', wxYES_NO | wxNO_DEFAULT, $self) == wxYES;
+    $dialog->ShowModal;
+    $dialog->Destroy;
 }
 
 
