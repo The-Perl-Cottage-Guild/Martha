@@ -52,6 +52,7 @@ sub probe_source {
 use strict;
 use warnings;
 use CPAN::Meta::Requirements;
+use DynaLoader ();
 use JSON::PP;
 my ($input, $output) = @ARGV;
 open my $in, '<:raw', $input or die $!;
@@ -76,6 +77,10 @@ for my $module (sort { ($b eq 'PDL') <=> ($a eq 'PDL') || $a cmp $b } keys %$mod
             $check{state} = $@ =~ /\ACan't locate \Q$path\E in \@INC/ ? 'Missing' : 'Load failed';
             $check{detail} = "$@";
         } else {
+            if ($^O eq 'MSWin32' && $module eq 'Net::SSLeay') {
+                $check{runtimeFiles} = [grep { m{[/\\]auto[/\\]Net[/\\]SSLeay[/\\][^/\\]+[.]dll\z}i }
+                    @DynaLoader::dl_shared_objects];
+            }
             my $version = eval { $module->VERSION };
             $check{version} = "$version" if defined $version;
             if ($module eq 'PDL' && !eval { PDL->import; main::pdl(1, 2, 3)->sum == 6 }) {

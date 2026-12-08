@@ -123,3 +123,24 @@ The **Always Include DLLs** list stores full paths in the project. Those files
 are passed to both the dependency scan and the generated build. A failed scan
 preserves the previous Makefile and requires a successful scan before packaging.
 Use **Copy All Output** to copy the diagnostic log.
+
+## Generate, edit, and run a Makefile
+
+**Generate Makefile** reviews the dependencies, scans for DLLs, and prompts
+for a filename. New projects suggest `Makefile`. **Edit Makefile** opens the
+saved file in Notepad. **Run Makefile** runs the file as saved on disk and
+prints the recipes it executes. Save in Notepad before running the build.
+
+**Always Include** accepts Perl module choices and additional DLL paths.
+The module choices are resolved with the selected Perl. The scan output
+lists the detected runtime DLLs. Use **Review Dependencies** if a selected
+module is missing.
+
+Martha's own rose artwork is in `share/martha-rose.png` and
+`share/martha-rose.ico`. Use the ICO when building an EXE or installer for
+Martha itself. Windows owns the appearance of its native file and folder
+pickers, including their title bars.
+
+For a future Linux or BSD port, the editor entry point is in
+`App::Martha::Platform`. The packaging workflow still uses PGDEM activation,
+Windows DLL and wxWidgets discovery, CMD recipes, and Inno Setup.

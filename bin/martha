@@ -85,12 +85,12 @@ sub new {
     $self->{frame_menubar} = Wx::MenuBar->new();
     my $wxglade_tmp_menu;
     $wxglade_tmp_menu = Wx::Menu->new();
-    $self->{Open} = $wxglade_tmp_menu->Append(wxID_ANY, "Open Perl Source ...", "");
-    $self->{menu_import_source} = $wxglade_tmp_menu->Append(wxID_ANY, "Import Project Source...", "");
     $self->{menu_new_project} = $wxglade_tmp_menu->Append(wxID_ANY, "New Project", "");
     $self->{menu_open_project} = $wxglade_tmp_menu->Append(wxID_ANY, "Open Project ...", "");
     $self->{menu_save_project} = $wxglade_tmp_menu->Append(wxID_ANY, "Save Project", "");
     $self->{menu_save_project_as} = $wxglade_tmp_menu->Append(wxID_ANY, "Save Project As ...", "");
+    $wxglade_tmp_menu->AppendSeparator();
+    $self->{menu_import_source} = $wxglade_tmp_menu->Append(wxID_ANY, "Import Project Source...", "");
     $self->{Exit} = $wxglade_tmp_menu->Append(wxID_ANY, "Exit", "");
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "File");
     $wxglade_tmp_menu = Wx::Menu->new();
@@ -262,7 +262,7 @@ sub new {
     $self->{button_3}->SetToolTip("Runs pp_autolink to find the DLLs needed and generate the Makefile text");
     $self->{makefile_action_row}->Add($self->{button_3}, 0, wxEXPAND, 0);
 
-    $self->{button_1} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Save Makefile");
+    $self->{button_1} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Edit Makefile");
     $self->{makefile_action_row}->Add($self->{button_1}, 0, wxEXPAND|wxLEFT, 6);
 
     $self->{button_4} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Load Makefile");
@@ -286,7 +286,7 @@ sub new {
     $self->{review_dependencies_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Review Dependencies...");
     $self->{txt_cmd_io_actions}->Add($self->{review_dependencies_button}, 0, wxRIGHT, 6);
 
-    $self->{always_include_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Always Include DLLs...");
+    $self->{always_include_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Always Include...");
     $self->{txt_cmd_io_actions}->Add($self->{always_include_button}, 0, wxRIGHT, 6);
 
     $self->{copy_output_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Copy All Output");
@@ -576,12 +576,11 @@ sub new {
     $self->{panel_1}->SetSizer($self->{sizer_1});
 
     $self->Layout();
-    Wx::Event::EVT_MENU($self, $self->{Open}->GetId, $self->can('select_perl_script'));
-    Wx::Event::EVT_MENU($self, $self->{menu_import_source}->GetId, $self->can('import_project_source'));
     Wx::Event::EVT_MENU($self, $self->{menu_new_project}->GetId, $self->can('start_new_project'));
     Wx::Event::EVT_MENU($self, $self->{menu_open_project}->GetId, $self->can('load_project_file'));
     Wx::Event::EVT_MENU($self, $self->{menu_save_project}->GetId, $self->can('save_project_file'));
     Wx::Event::EVT_MENU($self, $self->{menu_save_project_as}->GetId, $self->can('save_project_file_as'));
+    Wx::Event::EVT_MENU($self, $self->{menu_import_source}->GetId, $self->can('import_project_source'));
     Wx::Event::EVT_MENU($self, $self->{Exit}->GetId, $self->can('DoQuit'));
     Wx::Event::EVT_MENU($self, $self->{menu_preferences}->GetId, $self->can('show_preferences'));
     Wx::Event::EVT_MENU($self, $self->{menu_environment}->GetId, $self->can('select_pcdem_environment'));
@@ -594,7 +593,7 @@ sub new {
     Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_exe}->GetId, $self->can('select_makefile_exe'));
     Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_release}->GetId, $self->can('select_makefile_release'));
     Wx::Event::EVT_BUTTON($self, $self->{button_3}->GetId, $self->can('run_pp_autolink'));
-    Wx::Event::EVT_BUTTON($self, $self->{button_1}->GetId, $self->can('save_makefile_file'));
+    Wx::Event::EVT_BUTTON($self, $self->{button_1}->GetId, $self->can('edit_makefile_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_4}->GetId, $self->can('load_makefile_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_2}->GetId, $self->can('run_makefile_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_5}->GetId, $self->can('run_exe_file'));
@@ -720,7 +719,73 @@ sub new {
     # END custom code
     # -------------------------
 
+    _rose_window($self);
+    $self->{_saved_project_settings} = $self->_project_settings_signature();
+    Wx::Event::EVT_CLOSE($self, sub {
+        my ($win, $evt) = @_;
+        if (!$evt->CanVeto || $win->_allow_project_change()) {
+            $evt->Skip;
+        } else {
+            $evt->Veto;
+        }
+    });
+    $self->_refresh_run_makefile_button_state();
     return $self;
+}
+
+sub _rose_icon {
+    my ($size) = @_;
+    $size //= 32;
+    my $dir = eval {
+        require File::ShareDir;
+        File::ShareDir::dist_dir('App-Martha');
+    };
+    my $checkout = File::Spec->catfile(File::Basename::dirname(__FILE__), '..', 'share', 'martha-rose.png');
+    my $path = -f $checkout ? $checkout : $dir && File::Spec->catfile($dir, 'martha-rose.png');
+    return unless $path && -f $path;
+    my $image = Wx::Image->new($path, wxBITMAP_TYPE_PNG);
+    return unless $image->IsOk;
+    my $icon = Wx::Icon->new();
+    $icon->CopyFromBitmap(Wx::Bitmap->new($image->Scale($size, $size)));
+    return $icon;
+}
+
+sub _rose_window {
+    my ($window) = @_;
+    if ($window->isa('Wx::Frame') && $window->can('SetIcons')) {
+        my $bundle = Wx::IconBundle->new();
+        for my $size (16, 24, 32, 48, 256) {
+            my $icon = _rose_icon($size);
+            $bundle->AddIcon($icon) if $icon;
+        }
+        $window->SetIcons($bundle);
+    } elsif ($window->can('SetIcon')) {
+        my $icon = _rose_icon();
+        $window->SetIcon($icon) if $icon;
+    }
+    return $window;
+}
+
+sub _message_box {
+    my ($message, $title, $style, $parent, $yes, $no) = @_;
+    my $dialog = _rose_window(Wx::Dialog->new($parent, wxID_ANY, $title));
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $label = Wx::StaticText->new($dialog, wxID_ANY, $message);
+    $label->Wrap(560);
+    $layout->Add($label, 0, wxALL | wxEXPAND, 14);
+    my $buttons = $style & (wxOK | wxYES_NO | wxCANCEL);
+    $layout->Add($dialog->CreateButtonSizer($buttons || wxOK), 0, wxALL | wxEXPAND, 8);
+    $dialog->SetSizerAndFit($layout);
+    $dialog->FindWindow(wxID_YES)->SetLabel($yes) if defined $yes;
+    $dialog->FindWindow(wxID_NO)->SetLabel($no) if defined $no;
+    if ($style & wxNO_DEFAULT) {
+        my $no = $dialog->FindWindow(wxID_NO);
+        $no->SetDefault if $no;
+    }
+    my $result = $dialog->ShowModal;
+    $dialog->Destroy;
+    my %responses = (wxID_OK() => wxOK, wxID_YES() => wxYES, wxID_NO() => wxNO);
+    return $responses{$result} // wxCANCEL;
 }
 
 sub _append_io {
@@ -963,23 +1028,9 @@ sub _mark_iss_compile_complete {
 sub _refresh_run_makefile_button_state {
     my ($self) = @_;
 
-    return unless $self->{button_2};
-
-    my $saved_path = _trim($self->{_makefile_saved_path});
-    if (!$saved_path || $self->{_scan_failed}) {
-        $self->{button_2}->Enable(0);
-        return;
-    }
-
-    my $current = $self->_current_makefile_text();
-    my $saved   = $self->{_generated_makefile} || '';
-
-    if ($current && $saved && $current eq $saved) {
-        $self->{button_2}->Enable(1);
-        return;
-    }
-
-    $self->{button_2}->Enable(0);
+    my $saved = -f ($self->{_makefile_saved_path} // '');
+    $self->{button_1}->Enable($saved || $self->{_pending_makefile} ? 1 : 0);
+    $self->{button_2}->Enable($saved && !$self->{_scan_failed} && !$self->{_build_in_progress} ? 1 : 0);
 }
 
 sub _drain_worker_queue {
@@ -990,22 +1041,29 @@ sub _drain_worker_queue {
         if (ref($msg) eq 'HASH') {
             if (($msg->{type} // '') eq 'DONE') {
                 $self->_append_io("\n[done] exit_code=$msg->{exit_code}\n");
+                $self->{_build_in_progress} = 0;
                 $self->{_scan_failed} = $msg->{exit_code} != 0;
                 my $status = $msg->{error} || "DLL scan failed (exit $msg->{exit_code}). See build output.";
                 $self->SetStatusText($self->{_scan_failed} ? $status : 'DLL scan complete.');
+                if (!$self->{_scan_failed} && $self->{_pending_makefile}) {
+                    $self->{_scan_failed} = 1;
+                    $self->_save_generated_makefile();
+                }
                 $self->{button_3}->Enable(1);
                 $self->_refresh_run_makefile_button_state();
                 next;
             }
             if (($msg->{type} // '') eq 'MAKE_DONE') {
                 $self->_append_io("\n[make done] exit_code=$msg->{exit_code}\n");
+                $self->{_build_in_progress} = 0;
+                $self->{button_3}->Enable(1);
                 $self->_mark_makefile_run_complete($msg->{exit_code});
                 $self->_refresh_run_makefile_button_state();
                 next;
             }
             if (($msg->{type} // '') eq 'MAKEFILE') {
-                $self->{_generated_makefile} = $msg->{text} // '';
-                $self->_append_io($self->{_generated_makefile});
+                $self->{_pending_makefile} = $msg->{text} // '';
+                $self->_append_io($self->{_pending_makefile});
                 $self->_refresh_run_makefile_button_state();
                 next;
             }
@@ -1019,6 +1077,7 @@ sub _drain_worker_queue {
             }
             if (($msg->{type} // '') eq 'ISS_COMPILE_DONE') {
                 $self->_append_io("\n[iss compile done] exit_code=$msg->{exit_code}\n");
+                $self->{_installer_build_in_progress} = 0;
                 $self->_mark_iss_compile_complete($msg->{exit_code});
 
                 if (($msg->{exit_code} // 1) == 0 && ($msg->{installer_path} // '')) {
@@ -1085,8 +1144,8 @@ sub select_pcdem_environment {
             ? 'packaging ready' : 'packaging tools incomplete';
         join(' | ', $_->{name} // $_->{id}, $ready, $_->{root} // '')
     } @env);
-    my $dlg = Wx::SingleChoiceDialog->new($self, $message,
-        "PGDEM Environment", \@choices);
+    my $dlg = _rose_window(Wx::SingleChoiceDialog->new($self, $message,
+        "PGDEM Environment", \@choices));
     my ($current) = grep { $env[$_]{id} eq ($self->{_pcdem_environment_id} // '') } 0 .. $#env;
     $dlg->SetSelection(defined $current ? $current + 1 : 0);
     if ($dlg->ShowModal == wxID_OK) {
@@ -1371,9 +1430,9 @@ sub _write_text_file {
 
     if (open(my $fh, '>', $path)) {
         binmode($fh);
-        print {$fh} ($text // '');
-        close($fh);
-        return 1;
+        my $written = print {$fh} ($text // '');
+        my $closed = close $fh;
+        return $written && $closed;
     }
     return 0;
 }
@@ -1416,14 +1475,14 @@ sub _ensure_iss_path_for_save {
     my $default_dir  = $self->{_installer_dir} || $self->{_proj_root} || '';
     my $default_name = 'installer.iss';
 
-    my $dlg = Wx::FileDialog->new(
+    my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         "Save Inno Setup Script",
         $default_dir,
         $default_name,
         "Inno Setup Script (*.iss)|*.iss|All files (*.*)|*.*",
         Wx::wxFD_SAVE() | Wx::wxFD_OVERWRITE_PROMPT()
-    );
+    ));
 
     my $chosen = '';
     if ($dlg->ShowModal == Wx::wxID_OK()) {
@@ -1610,8 +1669,8 @@ sub choose_branding {
     my ($key) = grep { $self->{"choose_$_"}->GetId == $event->GetId } @branding_fields;
     return unless defined $key;
     my $filter = $key =~ /_icon$/ ? 'Windows icon (*.ico)|*.ico' : 'Installer image (*.png;*.bmp)|*.png;*.bmp';
-    my $picker = Wx::FileDialog->new($self, 'Select branding artwork', $self->_project_root_path(),
-        '', $filter, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    my $picker = _rose_window(Wx::FileDialog->new($self, 'Select branding artwork', $self->_project_root_path(),
+        '', $filter, wxFD_OPEN | wxFD_FILE_MUST_EXIST));
     if ($picker->ShowModal == wxID_OK) {
         $self->{"art_$key"}->SetValue($self->_path_for_project_field($picker->GetPath));
     }
@@ -1626,18 +1685,18 @@ sub preview_branding {
     return unless defined $key;
     my $asset = $self->_branding_effective_asset($key);
     if (!$asset || !-f $asset) {
-        Wx::MessageBox($asset ? "Artwork was not found:\n$asset" : 'This destination uses its default artwork.',
+        _message_box($asset ? "Artwork was not found:\n$asset" : 'This destination uses its default artwork.',
             'Branding preview', wxOK | wxICON_INFORMATION, $self);
         return;
     }
     my $image = Wx::Image->new($asset, wxBITMAP_TYPE_ANY);
     if (!$image->IsOk) {
-        Wx::MessageBox("Could not read the image:\n$asset", 'Branding preview', wxOK | wxICON_ERROR, $self);
+        _message_box("Could not read the image:\n$asset", 'Branding preview', wxOK | wxICON_ERROR, $self);
         return;
     }
     my ($w, $h) = $key eq 'welcome' ? (164, 314) : $key eq 'header' ? (55, 55) : (48, 48);
     my $scaled = $image->Scale($w, $h, wxIMAGE_QUALITY_HIGH);
-    my $dialog = Wx::Dialog->new($self, wxID_ANY, 'Branding preview');
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Branding preview'));
     my $sizer = Wx::BoxSizer->new(wxVERTICAL);
     my $dimensions = $image->GetWidth . ' × ' . $image->GetHeight;
     $sizer->Add(Wx::StaticText->new($dialog, wxID_ANY, "Source: $dimensions. Preview: $w × $h."), 0, wxALL, 10);
@@ -1648,6 +1707,12 @@ sub preview_branding {
     $dialog->Destroy;
 }
 
+my @package_choices = (
+    ['Net::SSLeay', 'Net::SSLeay'],
+    ['HTTP::Tiny', 'HTTP::Tiny'],
+    ['HTTP::Tiny with HTTPS', 'HTTP::Tiny', 'IO::Socket::SSL', 'Net::SSLeay'],
+);
+
 sub _project_state_hash {
     my ($self) = @_;
 
@@ -1656,6 +1721,7 @@ sub _project_state_hash {
         pcdem_environment_id => ($self->{_pcdem_environment_id} // ''),
         version             => PROJECT_FORMAT_VERSION,
         makefile_stale      => $self->{_scan_failed} ? 1 : 0,
+        package_choices     => [map { $package_choices[$_][0] } @{$self->{_package_choices} // []}],
         always_include      => $self->{_always_include} // [],
         installer_tab       => $self->{inno_pages}->GetSelection,
         selected_tab        => ($self->{notebook_1} ? $self->{notebook_1}->GetSelection : TAB_GENERAL),
@@ -1785,11 +1851,14 @@ sub _apply_project_state {
     $self->{txt_cmd_io}->SetInsertionPoint(0);
     $self->{txt_cmd_io}->ShowPosition(0);
 
+    $self->{_pending_makefile} = '';
     $self->{_generated_makefile}  = $makefile_text;
     $self->{_makefile_saved_path} = _trim($data->{makefile_saved_path});
     $self->{_iss_saved_path}      = _trim($data->{iss_saved_path});
     $self->{_project_saved_path}  = _trim($path);
     $self->{_scan_failed} = $data->{makefile_stale} ? 1 : 0;
+    my %choices = map { $_ => 1 } @{ref($data->{package_choices}) eq 'ARRAY' ? $data->{package_choices} : []};
+    $self->{_package_choices} = [grep { $choices{$package_choices[$_][0]} } 0 .. $#package_choices];
     $self->{_always_include} = ref($data->{always_include}) eq 'ARRAY'
         ? [grep { defined && !ref } @{$data->{always_include}}] : [];
     $self->{_pcdem_environment_id} = _trim($data->{pcdem_environment_id});
@@ -1832,6 +1901,26 @@ sub _apply_project_state {
     }
 }
 
+sub _project_settings_signature {
+    my ($self) = @_;
+    my $state = $self->_project_state_hash();
+    delete @{$state}{qw(txt_cmd_io selected_tab installer_tab makefile_stale)};
+    return JSON::PP->new->canonical->encode($state);
+}
+
+sub _allow_project_change {
+    my ($self) = @_;
+    if ($self->{_build_in_progress} || $self->{_installer_build_in_progress}) {
+        _message_box('Wait for the current build operation to finish.', 'Martha', wxOK, $self);
+        return 0;
+    }
+    return 1 if $self->_project_settings_signature() eq ($self->{_saved_project_settings} // '');
+    my $answer = _message_box('Save the changes to the current project?', 'Unsaved Project',
+        wxYES_NO | wxCANCEL, $self, 'Save', 'Discard');
+    return 1 if $answer == wxNO;
+    return $answer == wxYES && $self->save_project_file();
+}
+
 sub _save_project_to_path {
     my ($self, $path) = @_;
     $path = _trim($path);
@@ -1846,6 +1935,7 @@ sub _save_project_to_path {
     return 0 if !$self->_write_text_file($path, $json);
 
     $self->{_project_saved_path} = $path;
+    $self->{_saved_project_settings} = $self->_project_settings_signature();
     return 1;
 }
 
@@ -1869,7 +1959,17 @@ sub show_license_dialog {
     $info->SetDescription("Package wxPerl applications for Windows and build Inno Setup installers.\n\n"
         . "Martha, Martha, thou art careful, and art troubled about many things. "
         . "But one thing is necessary. Mary hath chosen the best part, which shall not be taken away from her. Luke 10:41-42");
+    my $icon = _rose_icon();
+    $info->SetIcon($icon) if $icon;
     Wx::AboutBox($info);
+}
+
+
+sub _package_modules {
+    my ($self) = @_;
+    my %seen;
+    return grep { !$seen{$_}++ } map { @{$package_choices[$_]}[1 .. $#{$package_choices[$_]}] }
+        @{$self->{_package_choices} // []};
 }
 
 sub edit_always_include {
@@ -1877,9 +1977,15 @@ sub edit_always_include {
     # wxGlade: MyFrame::edit_always_include <event_handler>
     # end wxGlade
 
-    my $dialog = Wx::Dialog->new($self, wxID_ANY, 'Always Include DLLs');
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Always Include'));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
-    my $label = Wx::StaticText->new($dialog, wxID_ANY, 'DLLs to include in every build of this project. One full path per line.');
+    my @labels = map { $_->[0] } @package_choices;
+    my $modules = Wx::CheckListBox->new($dialog, wxID_ANY, wxDefaultPosition, [400, 100], \@labels);
+    $modules->Check($_, 1) for @{$self->{_package_choices} // []};
+    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY,
+        'Perl modules to package. Generate Makefile lists the resolved runtime files.'), 0, wxALL, 8);
+    $layout->Add($modules, 0, wxALL | wxEXPAND, 8);
+    my $label = Wx::StaticText->new($dialog, wxID_ANY, 'Additional DLLs (one full path per line)');
     $layout->Add($label, 0, wxALL, 8);
     my $paths = Wx::TextCtrl->new($dialog, wxID_ANY, join("\n", @{$self->{_always_include} // []}),
         wxDefaultPosition, [630, 170], wxTE_MULTILINE);
@@ -1887,8 +1993,8 @@ sub edit_always_include {
     my $browse = Wx::Button->new($dialog, wxID_ANY, 'Add DLL...');
     $layout->Add($browse, 0, wxALL, 8);
     Wx::Event::EVT_BUTTON($dialog, $browse->GetId, sub {
-        my $picker = Wx::FileDialog->new($dialog, 'Choose DLL', $self->{makefile_cbin}->GetValue,
-            '', 'DLL files (*.dll)|*.dll', wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+        my $picker = _rose_window(Wx::FileDialog->new($dialog, 'Choose DLL', $self->{makefile_cbin}->GetValue,
+            '', 'DLL files (*.dll)|*.dll', wxFD_OPEN | wxFD_FILE_MUST_EXIST));
         if ($picker->ShowModal == wxID_OK) {
             $paths->SetInsertionPointEnd;
             $paths->AppendText(($paths->GetValue =~ /[^\n]\z/ ? "\n" : '') . $picker->GetPath . "\n");
@@ -1901,9 +2007,11 @@ sub edit_always_include {
         my %seen;
         my @paths = grep { length && !$seen{lc $_}++ } map { _trim($_) } split /\r?\n/, $paths->GetValue;
         $self->{_always_include} = \@paths;
+        $self->{_package_choices} = [grep { $modules->IsChecked($_) } 0 .. $#package_choices];
         $self->{_scan_failed} = 1;
+        $self->{_pending_makefile} = '';
         $self->_refresh_run_makefile_button_state();
-        $self->_append_io("[build] Always Include list updated. Run Find DLLs to regenerate the Makefile.\n");
+        $self->_append_io("[build] Always Include list updated. Run Generate Makefile to regenerate the Makefile.\n");
     }
     $dialog->Destroy;
 }
@@ -1932,8 +2040,8 @@ sub _dependency_environment {
 
 sub _run_dependency_task {
     my ($self, $label, $task, @args) = @_;
-    my $progress = Wx::ProgressDialog->new($label, 'Working in the selected Perl environment...',
-        100, $self, wxPD_APP_MODAL);
+    my $progress = _rose_window(Wx::ProgressDialog->new($label, 'Working in the selected Perl environment...',
+        100, $self, wxPD_APP_MODAL));
     my $worker = threads->create(sub {
         my $result = eval { $task->(@_) };
         return $result // { error => "$@" };
@@ -1959,9 +2067,10 @@ sub _dependency_command {
 }
 
 sub _probe_project_dependencies {
-    my ($env, $root, $entry) = @_;
+    my ($env, $root, $entry, @package_modules) = @_;
     require App::Martha::Dependencies;
     my $requirements = App::Martha::Dependencies::requirements($root, $entry);
+    $requirements->{$_} //= '0' for @package_modules;
     my $dir = File::Temp->newdir('martha-deps-XXXXXX', TMPDIR => 1);
     my ($probe, $input, $output) = map { File::Spec->catfile("$dir", $_) } qw(probe.pl modules.json result.json);
     for my $file ([$probe, App::Martha::Dependencies::probe_source()], [$input, JSON::PP::encode_json($requirements)]) {
@@ -1983,16 +2092,16 @@ sub _check_project_dependencies {
     my ($self, $show, $result) = @_;
     my $entry = $self->{perl_script_path}->GetValue;
     if (!-f $entry) {
-        Wx::MessageBox('Choose a Perl program first.', 'Project Dependencies', wxOK, $self) if $show;
+        _message_box('Choose a Perl program first.', 'Project Dependencies', wxOK, $self) if $show;
         return;
     }
     my ($env) = eval { $self->_dependency_environment() };
     $result //= $env ? $self->_run_dependency_task('Checking Project Dependencies',
-        \&_probe_project_dependencies, $env, $self->_project_root_path, $entry) : { error => "$@" };
+        \&_probe_project_dependencies, $env, $self->_project_root_path, $entry, $self->_package_modules()) : { error => "$@" };
     if ($result->{error}) {
         $self->SetStatusText('Dependency check failed. See Makefile output.');
         $self->_append_io("[dependencies] $result->{error}\n");
-        Wx::MessageBox($result->{error}, 'Project Dependencies', wxOK | wxICON_ERROR, $self) if $show;
+        _message_box($result->{error}, 'Project Dependencies', wxOK | wxICON_ERROR, $self) if $show;
         return;
     }
     my @checks = @{$result->{checks}};
@@ -2013,6 +2122,7 @@ sub _check_project_dependencies {
             . (defined $check->{version} ? " [$check->{version}]" : '') . "\n");
         $self->_append_io($check->{detail} . "\n") if $check->{detail};
     }
+    $self->{_dependency_checks} = \@checks;
     return scalar(@blocked) == 0 if $show < 0 || (!$show && !@blocked);
 
     my @repair = grep {
@@ -2020,14 +2130,14 @@ sub _check_project_dependencies {
             && $_->{state} =~ /\A(?:Missing|Version too old or incompatible)\z/
     } @blocked;
     if ($pdl_blocked) {
-        if (Wx::MessageBox("$message\n\nOpen the environment chooser?", 'Project Dependencies',
+        if (_message_box("$message\n\nOpen the environment chooser?", 'Project Dependencies',
                 wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) == wxYES) {
             $self->select_pcdem_environment();
         }
     } elsif (@repair) {
         my @names = map { $_->{module} . ($_->{required} eq '0' ? ' (any version)'
             : " (requires $_->{required})") } @repair;
-        my $dialog = Wx::Dialog->new($self, wxID_ANY, 'Install Project Dependencies');
+        my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Install Project Dependencies'));
         my $layout = Wx::BoxSizer->new(wxVERTICAL);
         my $label = Wx::StaticText->new($dialog, wxID_ANY, "$message\n\nInstall the checked packages with cpanm?");
         $layout->Add($label, 0, wxALL, 10);
@@ -2044,7 +2154,7 @@ sub _check_project_dependencies {
             return $self->_check_project_dependencies(-1, $after) if $after;
         }
     } elsif ($show) {
-        Wx::MessageBox($message . (@blocked ? "\n\nSee build output for loader details." : ''),
+        _message_box($message . (@blocked ? "\n\nSee build output for loader details." : ''),
             'Project Dependencies', wxOK, $self);
     }
     return scalar(@blocked) == 0;
@@ -2060,14 +2170,14 @@ sub _install_project_dependencies {
     }
     if (!-f $script) {
         $self->_append_io("[dependencies] cpanm is missing in $env->{perl}\n");
-        Wx::MessageBox('This environment has no cpanm script. Verify it in PGDEM.', 'Project Dependencies', wxOK, $self);
+        _message_box('This environment has no cpanm script. Verify it in PGDEM.', 'Project Dependencies', wxOK, $self);
         return;
     }
     my $queue = Thread::Queue->new();
     my $root = $self->_project_root_path;
     my $entry = $self->{perl_script_path}->GetValue;
     my $worker = threads->create(sub {
-        my ($queue, $target, $cpanm, $root, $entry, @packages) = @_;
+        my ($queue, $target, $cpanm, $root, $entry, $package_modules, @packages) = @_;
         my $exit;
         my $ok = eval {
             my $dir = File::Temp->newdir('martha-cpanm-XXXXXX', TMPDIR => 1);
@@ -2099,7 +2209,7 @@ sub _install_project_dependencies {
             $queue->enqueue($@);
             return;
         }
-        my $after = eval { _probe_project_dependencies($target, $root, $entry) };
+        my $after = eval { _probe_project_dependencies($target, $root, $entry, @$package_modules) };
         if (!$after) {
             $queue->enqueue("\nCould not recheck project dependencies.\n$@");
             return { error => "$@" };
@@ -2117,10 +2227,10 @@ sub _install_project_dependencies {
                 : "[PGDEM] $@Use Config > Environment Details to retry the refresh.\n");
         }
         return $after;
-    }, $queue, $env, $script, $root, $entry, @checks);
+    }, $queue, $env, $script, $root, $entry, [$self->_package_modules()], @checks);
 
-    my $dialog = Wx::Dialog->new($self, wxID_ANY, 'Dependency Install Output',
-        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Dependency Install Output',
+        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
     my $output = Wx::TextCtrl->new($dialog, wxID_ANY, '', wxDefaultPosition, [700, 340],
         wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
@@ -2174,7 +2284,7 @@ sub import_project_source {
 
     require App::Martha::SourceImport;
 
-    my $dialog = Wx::Dialog->new($self, wxID_ANY, 'Import Project Source');
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Import Project Source'));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
     my $initial_parent = $self->{_last_import_parent} // Wx::StandardPaths::Get()->GetDocumentsDir;
     $initial_parent = Cwd::getcwd() unless -d $initial_parent;
@@ -2200,6 +2310,7 @@ sub import_project_source {
                         'Source archives (*.zip;*.tar.gz;*.tgz)|*.zip;*.tar.gz;*.tgz', wxFD_OPEN | wxFD_FILE_MUST_EXIST)
                     : Wx::DirDialog->new($dialog, 'Choose Parent Folder', $control->GetValue,
                         wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+                _rose_window($picker);
                 $control->ChangeValue($picker->GetPath) if $picker->ShowModal == wxID_OK;
                 $picker->Destroy;
             });
@@ -2217,11 +2328,11 @@ sub import_project_source {
     $dialog->Destroy;
     return unless $accepted && length $input;
     unless ($input =~ m{\Ahttps://}i || -f $input) {
-        Wx::MessageBox('Enter an HTTPS archive URL or choose a local archive.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        _message_box('Enter an HTTPS archive URL or choose a local archive.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
         return;
     }
     unless (-d $parent) {
-        Wx::MessageBox('Choose an existing parent folder.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        _message_box('Choose an existing parent folder.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
         return;
     }
     $parent = Cwd::abs_path($parent) || $parent;
@@ -2237,17 +2348,17 @@ sub import_project_source {
     my $target = File::Spec->catdir($parent, $name);
     my $valid = eval { App::Martha::SourceImport::_member_path($parent, $name) };
     if (!$valid || $name =~ m{/} || $name eq '.' || -e $target || -l $target) {
-        Wx::MessageBox('Choose a valid folder name that does not already exist.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        _message_box('Choose a valid folder name that does not already exist.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
         return;
     }
 
     my $staging = eval { File::Temp->newdir('.martha-import-XXXXXX', DIR => $parent, CLEANUP => 0) };
     if (!$staging) {
-        Wx::MessageBox("Cannot create a staging folder:\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        _message_box("Cannot create a staging folder:\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $self);
         return;
     }
-    my $progress = Wx::ProgressDialog->new('Import Project Source', 'Downloading or reading the archive...',
-        100, $self, wxPD_APP_MODAL | wxPD_CAN_ABORT);
+    my $progress = _rose_window(Wx::ProgressDialog->new('Import Project Source', 'Downloading or reading the archive...',
+        100, $self, wxPD_APP_MODAL | wxPD_CAN_ABORT));
     my $cancel = Thread::Queue->new();
     my $worker = eval { threads->create(sub {
         my ($input, $folder, $cancel) = @_;
@@ -2261,7 +2372,7 @@ sub import_project_source {
     $staging->unlink_on_destroy(1);
     if (!$worker) {
         $progress->Destroy;
-        Wx::MessageBox("Unable to start import:\n$worker_error", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        _message_box("Unable to start import:\n$worker_error", 'Import Project Source', wxOK | wxICON_ERROR, $self);
         return;
     }
     until ($worker->is_joinable) {
@@ -2274,7 +2385,7 @@ sub import_project_source {
     $progress->Destroy;
     return if $cancel->pending;
     if ($result->{error}) {
-        Wx::MessageBox($result->{error}, 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        _message_box($result->{error}, 'Import Project Source', wxOK | wxICON_ERROR, $self);
         return;
     }
 
@@ -2282,8 +2393,8 @@ sub import_project_source {
     my $entry = @programs == 1 ? $programs[0] : '';
     if (@programs > 1) {
         my @choices = (@programs, 'Choose a different file later');
-        my $program = Wx::SingleChoiceDialog->new($self, 'Choose the program to package',
-            'Import Project Source', \@choices);
+        my $program = _rose_window(Wx::SingleChoiceDialog->new($self, 'Choose the program to package',
+            'Import Project Source', \@choices));
         $program->SetSelection(0);
         $picked = $program->ShowModal == wxID_OK;
         my $selection = $program->GetSelection;
@@ -2292,17 +2403,14 @@ sub import_project_source {
         $entry = $choices[$selection] if $selection >= 0 && $selection < $#choices;
     }
 
-    if ($self->_project_root_path || $self->{_project_saved_path}) {
-        return unless Wx::MessageBox("Open the imported project now?\nChoose Cancel to return to your current project and save your work.",
-            'Import Project Source', wxOK | wxCANCEL | wxICON_QUESTION, $self) == wxOK;
-    }
+    return unless $self->_allow_project_change();
     if (-e $target || -l $target || !rename($result->{root}, $target)) {
-        Wx::MessageBox("Cannot create the new project folder:\n$target", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+        _message_box("Cannot create the new project folder:\n$target", 'Import Project Source', wxOK | wxICON_ERROR, $self);
         return;
     }
 
     my $environment = $self->{_pcdem_environment_id};
-    $self->start_new_project();
+    $self->_reset_project();
     $self->{_pcdem_environment_id} = $environment;
     $self->_show_pcdem_environment();
     $self->{_last_import_parent} = $parent;
@@ -2324,7 +2432,7 @@ sub import_project_source {
     if ($self->_save_project_to_path($project)) {
         $self->_append_io("[project] Imported source into $target\n[project] Saved: $project\n");
     } else {
-        Wx::MessageBox("Source imported into $target. Use File > Save Project As to save Martha's settings.",
+        _message_box("Source imported into $target. Use File > Save Project As to save Martha's settings.",
             'Import Project Source', wxOK | wxICON_INFORMATION, $self);
     }
     $self->_check_project_dependencies(-1) if length $entry;
@@ -2335,7 +2443,13 @@ sub select_perl_script {
     # wxGlade: MyFrame::select_perl_script <event_handler>
     # end wxGlade
 
-    my $dlg = Wx::FileDialog->new(
+    my $path = $self->_choose_perl_script() or return;
+    $self->_use_perl_script($path);
+}
+
+sub _choose_perl_script {
+    my ($self) = @_;
+    my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         "Select Perl Script",
         $self->{_source_root} // '',
@@ -2347,7 +2461,7 @@ sub select_perl_script {
             "All files (*.*)",                                  "*.*",
         ),
         Wx::wxFD_OPEN() | Wx::wxFD_FILE_MUST_EXIST()
-    );
+    ));
 
     while ($dlg->ShowModal == Wx::wxID_OK()) {
         my $path     = $dlg->GetPath;
@@ -2364,7 +2478,7 @@ sub select_perl_script {
             || $filename !~ /\./;
 
         if (!$is_perl_source) {
-            Wx::MessageBox(
+            _message_box(
                 "Please select a .pl file, a .pm file, or an "
                     . "extensionless Perl script.\n\nSelected:\n$path",
                 "Unsupported File Type",
@@ -2375,48 +2489,28 @@ sub select_perl_script {
             next;
         }
 
-        # GetPath returns the selected path exactly. An extensionless
-        # filename remains extensionless here.
-        $self->{perl_script_path}->SetValue($path);
-        $self->_append_io("Selected: $path\n");
-
-        $self->_compute_project_layout_from_script($path);
-        $self->{_iss_pending_seed} = 1;
-
-        my $cur = $self->{notebook_1}->GetSelection;
-
-        if (defined($cur) && $cur == TAB_INNO) {
-            $self->_seed_iss_fields_from_script();
-        }
-
-        last;
+        $dlg->Destroy;
+        return $path;
     }
-
     $dlg->Destroy;
+    return;
 }
 
-sub _extract_makefile_from_text {
-    my ($self, $text) = @_;
-
-    $text //= '';
-    return '' if $text eq '';
-
-    my $found = '';
-    while ($text =~ /(# -- BEGIN MAKEFILE --.*?# -- END MAKEFILE --\s*)/sg) {
-        $found = $1;
-    }
-
-    return $found;
+sub _use_perl_script {
+    my ($self, $path) = @_;
+    $self->{perl_script_path}->ChangeValue($path);
+    $self->_append_io("Selected: $path\n");
+    $self->_compute_project_layout_from_script($path);
+    $self->{_iss_pending_seed} = 1;
+    $self->_seed_iss_fields_from_script() if $self->{notebook_1}->GetSelection == TAB_INNO;
 }
 
 sub _current_makefile_text {
     my ($self) = @_;
 
-    my $text = $self->{txt_cmd_io}->GetValue // '';
-    my $makefile = $self->_extract_makefile_from_text($text);
-    $makefile ||= $self->{_generated_makefile} || '';
-
-    return $makefile;
+    my $path = $self->{_makefile_saved_path};
+    return $self->_read_text_file($path) if $path && -f $path;
+    return $self->{_generated_makefile} // '';
 }
 
 sub _write_makefile_file {
@@ -2427,9 +2521,9 @@ sub _write_makefile_file {
 
     if (open(my $fh, '>', $path)) {
         binmode($fh);
-        print {$fh} $makefile;
-        close($fh);
-        return 1;
+        my $written = print {$fh} $makefile;
+        my $closed = close $fh;
+        return $written && $closed;
     }
 
     return 0;
@@ -2500,7 +2594,7 @@ sub run_exe_file {
     # end wxGlade
 
     if (!$self->{_makefile_has_run}) {
-        Wx::MessageBox(
+        _message_box(
             "Please run the Makefile successfully before testing the EXE.",
             "Test EXE",
             wxOK | wxICON_INFORMATION,
@@ -2515,7 +2609,7 @@ sub run_exe_file {
     my $exe_path = $self->_built_exe_path();
 
     if (!$exe_path) {
-        Wx::MessageBox(
+        _message_box(
             "Set Build Output Directory (DIST) and Executable Filename (EXE) on the General Config tab.",
             "Test EXE",
             wxOK | wxICON_INFORMATION,
@@ -2525,7 +2619,7 @@ sub run_exe_file {
     }
 
     if (!-f $exe_path) {
-        Wx::MessageBox(
+        _message_box(
             "The configured built EXE was not found:\n\n$exe_path",
             "Test EXE",
             wxOK | wxICON_ERROR,
@@ -2581,22 +2675,22 @@ sub load_makefile_file {
     # wxGlade: MyFrame::load_makefile_file <event_handler>
     # end wxGlade
 
-    my $default_dir  = $self->{_proj_root} || '';
-    my $default_name = $self->{_source_root} ? 'Martha.mk' : 'Makefile';
+    my $default_dir  = $self->_project_root_path() || '';
+    my $default_name = 'Makefile';
 
     if ($self->{_makefile_saved_path}) {
         $default_dir  = File::Basename::dirname($self->{_makefile_saved_path});
         $default_name = File::Basename::basename($self->{_makefile_saved_path});
     }
 
-    my $dlg = Wx::FileDialog->new(
+    my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         "Load Makefile",
         $default_dir,
         $default_name,
         "Makefile (Makefile;*.mk)|Makefile;*.mk|Text files (*.txt)|*.txt|All files (*.*)|*.*",
         Wx::wxFD_OPEN() | Wx::wxFD_FILE_MUST_EXIST()
-    );
+    ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
         my $path = $dlg->GetPath;
@@ -2607,6 +2701,8 @@ sub load_makefile_file {
             $self->{txt_cmd_io}->SetInsertionPoint(0);
             $self->{txt_cmd_io}->ShowPosition(0);
 
+            $self->{_pending_makefile} = '';
+            $self->{_scan_failed} = 0;
             $self->{_generated_makefile}  = $text;
             $self->{_makefile_saved_path} = $path;
 
@@ -2626,7 +2722,7 @@ sub load_makefile_file {
             $self->_reset_run_exe_state();
             $self->_refresh_run_makefile_button_state();
 
-            Wx::MessageBox(
+            _message_box(
                 "Loaded:\n$path",
                 "Load Makefile",
                 wxOK | wxICON_INFORMATION,
@@ -2634,7 +2730,7 @@ sub load_makefile_file {
             );
         }
         else {
-            Wx::MessageBox(
+            _message_box(
                 "Failed to load:\n$path\n\n$!",
                 "Load Makefile",
                 wxOK | wxICON_ERROR,
@@ -2646,61 +2742,57 @@ sub load_makefile_file {
     $dlg->Destroy;
 }
 
-sub save_makefile_file {
+sub edit_makefile_file {
     my ($self, $event) = @_;
-    # wxGlade: MyFrame::save_makefile_file <event_handler>
+    # wxGlade: MyFrame::edit_makefile_file <event_handler>
     # end wxGlade
 
-    if ($self->{_scan_failed}) {
-        Wx::MessageBox('Complete a successful dependency scan before using the Makefile.',
-            'Makefile', wxOK | wxICON_WARNING, $self);
-        return;
+    my $path = $self->{_makefile_saved_path};
+    unless ($path && -f $path) {
+        return unless $self->_save_generated_makefile();
+        $path = $self->{_makefile_saved_path};
     }
+    require App::Martha::Platform;
+    my $error = App::Martha::Platform::launch_editor($path);
+    _message_box($error, 'Edit Makefile', wxOK | wxICON_ERROR, $self) if $error;
+}
 
-    my $makefile = $self->_current_makefile_text();
-    if (!$makefile) {
-        Wx::MessageBox(
-            "Nothing to save yet.\n\nRun 'Find DLLs' first so the Makefile can be generated.",
-            "Save Makefile",
-            wxOK | wxICON_INFORMATION,
-            $self
-        );
-        return;
-    }
-
-    my $default_dir  = $self->{_proj_root} || '';
-    my $default_name = $self->{_source_root} ? 'Martha.mk' : 'Makefile';
+sub _save_generated_makefile {
+    my ($self) = @_;
+    my $makefile = $self->{_pending_makefile} or return;
+    my $default_dir  = $self->_project_root_path() || '';
+    my $default_name = 'Makefile';
 
     if ($self->{_makefile_saved_path}) {
         $default_dir  = File::Basename::dirname($self->{_makefile_saved_path});
         $default_name = File::Basename::basename($self->{_makefile_saved_path});
     }
 
-    my $dlg = Wx::FileDialog->new(
+    my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         "Save Makefile",
         $default_dir,
         $default_name,
         "Makefile (Makefile;*.mk)|Makefile;*.mk|Text files (*.txt)|*.txt|All files (*.*)|*.*",
         Wx::wxFD_SAVE() | Wx::wxFD_OVERWRITE_PROMPT()
-    );
+    ));
 
-    if ($dlg->ShowModal == Wx::wxID_OK()) {
-        my $path = $dlg->GetPath;
-
-        if ($self->_write_makefile_file($path, $makefile)) {
-            $self->{_makefile_saved_path} = $path;
-            $self->{_generated_makefile}  = $makefile;
-            $self->_reset_run_exe_state();
-            $self->_append_io("[makefile] Saved: $path\n");
-            $self->_refresh_run_makefile_button_state();
-            Wx::MessageBox("Saved:\n$path", "Save Makefile", wxOK | wxICON_INFORMATION, $self);
-        } else {
-            Wx::MessageBox("Failed to save:\n$path\n\n$!", "Save Makefile", wxOK | wxICON_ERROR, $self);
-        }
-    }
-
+    my $accepted = $dlg->ShowModal == wxID_OK;
+    my $path = $dlg->GetPath if $accepted;
     $dlg->Destroy;
+    return unless $accepted;
+    unless ($self->_write_makefile_file($path, $makefile)) {
+        _message_box("Failed to save:\n$path\n\n$!", 'Save Makefile', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    $self->{_makefile_saved_path} = $path;
+    $self->{_generated_makefile} = $makefile;
+    $self->{_pending_makefile} = '';
+    $self->{_scan_failed} = 0;
+    $self->_reset_run_exe_state();
+    $self->_append_io("[makefile] Saved: $path\n");
+    $self->_refresh_run_makefile_button_state();
+    return 1;
 }
 
 sub run_makefile_file {
@@ -2709,7 +2801,7 @@ sub run_makefile_file {
     # end wxGlade
 
     if ($self->{_scan_failed}) {
-        Wx::MessageBox('Complete a successful dependency scan before using the Makefile.',
+        _message_box('Complete a successful dependency scan before using the Makefile.',
             'Makefile', wxOK | wxICON_WARNING, $self);
         return;
     }
@@ -2717,8 +2809,8 @@ sub run_makefile_file {
 
     my $makefile_path = _trim($self->{_makefile_saved_path});
     if (!$makefile_path) {
-        Wx::MessageBox(
-            "Please click 'Save Makefile' first.",
+        _message_box(
+            "Generate and save a Makefile first.",
             "Run Makefile",
             wxOK | wxICON_INFORMATION,
             $self
@@ -2728,8 +2820,8 @@ sub run_makefile_file {
 
     my $makefile_text = $self->_current_makefile_text();
     if (!$makefile_text) {
-        Wx::MessageBox(
-            "No Makefile text was found in the output window.",
+        _message_box(
+            "The saved Makefile is missing or empty.",
             "Run Makefile",
             wxOK | wxICON_INFORMATION,
             $self
@@ -2739,25 +2831,15 @@ sub run_makefile_file {
 
     my $pcdem = eval { $self->_pcdem_build_environment() };
     if ($@) {
-        Wx::MessageBox("$@", "PCDEM Environments", wxOK | wxICON_ERROR, $self);
+        _message_box("$@", "PCDEM Environments", wxOK | wxICON_ERROR, $self);
         return;
     }
     return if -f $self->{perl_script_path}->GetValue && !$self->_check_project_dependencies(0);
 
     my ($generated_id) = $makefile_text =~ /^# PCDEM environment: ([^\r\n]+)\r?$/m;
     if (defined($generated_id) && (!$pcdem || $generated_id ne $pcdem->{id})) {
-        Wx::MessageBox("This Makefile was generated for a different Perl environment. Run the DLL scan again and save the new Makefile.",
+        _message_box("This Makefile was generated for a different Perl environment. Run the DLL scan again and save the new Makefile.",
             "PCDEM Environments", wxOK | wxICON_INFORMATION, $self);
-        return;
-    }
-
-    if (!$self->_write_makefile_file($makefile_path, $makefile_text)) {
-        Wx::MessageBox(
-            "Failed to update the saved Makefile before running.\n\n$!",
-            "Run Makefile",
-            wxOK | wxICON_ERROR,
-            $self
-        );
         return;
     }
 
@@ -2765,11 +2847,11 @@ sub run_makefile_file {
     $makefile_path = File::Spec->rel2abs($makefile_path);
     my $make_arg = eval { _pcdem_arg($makefile_path) };
     if ($@) {
-        Wx::MessageBox("$@", 'Run Makefile', wxOK | wxICON_ERROR, $self);
+        _message_box("$@", 'Run Makefile', wxOK | wxICON_ERROR, $self);
         return;
     }
     if (!-d $make_dir) {
-        Wx::MessageBox(
+        _message_box(
             "Makefile directory not found:\n$make_dir",
             "Run Makefile",
             wxOK | wxICON_ERROR,
@@ -2780,29 +2862,22 @@ sub run_makefile_file {
 
     $self->{button_2}->Enable(0) if $self->{button_2};
     $self->_reset_run_exe_state();
+    $self->{_build_in_progress} = 1;
+    $self->{button_3}->Enable(0);
     $self->_append_io("\n=== Running Makefile ===\n");
     $self->_append_io("[makefile] Saved path: $makefile_path\n");
     $self->_append_io("[makefile] cd $make_dir\n");
-    $self->_append_io("[makefile] gmake all\n\n");
+    $self->_append_io("[makefile] gmake --trace -f \"$makefile_path\" all\n\n");
 
     my $q = $self->{_q};
 
     threads->create(sub {
         my ($dir, $qref, $env, $makefile, $make_arg) = @_;
 
-        my $orig = eval { Cwd::getcwd() } || '';
         my $exit = 0;
-
-        if (!chdir $dir) {
-            $qref->enqueue("[worker][error] failed to chdir to '$dir': $!\n");
-            $qref->enqueue({ type => 'MAKE_DONE', exit_code => 1 });
-            return;
-        }
-
         $qref->enqueue("[worker] current directory: $dir\n");
-
-        my $command = $env ? _pcdem_command($env, 'gmake', '-f', $makefile, 'all')
-            : 'gmake -f ' . $make_arg . ' all';
+        my $command = $env ? _pcdem_command($env, 'gmake', '-C', $dir, '--trace', '-f', $makefile, 'all')
+            : 'gmake -C ' . _pcdem_arg($dir) . ' --trace -f ' . $make_arg . ' all';
         if (open(my $fh, "$command 2>&1 |")) {
             while (my $line = <$fh>) {
                 $qref->enqueue($line);
@@ -2813,8 +2888,6 @@ sub run_makefile_file {
             $qref->enqueue("[worker][error] failed to run gmake all: $!\n");
             $exit = 127;
         }
-
-        chdir $orig if $orig;
 
         $qref->enqueue({ type => 'MAKE_DONE', exit_code => $exit });
         return;
@@ -2846,6 +2919,7 @@ sub run_pp_autolink {
     unless ($self->_check_project_dependencies(0)) {
         $self->_append_io("[build] Resolve project dependencies before scanning.\n");
         $self->{_scan_failed} = 1;
+        $self->{_pending_makefile} = '';
         $self->_refresh_run_makefile_button_state();
         return;
     }
@@ -2869,17 +2943,32 @@ sub run_pp_autolink {
         push @source_options, '--addfile', 'share' if -d $share;
         eval { _pcdem_arg($_) for $root, $script, @source_options };
         if ($@) {
-            Wx::MessageBox("$@", 'Find DLLs', wxOK | wxICON_ERROR, $self);
+            _message_box("$@", 'Generate Makefile', wxOK | wxICON_ERROR, $self);
             return;
         }
     }
 
     my $pcdem = eval { $self->_pcdem_build_environment() };
     if ($@) {
-        Wx::MessageBox("$@", "PCDEM Environments", wxOK | wxICON_ERROR, $self);
+        _message_box("$@", "PCDEM Environments", wxOK | wxICON_ERROR, $self);
         return;
     }
-    my @always_include = @{$self->{_always_include} // []};
+    my @modules = $self->_package_modules();
+    my %selected = map { $_ => 1 } @modules;
+    my @module_dlls = map { @{$_->{runtimeFiles} // []} }
+        grep { $selected{$_->{module}} } @{$self->{_dependency_checks} // []};
+    if ($pcdem) {
+        my @outside = grep { !_pcdem_bundled_dll($pcdem, $_) } @module_dlls;
+        if (@outside) {
+            _message_box("A selected module loads a DLL from outside the selected environment:\n" .
+                join("\n", @outside), 'Generate Makefile', wxOK | wxICON_ERROR, $self);
+            return;
+        }
+    }
+    $self->_append_io("[build] Always Include modules: " . join(', ', @modules) . "\n") if @modules;
+    $self->_append_io("[build] Module DLL: $_\n") for @module_dlls;
+    push @source_options, map { ('-M', $_) } @modules;
+    my @always_include = (@{$self->{_always_include} // []}, @module_dlls);
     for my $dll (@always_include) {
         unless ($dll =~ /\.dll\z/i && File::Spec->file_name_is_absolute($dll) && -f $dll && eval { _pcdem_arg($dll) }) {
             $self->_append_io("[build] Always Include DLL missing or invalid: $dll\n");
@@ -2903,12 +2992,14 @@ sub run_pp_autolink {
                 . '"$(STAGED)" ' . $icon;
         };
         if ($@) {
-            Wx::MessageBox("$@", 'Application icon', wxOK | wxICON_ERROR, $self);
+            _message_box("$@", 'Application icon', wxOK | wxICON_ERROR, $self);
             return;
         }
         $icon_command = "\t$command\n";
     }
     $self->{button_3}->Enable(0);
+    $self->{_build_in_progress} = 1;
+    $self->{_pending_makefile} = '';
     $self->{_scan_failed} = 1;
     $self->_reset_run_exe_state();
     $self->_refresh_run_makefile_button_state();
@@ -3042,7 +3133,13 @@ sub run_pp_autolink {
             if ($env) {
                 my $tool = $env->{tools}{wxpar};
                 $tool =~ tr{\\}{/};
-                $wxpar = qq{"$tool"};
+                if ($tool =~ /\.(?:bat|cmd)\z/i) {
+                    $wxpar = 'call ' . _pcdem_arg($tool);
+                } else {
+                    my $perl = $env->{perl};
+                    $perl =~ tr{\\}{/};
+                    $wxpar = join ' ', map { _pcdem_arg($_) } ($perl, $tool);
+                }
             }
             $wxpar .= ' -o "$(STAGED)" -I .';
             for my $arg (@source_options) {
@@ -3085,22 +3182,23 @@ RELEASE := $release
 EXE     := $exe
 TARGET  := \$(DIST)/\$(EXE)
 STAGED  := \$(DIST)/martha-build-\$(EXE)
+winpath = \$(subst /,\\,\$(1))
 
 clean:
-\t\@if exist "\$(DIST)\\*" del /Q /F "\$(DIST)\\*" 2>NUL
-\t\@if exist "\$(RELEASE)\\*" del /Q /F "\$(RELEASE)\\*" 2>NUL
+\t\@if exist "\$(call winpath,\$(DIST))\\*" del /Q /F "\$(call winpath,\$(DIST))\\*" 2>NUL
+\t\@if exist "\$(call winpath,\$(RELEASE))\\*" del /Q /F "\$(call winpath,\$(RELEASE))\\*" 2>NUL
 
 all: exe
 
 exe: prepdirs
-\t\@if exist "\$(STAGED)" del /Q /F "\$(STAGED)"
+\t\@if exist "\$(call winpath,\$(STAGED))" del /Q /F "\$(call winpath,\$(STAGED))"
 \t$wxpar
-\t\@if not exist "\$(STAGED)" exit /b 1
-$icon_recipe\t\@move /Y "\$(STAGED)" "\$(TARGET)" >NUL
+\t\@if not exist "\$(call winpath,\$(STAGED))" exit /b 1
+$icon_recipe\t\@move /Y "\$(call winpath,\$(STAGED))" "\$(call winpath,\$(TARGET))" >NUL
 
 prepdirs:
-\t\@if not exist "\$(DIST)" mkdir "\$(DIST)"
-\t\@if not exist "\$(RELEASE)" mkdir "\$(RELEASE)"
+\t\@if not exist "\$(call winpath,\$(DIST))" mkdir "\$(call winpath,\$(DIST))"
+\t\@if not exist "\$(call winpath,\$(RELEASE))" mkdir "\$(call winpath,\$(RELEASE))"
 # -- END MAKEFILE --
 
 EOF
@@ -3129,14 +3227,14 @@ sub select_iss_dist_exe {
     # wxGlade: MyFrame::select_iss_dist_exe <event_handler>
     # end wxGlade
 
-    my $dlg = Wx::FileDialog->new(
+    my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         'Select Built EXE',
         $self->_configured_dist_path() || '',
         $self->_configured_exe_name() || '',
         'Executable (*.exe)|*.exe|All files (*.*)|*.*',
         Wx::wxFD_OPEN() | Wx::wxFD_FILE_MUST_EXIST()
-    );
+    ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
         my $path = $dlg->GetPath;
@@ -3259,7 +3357,7 @@ sub generate_iss_preview {
         my $pattern = $key =~ /icon$/ ? qr/\.ico\z/i : qr/\.(?:png|bmp)\z/i;
         if ($path !~ $pattern || !-f $path || $path =~ /["\r\n\{\*?]/ ||
                 ($key =~ /^(?:welcome|header)$/ && $path =~ /,/)) {
-            Wx::MessageBox("Select a valid file for this branding destination:\n$path",
+            _message_box("Select a valid file for this branding destination:\n$path",
                 'Installer branding', wxOK | wxICON_ERROR, $self);
             return;
         }
@@ -3431,7 +3529,7 @@ sub save_iss_file {
     $self->generate_iss_preview(undef) unless _trim($self->_iss_preview_text());
     my $text = $self->{iss_preview}->GetValue // '';
     if (!$text) {
-        Wx::MessageBox("Nothing to save (preview is empty).", "Save .iss", wxOK|wxICON_INFORMATION, $self);
+        _message_box("Nothing to save (preview is empty).", "Save .iss", wxOK|wxICON_INFORMATION, $self);
         return;
     }
 
@@ -3442,24 +3540,24 @@ sub save_iss_file {
         ? File::Basename::basename($self->{_iss_saved_path})
         : 'installer.iss';
 
-    my $dlg = Wx::FileDialog->new(
+    my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         "Save Inno Setup Script",
         $default_dir,
         $default_name,
         "Inno Setup Script (*.iss)|*.iss|All files (*.*)|*.*",
         Wx::wxFD_SAVE() | Wx::wxFD_OVERWRITE_PROMPT()
-    );
+    ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
         my $path = $dlg->GetPath;
 
         if ($self->_write_text_file($path, $text)) {
             $self->{_iss_saved_path} = $path;
-            Wx::MessageBox("Saved:\n$path", "Save .iss", wxOK|wxICON_INFORMATION, $self);
+            _message_box("Saved:\n$path", "Save .iss", wxOK|wxICON_INFORMATION, $self);
             $self->_append_io("[iss] Saved: $path\n");
         } else {
-            Wx::MessageBox("Failed to save:\n$path\n\n$!", "Save .iss", wxOK|wxICON_ERROR, $self);
+            _message_box("Failed to save:\n$path\n\n$!", "Save .iss", wxOK|wxICON_ERROR, $self);
         }
     }
 
@@ -3487,7 +3585,7 @@ sub compile_iss_file {
 
     my $text = $self->_iss_preview_text();
     if (!$text) {
-        Wx::MessageBox(
+        _message_box(
             "Nothing to compile. The .iss preview is empty.",
             "Compile .iss",
             wxOK | wxICON_INFORMATION,
@@ -3497,14 +3595,14 @@ sub compile_iss_file {
     }
 
     if ($text =~ /taskkill[^\r\n]*\/F\b/i &&
-            Wx::MessageBox('This script forcibly closes the installed application. Compile it anyway?',
+            _message_box('This script forcibly closes the installed application. Compile it anyway?',
                 'Review upgrade behavior', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) != wxYES) {
         return;
     }
 
     my $iscc = _expand_env_vars_windows($self->{text_iss_exe}->GetValue);
     if (!$iscc) {
-        Wx::MessageBox(
+        _message_box(
             "Please set the path to ISCC.exe first.",
             "Compile .iss",
             wxOK | wxICON_INFORMATION,
@@ -3514,7 +3612,7 @@ sub compile_iss_file {
     }
 
     if (!-f $iscc) {
-        Wx::MessageBox(
+        _message_box(
             "ISCC.exe was not found:\n$iscc",
             "Compile .iss",
             wxOK | wxICON_ERROR,
@@ -3530,7 +3628,7 @@ sub compile_iss_file {
     }
 
     if (!$self->_save_iss_to_path($iss_path)) {
-        Wx::MessageBox(
+        _message_box(
             "Failed to save the .iss file before compiling.\n\n$!",
             "Compile .iss",
             wxOK | wxICON_ERROR,
@@ -3541,6 +3639,7 @@ sub compile_iss_file {
 
     my $installer_path = $self->_compute_expected_installer_path($iss_path);
 
+    $self->{_installer_build_in_progress} = 1;
     $self->{_iss_has_compiled}        = 0;
     $self->{_iss_last_compile_exit}   = undef;
     $self->{_iss_last_installer_path} = '';
@@ -3601,14 +3700,14 @@ sub load_iss_file {
         ? File::Basename::basename($self->{_iss_saved_path})
         : 'installer.iss';
 
-    my $dlg = Wx::FileDialog->new(
+    my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         "Load Inno Setup Script",
         $default_dir,
         $default_name,
         "Inno Setup Script (*.iss)|*.iss|All files (*.*)|*.*",
         Wx::wxFD_OPEN() | Wx::wxFD_FILE_MUST_EXIST()
-    );
+    ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
         my $path = $dlg->GetPath;
@@ -3622,14 +3721,14 @@ sub load_iss_file {
             $self->{_iss_last_installer_path}= '';
             $self->_append_io("[iss] Loaded: $path\n");
 
-            Wx::MessageBox(
+            _message_box(
                 "Loaded:\n$path",
                 "Load .iss",
                 wxOK | wxICON_INFORMATION,
                 $self
             );
         } else {
-            Wx::MessageBox(
+            _message_box(
                 "Failed to load:\n$path\n\n$!",
                 "Load .iss",
                 wxOK | wxICON_ERROR,
@@ -3652,7 +3751,7 @@ sub run_app_installer {
     $installer ||= _trim($self->{_iss_last_installer_path});
 
     if (!$installer) {
-        Wx::MessageBox(
+        _message_box(
             "Set Installer Output Directory (RELEASE) and Installer Base Filename first.",
             "Test Installer",
             wxOK | wxICON_INFORMATION,
@@ -3664,7 +3763,7 @@ sub run_app_installer {
     $installer = _expand_env_vars_windows($installer);
 
     if (!-f $installer) {
-        Wx::MessageBox(
+        _message_box(
             "Installer was not found:\n$installer",
             "Test Installer",
             wxOK | wxICON_ERROR,
@@ -3729,14 +3828,14 @@ sub select_iss_exe {
         $default_name = File::Basename::basename($current);
     }
 
-    my $dlg = Wx::FileDialog->new(
+    my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         "Select ISCC.exe",
         $default_dir,
         $default_name,
         "ISCC.exe (ISCC.exe)|ISCC.exe|Executable (*.exe)|*.exe|All files (*.*)|*.*",
         Wx::wxFD_OPEN() | Wx::wxFD_FILE_MUST_EXIST()
-    );
+    ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
         my $path = $dlg->GetPath;
@@ -3752,21 +3851,21 @@ sub load_project_file {
     # wxGlade: MyFrame::load_project_file <event_handler>
     # end wxGlade
 
-    my $dlg = Wx::FileDialog->new(
+    my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         "Open Project",
         $self->_project_default_dir,
         $self->_project_default_name,
         "wxPerl Helper Project (*.wxp)|*.wxp|JSON files (*.json)|*.json|All files (*.*)|*.*",
         Wx::wxFD_OPEN() | Wx::wxFD_FILE_MUST_EXIST()
-    );
+    ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
         my $path = $dlg->GetPath;
         my $text = $self->_read_text_file($path);
 
         if (!$text) {
-            Wx::MessageBox(
+            _message_box(
                 "Failed to load:
 $path
 
@@ -3787,7 +3886,7 @@ $!",
 
         if (!$ok || ref($data) ne 'HASH') {
             my $err = $@ || 'Project file is not valid JSON.';
-            Wx::MessageBox(
+            _message_box(
                 "Failed to parse project file:
 $path
 
@@ -3800,18 +3899,32 @@ $err",
             return;
         }
 
+        $dlg->Destroy;
+        return unless $self->_allow_project_change();
+        # Saving the active project may have replaced the file we just opened.
+        my $updated = $self->_read_text_file($path);
+        if ($updated ne $text) {
+            $data = eval { JSON::PP->new->decode($updated) };
+            unless (ref($data) eq 'HASH') {
+                _message_box("The project changed while opening it:\n$path", 'Open Project', wxOK | wxICON_ERROR, $self);
+                return;
+            }
+        }
         $self->_apply_project_state($data, $path);
+        $self->{_saved_project_settings} = $self->_project_settings_signature();
         $self->_append_io("[project] Loaded: $path
 ");
         $self->_check_project_dependencies(-1) if -f $self->{perl_script_path}->GetValue;
 
-        Wx::MessageBox(
+        _message_box(
             "Loaded:
 $path",
             "Open Project",
             wxOK | wxICON_INFORMATION,
             $self
         );
+        return;
+
     }
 
     $dlg->Destroy;
@@ -3831,15 +3944,16 @@ sub save_project_file {
     if ($self->_save_project_to_path($path)) {
         $self->_append_io("[project] Saved: $path
 ");
-        Wx::MessageBox("Saved:
+        _message_box("Saved:
 $path", "Save Project", wxOK | wxICON_INFORMATION, $self);
-        return;
+        return 1;
     }
 
-    Wx::MessageBox("Failed to save:
+    _message_box("Failed to save:
 $path
 
 $!", "Save Project", wxOK | wxICON_ERROR, $self);
+    return 0;
 }
 
 
@@ -3848,14 +3962,14 @@ sub save_project_file_as {
     # wxGlade: MyFrame::save_project_file_as <event_handler>
     # end wxGlade
 
-    my $dlg = Wx::FileDialog->new(
+    my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         "Save Project As",
         $self->_project_default_dir,
         $self->_project_default_name,
         "wxPerl Helper Project (*.wxp)|*.wxp|JSON files (*.json)|*.json|All files (*.*)|*.*",
         Wx::wxFD_SAVE() | Wx::wxFD_OVERWRITE_PROMPT()
-    );
+    ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
         my $path = $dlg->GetPath;
@@ -3864,12 +3978,14 @@ sub save_project_file_as {
         }
 
         if ($self->_save_project_to_path($path)) {
+            $dlg->Destroy;
             $self->_append_io("[project] Saved: $path
 ");
-            Wx::MessageBox("Saved:
+            _message_box("Saved:
 $path", "Save Project As", wxOK | wxICON_INFORMATION, $self);
+            return 1;
         } else {
-            Wx::MessageBox("Failed to save:
+            _message_box("Failed to save:
 $path
 
 $!", "Save Project As", wxOK | wxICON_ERROR, $self);
@@ -3877,6 +3993,7 @@ $!", "Save Project As", wxOK | wxICON_ERROR, $self);
     }
 
     $dlg->Destroy;
+    return 0;
 }
 
 sub start_new_project {
@@ -3884,6 +4001,14 @@ sub start_new_project {
     # wxGlade: MyFrame::start_new_project <event_handler>
     # end wxGlade
 
+    my $path = $self->_choose_perl_script() or return;
+    return unless $self->_allow_project_change();
+    $self->_reset_project();
+    $self->_use_perl_script($path);
+}
+
+sub _reset_project {
+    my ($self) = @_;
     $self->{perl_script_path}->ChangeValue('') if $self->{perl_script_path};
     $self->{txt_cmd_io}->SetValue('')          if $self->{txt_cmd_io};
     $self->_set_preview_text('');
@@ -3895,7 +4020,9 @@ sub start_new_project {
     $self->{_source_root}              = '';
     $self->{_source_origin}            = undef;
     $self->{_scan_failed}              = 0;
+    $self->{_pending_makefile}          = '';
     $self->{_always_include}           = [];
+    $self->{_package_choices}          = [];
     $self->SetStatusText('');
     $self->{_installer_dir}            = '';
     $self->{_dist_dir}                 = '';
@@ -3948,12 +4075,12 @@ sub select_makefile_cbin {
     # wxGlade: MyFrame::select_makefile_cbin <event_handler>
     # end wxGlade
 
-    my $dlg = Wx::DirDialog->new(
+    my $dlg = _rose_window(Wx::DirDialog->new(
         $self,
         'Select CBIN directory',
         _trim($self->{makefile_cbin}->GetValue),
         Wx::wxDD_DEFAULT_STYLE()
-    );
+    ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
         $self->{makefile_cbin}->SetValue($dlg->GetPath);
@@ -3969,12 +4096,12 @@ sub select_makefile_dist {
     # end wxGlade
 
     my $current = $self->_configured_dist_path() || $self->_project_root_path();
-    my $dlg = Wx::DirDialog->new(
+    my $dlg = _rose_window(Wx::DirDialog->new(
         $self,
         'Select Build Output Directory (DIST)',
         $current || '',
         Wx::wxDD_DEFAULT_STYLE()
-    );
+    ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
         $self->{makefile_dist}->SetValue(
@@ -3992,12 +4119,12 @@ sub select_makefile_release {
     # end wxGlade
 
     my $current = $self->_configured_release_path() || $self->_project_root_path();
-    my $dlg = Wx::DirDialog->new(
+    my $dlg = _rose_window(Wx::DirDialog->new(
         $self,
         'Select Installer Output Directory (RELEASE)',
         $current || '',
         Wx::wxDD_DEFAULT_STYLE()
-    );
+    ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
         $self->{makefile_release}->SetValue(
@@ -4019,14 +4146,14 @@ sub select_makefile_exe {
         || '';
     my $default_name = $self->_configured_exe_name() || 'myprog.exe';
 
-    my $dlg = Wx::FileDialog->new(
+    my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         'Choose Executable Filename',
         $default_dir,
         $default_name,
         'Executable (*.exe)|*.exe|All files (*.*)|*.*',
         Wx::wxFD_SAVE()
-    );
+    ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
         my $path = $dlg->GetPath;
@@ -4062,12 +4189,12 @@ sub show_preferences {
     # wxGlade: MyFrame::show_preferences <event_handler>
     # end wxGlade
     my $config = Wx::FileConfig->new('Martha', 'PerlCommunity.org');
-    my $dialog = Wx::TextEntryDialog->new($self, 'Default Inno Setup compiler (ISCC.exe). Leave blank for PGDEM discovery.',
-        'Preferences', $config->Read('ISCC', ''));
+    my $dialog = _rose_window(Wx::TextEntryDialog->new($self, 'Default Inno Setup compiler (ISCC.exe). Leave blank for PGDEM discovery.',
+        'Preferences', $config->Read('ISCC', '')));
     if ($dialog->ShowModal == wxID_OK) {
         my $path = _trim($dialog->GetValue);
         if (length($path) && !-f $path) {
-            Wx::MessageBox('Choose an existing ISCC.exe path.', 'Preferences', wxOK | wxICON_ERROR, $self);
+            _message_box('Choose an existing ISCC.exe path.', 'Preferences', wxOK | wxICON_ERROR, $self);
         } else {
             $config->Write('ISCC', $path);
             $config->Flush;
@@ -4092,8 +4219,8 @@ sub show_environment_details {
         $details .= "$receipt [" . (-f $receipt ? 'present' : 'missing') . "]\n";
         $details .= $self->_read_text_file($receipt) . "\n" if -f $receipt;
     }
-    my $dialog = Wx::Dialog->new($self, wxID_ANY, 'Environment Details',
-        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Environment Details',
+        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
     my $field = Wx::TextCtrl->new($dialog, wxID_ANY, $details . "\n" . $text,
         wxDefaultPosition, [700, 360], wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);

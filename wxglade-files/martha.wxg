@@ -9,16 +9,6 @@
             <menus>
                 <menu label="File" name="">
                     <item>
-                        <label>Open Perl Source ...</label>
-                        <name>Open</name>
-                        <handler>select_perl_script</handler>
-                    </item>
-                    <item>
-                        <label>Import Project Source...</label>
-                        <name>menu_import_source</name>
-                        <handler>import_project_source</handler>
-                    </item>
-                    <item>
                         <label>New Project</label>
                         <name>menu_new_project</name>
                         <handler>start_new_project</handler>
@@ -37,6 +27,16 @@
                         <label>Save Project As ...</label>
                         <name>menu_save_project_as</name>
                         <handler>save_project_file_as</handler>
+                    </item>
+                    <item>
+                        <label>---</label>
+                        <name>---</name>
+                        <id>---</id>
+                    </item>
+                    <item>
+                        <label>Import Project Source...</label>
+                        <name>menu_import_source</name>
+                        <handler>import_project_source</handler>
                     </item>
                     <item>
                         <label>Exit</label>
@@ -501,9 +501,9 @@
                                             <flag>wxLEFT|wxEXPAND</flag>
                                             <object class="wxButton" name="button_1" base="EditButton">
                                                 <events>
-                                                    <handler event="EVT_BUTTON">save_makefile_file</handler>
+                                                    <handler event="EVT_BUTTON">edit_makefile_file</handler>
                                                 </events>
-                                                <label>Save Makefile</label>
+                                                <label>Edit Makefile</label>
                                             </object>
                                         </object>
                                         <object class="sizeritem">
@@ -581,7 +581,7 @@
                                             <border>6</border>
                                             <flag>wxRIGHT</flag>
                                             <object class="wxButton" name="always_include_button" base="EditButton">
-                                                <label>Always Include DLLs...</label>
+                                                <label>Always Include...</label>
                                                 <events>
                                                     <handler event="EVT_BUTTON">edit_always_include</handler>
                                                 </events>
