@@ -1,0 +1,71 @@
+name: Release Martha 0.005_11 for Windows
+on:
+  push:
+    branches: [publish-martha-0.005_11-installer]
+permissions:
+  contents: read
+concurrency:
+  group: release-martha-0.005_11-installer
+  cancel-in-progress: false
+jobs:
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the candidate with portable Strawberry Perl
+        shell: pwsh
+        run: |
+          try {
+            ./release-review/native-smoke.ps1 -Setup ./release-review/Martha-Setup-0.005_11-x64.exe
+          } catch {
+            $log = Get-ChildItem "$env:LOCALAPPDATA/Martha/Logs" -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+            if ($log) {
+              Get-Content -LiteralPath $log.FullName -Tail 90 | Select-String 'failed|cannot|error|missing|denied|unrecognized|not found|Wrong|outside' | Select-Object -Last 10 | ForEach-Object { Write-Output "::error::$($_.Line)" }
+            }
+            Write-Output "::error::$($_.Exception.Message)"
+            throw
+          }
+      - name: Retain installer diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: martha-011-windows-smoke
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/Martha native test */setup.log
+            ~/AppData/Local/Martha/Logs/*.log
+  publish:
+    needs: native
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish and verify all three packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-review
+          tag='v0.005_11'
+          repo="repos/$GH_REPO"
+          target=$(cat source-commit)
+          [[ "$target" =~ ^[0-9a-f]{40}$ ]]
+          test "$(gh api "$repo/commits/$target" --jq .sha)" = "$target"
+          sha256sum -c SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 3
+          if gh release view "$tag" >/dev/null 2>&1; then
+            state=$(gh release view "$tag" --json isDraft,targetCommitish --jq '[.isDraft,.targetCommitish] | @tsv')
+            test "$state" = "$(printf 'true\t%s' "$target")"
+          else
+            gh release create "$tag" --target "$target" --draft --title 'Martha 0.005_11 for Windows' --notes-file release-notes.md
+          fi
+          gh release upload "$tag" --clobber *.exe *.zip *.tar.gz SHA256SUMS
+          gh release download "$tag" --dir "$RUNNER_TEMP/release-download"
+          (cd "$RUNNER_TEMP/release-download" && sha256sum -c SHA256SUMS)
+          cmp SHA256SUMS "$RUNNER_TEMP/release-download/SHA256SUMS"
+          gh release edit "$tag" --draft=false --latest
+          test "$(gh api "$repo/git/ref/tags/$tag" --jq .object.sha)" = "$target"
