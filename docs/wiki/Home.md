@@ -9,3 +9,7 @@ From the selected Strawberry Perl shell, run:
     perl -S cpanm --reinstall https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/a8913029a97779dc9dfc5536a54e53e8fe9df8a6/App-Martha-0.005_07.tar.gz
 
 [Companion project documentation](https://github.com/The-Perl-Cottage-Guild/pcdem/blob/main/docs/wiki/Home.md)
+
+## Portable Strawberry Perl and packaging history
+
+The community Strawberry Perl portable wxPerl ZIPs include Wx and wxWidgets, with a PDL edition available. Extract the ZIP and start `portableshell.bat` to work in that Perl. See the standalone Strawberry workflow for Martha's environment selection and packaging prerequisites. Mark Dootson's earlier Citrus Perl and Cava workflow also paired a wxPerl development environment with an application packager. [Portable wxPerl ZIPs](https://github.com/oodler577/Perl-Dist-Strawberry/wiki/Portable-wxPerl-build-and-release) · [Martha standalone Strawberry workflow](https://github.com/The-Perl-Cottage-Guild/Martha/blob/standalone-strawberry/README.md) · [Citrus Perl and Cava recovery guide](https://github.com/oodler577/Cava-Packager-2/wiki/Citrus-Perl-and-Cava)
