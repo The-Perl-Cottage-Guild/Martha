@@ -17,7 +17,8 @@ my $main_loop = \&Wx::App::MainLoop;
         Wx::Event::EVT_TIMER($window, $test_timer->GetId, sub {
             $test_timer->Stop;
             if ($expected_id) {
-                die 'Current Perl was not matched to PGDEM' unless $window->{_pcdem_environment_id} eq $expected_id;
+                die 'Martha did not default to the launching Perl' if $window->{_pcdem_environment_id};
+                $window->{_pcdem_environment_id} = $expected_id;
                 my $environment = $window->_pcdem_build_environment();
                 die 'Wrong packaging tool' unless MyFrame::_pcdem_command($environment, 'wxpar', '--version')
                     =~ /wxpar\.bat/i;

@@ -4,7 +4,7 @@ Run `martha` in a wxPerl-enabled Strawberry Perl environment to open the Windows
 
 ## Try a wxGlade round trip
 
-In the selected PGDEM environment's command prompt, install the release and create a working copy in a new directory:
+In the selected Strawberry Perl command prompt, install the release and create a working copy in a new directory:
 
 ```bat
 perl -S cpanm https://github.com/The-Perl-Cottage-Guild/Martha/releases/download/v0.004/App-Martha-0.004.tar.gz
@@ -58,11 +58,13 @@ example, where `app.pl` keeps the behavior in a separate file.
 
 ## Build and brand a Windows application
 
-Open Martha in your selected PGDEM shell. General Config shows the detected
-environment. Use **File → Select PGDEM Environment…** to change environments
-or to use the current Perl manually. Save the environment selection with
-the project. Open PGDEM and reverify an environment if its tools or DLL
-observations are stale.
+For a portable Strawberry Perl tree, launch its portableshell.bat and start
+Martha from that prompt. General Config shows the running Perl and wxPerl.
+**Config → Environment Details** shows the paths and PDL status. Install
+PAR::Packer, App::PP::Autolink, and Wx::Perl::Packager in that same Perl if
+Martha reports a missing packaging tool. Older projects with a saved PGDEM
+selection can still use it. **Config → Select Perl Environment** switches
+back to the Perl running Martha.
 
 Set your artwork in **Branding**. Choose one application icon to reuse it
 for Setup and both shortcuts. Clear an override field to inherit the default.
@@ -73,7 +75,7 @@ scaled to a reference area. Actual dimensions depend on Windows display scaling
 and the Inno Setup version. PNG wizard artwork requires Inno Setup 6.5.2 or newer. Use BMP with older compilers.
 
 For application EXE icons, install [rcedit 2.0.0](https://github.com/electron/rcedit/releases/tag/v2.0.0)
-and set its full path in the PGDEM shell before starting Martha:
+and set its full path in the Strawberry Perl shell before starting Martha:
 
 ```bat
 set "MARTHA_RCEDIT=C:\Tools\rcedit-x64.exe"
@@ -115,8 +117,8 @@ After import, Martha checks the selected Perl and lists missing or incompatible
 modules in the Makefile output. Use **Review Dependencies** to select modules
 to install through that Perl's cpanm. If a project needs PDL, Martha checks a
 small calculation and requires a working PDL before offering its add-ons.
-For a missing or broken PDL base, use PGDEM to select, install, or verify a PDL
-environment, then recheck in Martha. The dependency report combines release
+For a missing or broken PDL base, open Martha from a working Strawberry Perl
+PDL shell and recheck the project. The dependency report combines release
 metadata with literal imports, so runtime-loaded plugins may need separate review.
 
 The **Always Include DLLs** list stores full paths in the project. Those files
@@ -142,5 +144,5 @@ Martha itself. Windows owns the appearance of its native file and folder
 pickers, including their title bars.
 
 For a future Linux or BSD port, the editor entry point is in
-`App::Martha::Platform`. The packaging workflow still uses PGDEM activation,
+`App::Martha::Platform`. The packaging workflow uses Strawberry shell setup,
 Windows DLL and wxWidgets discovery, CMD recipes, and Inno Setup.

@@ -37,4 +37,9 @@ for my $path (@private_dlls) { open my $fh, '>', $path or die $!; close $fh }
 is_deeply([map { File::Spec->canonpath($_) } @$found], [$dlls[0], @private_dlls],
     'Find matching DLLs in the private Alien toolkit tree');
 is_deeply($missing, [], 'Private toolkit resolves the requested version');
+$env->{standalone} = 1;
+unlink $dlls[0] or die $!;
+($found, $missing) = App::Martha::WxRuntime::resolve($env, $toolchain, $within);
+is_deeply($found, [], 'Toolkit files alone do not establish the standalone Wx binding');
+is_deeply($missing, ['Wx.xs.dll'], 'Standalone build reports a missing Wx binding');
 done_testing;

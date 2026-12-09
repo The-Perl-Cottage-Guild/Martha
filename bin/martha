@@ -95,7 +95,7 @@ sub new {
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "File");
     $wxglade_tmp_menu = Wx::Menu->new();
     $self->{menu_preferences} = $wxglade_tmp_menu->Append(wxID_ANY, "Preferences...", "");
-    $self->{menu_environment} = $wxglade_tmp_menu->Append(wxID_ANY, "Select PGDEM Environment\N{U+2026}", "");
+    $self->{menu_environment} = $wxglade_tmp_menu->Append(wxID_ANY, "Select Perl Environment\N{U+2026}", "");
     $self->{menu_environment_details} = $wxglade_tmp_menu->Append(wxID_ANY, "Environment Details...", "");
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "Config");
     $wxglade_tmp_menu = Wx::Menu->new();
@@ -1143,14 +1143,14 @@ sub select_pcdem_environment {
     # wxGlade: MyFrame::select_pcdem_environment <event_handler>
     # end wxGlade
     my @env = eval { _pcdem_environments() };
-    my $message = $@ || 'Choose the Perl environment for this project.';
-    my @choices = ('Use the current Perl (manual setup)', map {
+    my $message = 'Choose the Perl environment for this project.';
+    my @choices = ('Use the current Strawberry Perl', map {
         my $ready = ref($_->{readiness}) eq 'HASH' && $_->{readiness}{packaging}
             ? 'packaging ready' : 'packaging tools incomplete';
         join(' | ', $_->{name} // $_->{id}, $ready, $_->{root} // '')
     } @env);
     my $dlg = _rose_window(Wx::SingleChoiceDialog->new($self, $message,
-        "PGDEM Environment", \@choices));
+        "Perl Environment", \@choices));
     my ($current) = grep { $env[$_]{id} eq ($self->{_pcdem_environment_id} // '') } 0 .. $#env;
     $dlg->SetSelection(defined $current ? $current + 1 : 0);
     if ($dlg->ShowModal == wxID_OK) {
@@ -1159,7 +1159,7 @@ sub select_pcdem_environment {
         $self->{_pcdem_environment_id} = $choice ? $choice->{id} : '';
         $self->_show_pcdem_environment();
         $self->_sync_derived_fields();
-        $self->_append_io("[environment] " . ($choice ? $choice->{root} : 'Manual setup') . "\n");
+        $self->_append_io("[environment] " . ($choice ? $choice->{root} : $^X) . "\n");
         $self->_check_project_dependencies(-1) if -f $self->{perl_script_path}->GetValue;
     }
     $dlg->Destroy;
@@ -1167,27 +1167,63 @@ sub select_pcdem_environment {
 
 sub _use_current_pcdem {
     my ($self) = @_;
-    my $path_key = sub {
-        my $path = Cwd::abs_path($_[0] // '') // return '';
-        $path =~ tr{\\}{/};
-        return lc $path;
-    };
-    my $current = $path_key->($^X);
-    my ($match) = grep { $current && $current eq $path_key->($_->{perl}) }
-        eval { _pcdem_environments() };
-    $self->{_pcdem_environment_id} = $match ? $match->{id} : '';
+    $self->{_pcdem_environment_id} = '';
+    delete $self->{_standalone_environment};
     $self->_show_pcdem_environment();
+}
+
+sub _standalone_environment {
+    my ($self) = @_;
+    return $self->{_standalone_environment} if $self->{_standalone_environment};
+    require App::Martha::Strawberry;
+    my $env = App::Martha::Strawberry::layout($^X)
+        or die "Launch Martha from a Strawberry Perl environment.\n";
+    my $dir = File::Temp->newdir('martha-perl-XXXXXX', TMPDIR => 1);
+    my $probe = File::Spec->catfile("$dir", 'probe.pl');
+    open my $file, '>:raw', $probe or die "Cannot create the Perl probe: $!\n";
+    print {$file} App::Martha::Strawberry::probe_source();
+    close $file or die "Cannot save the Perl probe: $!\n";
+    my $command = _pcdem_command($env, 'perl', $probe);
+    my $json = qx{$command 2>NUL};
+    die "Could not probe $env->{perl} (exit " . ($? >> 8) . ").\n" if $?;
+    my $result = eval { JSON::PP::decode_json($json) };
+    die "The Perl probe did not return a valid environment.\n" unless ref($result) eq 'HASH';
+    my $reported = Cwd::abs_path($result->{perl} // '') // '';
+    my $expected = $env->{perl};
+    tr{\\}{/} for ($reported, $expected);
+    die "The probe ran under $reported instead of $expected.\n" unless lc($reported) eq lc($expected);
+    $env->{name} = 'Strawberry Perl';
+    $env->{edition} = $result->{pdlVersion} ? 'PDL available'
+        : $result->{pdlError} ? 'PDL failed to load' : 'PDL absent';
+    $env->{nativeModules}{Wx} = {version => $result->{wxVersion}, xsPath => $result->{wxXs}};
+    push @{$env->{dllSearchDirs}}, map { File::Spec->catdir($result->{alienPrefix}, $_) } qw(lib bin)
+        if $result->{alienPrefix};
+    %$env = (%$env, %$result, perl => $env->{perl});
+    return $self->{_standalone_environment} = $env;
+}
+
+sub _detect_inno_compiler {
+    for my $base ($ENV{LOCALAPPDATA}, $ENV{'ProgramFiles(x86)'}, $ENV{ProgramFiles}) {
+        next unless defined $base && length $base;
+        $base = File::Spec->catdir($base, 'Programs') if $base eq ($ENV{LOCALAPPDATA} // '');
+        for my $version (6, 7) {
+            my $path = File::Spec->catfile($base, "Inno Setup $version", 'ISCC.exe');
+            return $path if -f $path;
+        }
+    }
+    return;
 }
 
 sub _show_pcdem_environment {
     my ($self) = @_;
     my $id = $self->{_pcdem_environment_id} // '';
     my ($entry) = $id ? grep { $_->{id} eq $id } eval { _pcdem_environments() } : ();
+    $entry = eval { $self->_standalone_environment() } unless $id;
     my $description = $id ? 'Saved PGDEM environment unavailable' : "Current Perl $^V";
     if ($entry) {
         my $wx = ref($entry->{nativeModules}) eq 'HASH'
             && ref($entry->{nativeModules}{Wx}) eq 'HASH' ? $entry->{nativeModules}{Wx}{version} : '';
-        if (!$wx) {
+        if (!$wx && $id) {
             my $path = File::Spec->catfile($entry->{root}, 'pcdem-environment.json');
             my $receipt = eval { JSON::PP::decode_json($self->_read_text_file($path)) };
             $wx = $receipt->{observed}{wx} if $receipt && ref($receipt->{observed}) eq 'HASH';
@@ -1198,26 +1234,12 @@ sub _show_pcdem_environment {
     }
     my $prefs = Wx::FileConfig->new('Martha', 'PerlCommunity.org');
     my $default = $prefs->Read('ISCC', '');
-    my $compiler = -f $default ? $default : _pcdem_inno_compiler();
+    my $compiler = -f $default ? $default : _detect_inno_compiler();
     my $configured = _expand_env_vars_windows($self->{text_iss_exe}->GetValue);
     $self->{text_iss_exe}->ChangeValue($compiler) if $compiler && !-f $configured;
     $self->{environment_summary}->SetLabel($description);
     $self->{environment_summary}->SetToolTip($description);
     $self->{panel_1}->Layout();
-}
-
-sub _pcdem_inno_compiler {
-    return unless length($ENV{LOCALAPPDATA} // '');
-    my $file = File::Spec->catfile($ENV{LOCALAPPDATA}, 'PCDEM', 'martha-readiness.json');
-    open my $fh, '<:raw', $file or return;
-    my $json = do { local $/; <$fh> };
-    close $fh;
-    my $data = eval { JSON::PP::decode_json($json) };
-    return unless ref($data) eq 'HASH' && ($data->{schemaVersion} // '') eq '1'
-        && ref($data->{innoSetup}) eq 'HASH' && ($data->{innoSetup}{status} // '') eq 'found';
-    my $path = $data->{innoSetup}{path} // '';
-    return $path if $path =~ m{(?:^|[/\\])ISCC[.]exe\z}i
-        && File::Spec->file_name_is_absolute($path) && -f $path;
 }
 
 sub _pcdem_arg {
@@ -1230,7 +1252,19 @@ sub _pcdem_arg {
 sub _pcdem_build_environment {
     my ($self) = @_;
     my $id = $self->{_pcdem_environment_id} // '';
-    return undef if $id eq '';
+    if ($id eq '') {
+        my $env = $self->_standalone_environment();
+        die "Wx and Alien::wxWidgets must load from $env->{perl}.\n" . ($env->{wxError} // '')
+            unless $env->{wxVersion} && $env->{alienVersion};
+        my %providers = (gmake => 'Strawberry Perl', pp => 'PAR::Packer',
+            pp_autolink => 'App::PP::Autolink', wxpar => 'Wx::Perl::Packager');
+        for my $tool (sort keys %providers) {
+            my $path = $env->{tools}{$tool};
+            die "Missing $tool in $env->{root}. Install it from $providers{$tool} in this Perl environment.\n"
+                unless $path && _pcdem_inside($env->{root}, $path);
+        }
+        return $env;
+    }
     my ($env) = grep { $_->{id} eq $id } _pcdem_environments();
     die "The selected PCDEM environment is unavailable. Choose another from the File menu.\n" unless $env;
     die "Finish installing wxPerl and Martha packaging tools in PCDEM before building.\n"
@@ -1261,10 +1295,19 @@ sub _pcdem_inside {
 sub _pcdem_command {
     my ($env, $tool, @args) = @_;
     my $file = $env->{tools}{$tool};
-    my $invoke = $file =~ /\.(?:cmd|bat)\z/i ? 'call ' : '';
-    return 'set "NoDefaultCurrentDirectoryInExePath=1" && set "PERLLIB=" && call ' .
-        _pcdem_arg($env->{activation}) . ' && ' . $invoke .
-        join(' ', map { _pcdem_arg($_) } ($file, @args));
+    my @command = ($file, @args);
+    unshift @command, $env->{perl} if $env->{standalone} && $tool =~ /\A(?:pp|pp_autolink|wxpar)\z/;
+    my $setup = 'set "NoDefaultCurrentDirectoryInExePath=1" && set "PERLLIB=" && ';
+    if ($env->{activation}) {
+        my $argument = $env->{standalone} ? ' /SETENV' : '';
+        $setup .= 'call ' . _pcdem_arg($env->{activation}) . $argument . ' && ';
+    } elsif ($env->{standalone}) {
+        _pcdem_arg($_) for @{$env->{dllSearchDirs}};
+        $setup .= 'set "PATH=' . join(';', @{$env->{dllSearchDirs}}) . ';%PATH%" && ';
+    }
+    $setup .= 'set "PERL5LIB=" && set "PERL5OPT=" && ' if $env->{standalone};
+    my $invoke = $command[0] =~ /\.(?:cmd|bat)\z/i ? 'call ' : '';
+    return $setup . $invoke . join(' ', map { _pcdem_arg($_) } @command);
 }
 
 sub _apply_safe_default_paths {
@@ -2097,7 +2140,7 @@ sub _copy_text {
 sub _dependency_environment {
     my ($self) = @_;
     my $id = $self->{_pcdem_environment_id};
-    return ({ perl => $^X, edition => 'Unknown', name => 'Current Perl' }) unless $id;
+    return ($self->_standalone_environment()) unless $id;
     my ($env) = grep { $_->{id} eq $id } _pcdem_environments();
     die "The selected PGDEM environment is unavailable. Choose an environment under Config.\n" unless $env;
     for my $key (qw(perl activation)) {
@@ -2130,7 +2173,7 @@ sub _dependency_command {
         return join ' ', map { my $v = $_; $v =~ s/'/'"'"'/g; "'$v'" } ($env->{perl}, @args);
     }
     my %target = (%$env, tools => { perl => $env->{perl} });
-    my $run = $env->{activation} ? _pcdem_command(\%target, 'perl', @args)
+    my $run = ($env->{activation} || $env->{standalone}) ? _pcdem_command(\%target, 'perl', @args)
         : join ' ', map { _pcdem_arg($_) } ($env->{perl}, @args);
     return 'cd /d ' . _pcdem_arg($cwd) . ' && set "PERL5OPT=" && set "PERL5LIB=" && ' . $run;
 }
@@ -2184,7 +2227,7 @@ sub _check_project_dependencies {
     $self->SetStatusText(@blocked ? "$status. See Review Dependencies on Makefile." : $status);
     my $message = join "\n", $header, '', $status,
         ($pdl && !$pdl_blocked ? "PDL verified ($pdl->{version})" : ()),
-        ($pdl_blocked ? 'Choose a working Strawberry Perl PDL environment under Config. Use PGDEM to verify or install the PDL edition.' : ());
+        ($pdl_blocked ? 'Choose a working Strawberry Perl PDL environment under Config. Open Martha from a Strawberry Perl PDL shell.' : ());
     $self->_append_io("\n=== Project Dependencies ===\n$message\n");
     $self->_append_io($result->{log}) if length $result->{log};
     for my $check (@checks) {
@@ -2234,13 +2277,13 @@ sub _install_project_dependencies {
     require App::Martha::Dependencies;
     my ($self, $env, @checks) = @_;
     my @modules = map { $_->{module} } @checks;
-    my $script = File::Spec->catfile(File::Basename::dirname($env->{perl}), 'cpanm');
+    my $script = ($env->{tools} || {})->{cpanm} // File::Spec->catfile(File::Basename::dirname($env->{perl}), 'cpanm');
     if (!-f $script && $env->{root}) {
         $script = File::Spec->catfile($env->{root}, qw(perl site bin cpanm));
     }
     if (!-f $script) {
         $self->_append_io("[dependencies] cpanm is missing in $env->{perl}\n");
-        _message_box('This environment has no cpanm script. Verify it in PGDEM.', 'Project Dependencies', wxOK, $self);
+        _message_box('This environment has no cpanm script. Open its Strawberry Perl shell and check that cpanm is installed.', 'Project Dependencies', wxOK, $self);
         return;
     }
     my $queue = Thread::Queue->new();
@@ -2344,6 +2387,10 @@ sub _install_project_dependencies {
     $timer->Start(80);
     $dialog->ShowModal;
     $dialog->Destroy;
+    if ($env->{standalone}) {
+        delete $self->{_standalone_environment};
+        $self->_show_pcdem_environment();
+    }
     return $after;
 }
 
@@ -2929,6 +2976,7 @@ sub run_makefile_file {
         return;
     }
 
+    delete $self->{_standalone_environment};
     my $makefile_text = $self->_current_makefile_text();
     if (!$makefile_text) {
         _message_box(
@@ -2942,15 +2990,21 @@ sub run_makefile_file {
 
     my $pcdem = eval { $self->_pcdem_build_environment() };
     if ($@) {
-        _message_box("$@", "PCDEM Environments", wxOK | wxICON_ERROR, $self);
+        _message_box("$@", "Perl Environment", wxOK | wxICON_ERROR, $self);
         return;
     }
     return if -f $self->{perl_script_path}->GetValue && !$self->_check_project_dependencies(0);
 
+    my ($generated_perl) = $makefile_text =~ /^# Martha Perl: ([^\r\n]+)\r?$/m;
+    if (defined($generated_perl) && lc($generated_perl) ne lc($pcdem->{perl} // '')) {
+        _message_box('This Makefile uses a different Perl path. Generate and save a new Makefile for this environment.',
+            'Run Makefile', wxOK | wxICON_INFORMATION, $self);
+        return;
+    }
     my ($generated_id) = $makefile_text =~ /^# PCDEM environment: ([^\r\n]+)\r?$/m;
-    if (defined($generated_id) && (!$pcdem || $generated_id ne $pcdem->{id})) {
+    if (defined($generated_id) && (!$pcdem || $generated_id ne ($pcdem->{id} // ''))) {
         _message_box("This Makefile was generated for a different Perl environment. Run the DLL scan again and save the new Makefile.",
-            "PCDEM Environments", wxOK | wxICON_INFORMATION, $self);
+            "Perl Environment", wxOK | wxICON_INFORMATION, $self);
         return;
     }
 
@@ -3027,6 +3081,7 @@ sub run_pp_autolink {
     $self->_normalize_exe_configuration();
     $self->_sync_derived_fields();
 
+    delete $self->{_standalone_environment};
     unless ($self->_check_project_dependencies(0)) {
         $self->_append_io("[build] Resolve project dependencies before scanning.\n");
         $self->{_scan_failed} = 1;
@@ -3062,7 +3117,7 @@ sub run_pp_autolink {
 
     my $pcdem = eval { $self->_pcdem_build_environment() };
     if ($@) {
-        _message_box("$@", "PCDEM Environments", wxOK | wxICON_ERROR, $self);
+        _message_box("$@", "Perl Environment", wxOK | wxICON_ERROR, $self);
         return;
     }
     my @modules = $self->_package_modules();
@@ -3164,7 +3219,7 @@ sub run_pp_autolink {
         my ($paths, $missing) = App::Martha::WxRuntime::resolve($env, $ui_cbin, \&_pcdem_inside);
         if (@$missing) {
             my $message = "Could not find the selected environment's wxWidgets DLLs: " . join(', ', @$missing);
-            $qref->enqueue("[build] $message. Verify the environment in PGDEM. The existing Makefile was preserved.\n");
+            $qref->enqueue("[build] $message. Check the Wx installation in the selected Perl. The existing Makefile was preserved.\n");
             $qref->enqueue({ type => 'DONE', exit_code => 1, error => $message });
             return;
         }
@@ -3221,7 +3276,8 @@ sub run_pp_autolink {
 
             my @filtered_libs;
             if ($env) {
-                while ($cmd_line =~ /(?:^|\s)(?:--link|-l)(?:[=\s]+)(?:"([^"]+)"|(\S+))/g) {
+                # pp_autolink prints its argument list without quoting paths.
+                while ($cmd_line =~ /(?:^|\s)(?:--link|-l)[=\s]+(?:"([^"]+)"|((?:(?!\s+-).)+?\.dll))(?=\s|\z)/gi) {
                     my $path = $1 // $2;
                     push @filtered_libs, $path if _pcdem_bundled_dll($env, $path);
                 }
@@ -3284,7 +3340,8 @@ sub run_pp_autolink {
                 s{\\}{/}g;
             }
 
-            my $origin = $env ? "# PCDEM environment: $env->{id}\n" : '';
+            my $origin = $env->{standalone} ? "# Martha Perl: $env->{perl}\n"
+                : "# PCDEM environment: $env->{id}\n";
             my $makefile = <<EOF;
 # -- BEGIN MAKEFILE --
 $origin
@@ -4305,7 +4362,7 @@ sub show_preferences {
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
     my @controls;
     for my $field (['Default projects folder', _default_projects_folder()],
-                  ['Default Inno Setup compiler (blank uses PGDEM discovery)', $config->Read('ISCC', '')]) {
+                  ['Default Inno Setup compiler (blank uses standard installation paths)', $config->Read('ISCC', '')]) {
         $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $field->[0]), 0, wxALL, 8);
         my $control = Wx::TextCtrl->new($dialog, wxID_ANY, $field->[1], wxDefaultPosition, [460, -1]);
         push @controls, $control;
@@ -4342,8 +4399,8 @@ sub show_environment_details {
     my $text = $@ || JSON::PP->new->pretty->canonical->encode($env);
     my $base = $ENV{LOCALAPPDATA} // '(LOCALAPPDATA unavailable)';
     my $manifest = File::Spec->catfile($base, 'PCDEM', 'martha-environments.json');
-    my $details = "$manifest [" . (-f $manifest ? 'present' : 'missing') . "]\n";
-    if ($env && $env->{root}) {
+    my $details = $env && $env->{standalone} ? '' : "$manifest [" . (-f $manifest ? 'present' : 'missing') . "]\n";
+    if ($env && $env->{id} && $env->{root}) {
         my $receipt = File::Spec->catfile($env->{root}, 'pcdem-environment.json');
         $details .= "$receipt [" . (-f $receipt ? 'present' : 'missing') . "]\n";
         $details .= $self->_read_text_file($receipt) . "\n" if -f $receipt;
