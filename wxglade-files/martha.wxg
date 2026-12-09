@@ -712,7 +712,7 @@
                                                                     <border>0</border>
                                                                     <flag>wxALIGN_CENTER_VERTICAL</flag>
                                                                     <object class="wxStaticText" name="iss_lbl_publisher" base="EditStaticText">
-                                                                        <label>Publisher</label>
+                                                                        <label>Publisher override (optional)</label>
                                                                     </object>
                                                                 </object>
                                                                 <object class="sizeritem">
@@ -720,7 +720,7 @@
                                                                     <border>0</border>
                                                                     <flag>wxEXPAND</flag>
                                                                     <object class="wxTextCtrl" name="iss_app_publisher" base="EditTextCtrl">
-                                                                        <value>Your Name or Organization</value>
+                                                                        <value></value>
                                                                     </object>
                                                                 </object>
                                                                 <object class="sizeritem">

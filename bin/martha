@@ -337,10 +337,10 @@ sub new {
     $self->{iss_app_version} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "1.0.0");
     $self->{iss_form_grid}->Add($self->{iss_app_version}, 1, wxEXPAND, 0);
 
-    my $iss_lbl_publisher = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Publisher");
+    my $iss_lbl_publisher = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Publisher override (optional)");
     $self->{iss_form_grid}->Add($iss_lbl_publisher, 0, wxALIGN_CENTER_VERTICAL, 0);
 
-    $self->{iss_app_publisher} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "Your Name or Organization");
+    $self->{iss_app_publisher} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "");
     $self->{iss_form_grid}->Add($self->{iss_app_publisher}, 1, wxEXPAND, 0);
 
     my $iss_lbl_appid = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "AppId (GUID)");
@@ -720,6 +720,9 @@ sub new {
     # -------------------------
 
     _rose_window($self);
+    $self->{iss_app_publisher}->SetToolTip(
+        'Leave blank to use the default publisher from Config > Preferences.'
+    );
     $self->{_saved_project_settings} = $self->_project_settings_signature();
     Wx::Event::EVT_CLOSE($self, sub {
         my ($win, $evt) = @_;
@@ -1232,7 +1235,7 @@ sub _show_pcdem_environment {
             $entry->{name}, $entry->{perlVersion} ? "Perl $entry->{perlVersion}" : '', $wx ? "wxPerl $wx" : '');
         $self->{makefile_cbin}->ChangeValue($entry->{toolchainBin} // '');
     }
-    my $prefs = Wx::FileConfig->new('Martha', 'PerlCommunity.org');
+    my $prefs = _preferences_config();
     my $default = $prefs->Read('ISCC', '');
     my $compiler = -f $default ? $default : _detect_inno_compiler();
     my $configured = _expand_env_vars_windows($self->{text_iss_exe}->GetValue);
@@ -2394,8 +2397,14 @@ sub _install_project_dependencies {
     return $after;
 }
 
+sub _preferences_config {
+    return Wx::FileConfig->new(
+        'Martha', 'PerlCommunity.org', '', '', Wx::wxCONFIG_USE_LOCAL_FILE()
+    );
+}
+
 sub _default_projects_folder {
-    my $config = Wx::FileConfig->new('Martha', 'PerlCommunity.org');
+    my $config = _preferences_config();
     my $home = $ENV{USERPROFILE} || $ENV{HOME} || Wx::StandardPaths::Get()->GetDocumentsDir;
     return $config->Read('ProjectsFolder', File::Spec->catdir($home, 'wxPerl'));
 }
@@ -3436,6 +3445,10 @@ sub _collect_iss_values {
     my $app_exe       = $self->_configured_exe_name();
     my $app_version   = _trim($self->{iss_app_version}->GetValue);
     my $app_publisher = _trim($self->{iss_app_publisher}->GetValue);
+    if (!length $app_publisher) {
+        my $config = _preferences_config();
+        $app_publisher = _trim($config->Read('Publisher', ''));
+    }
 
     my $appid_raw     = _trim($self->{iss_appid}->GetValue);
     my $dist_exe_path = $self->_built_exe_path();
@@ -4212,7 +4225,7 @@ sub _reset_project {
         if $self->{iss_app_name};
     $self->{iss_app_version}->SetValue('1.0.0')
         if $self->{iss_app_version};
-    $self->{iss_app_publisher}->SetValue('Perl Community Org')
+    $self->{iss_app_publisher}->ChangeValue('')
         if $self->{iss_app_publisher};
     $self->{iss_appid}->SetValue('not yet generated ...')
         if $self->{iss_appid};
@@ -4357,12 +4370,13 @@ sub show_preferences {
     my ($self, $event) = @_;
     # wxGlade: MyFrame::show_preferences <event_handler>
     # end wxGlade
-    my $config = Wx::FileConfig->new('Martha', 'PerlCommunity.org');
+    my $config = _preferences_config();
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Preferences'));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
     my @controls;
     for my $field (['Default projects folder', _default_projects_folder()],
-                  ['Default Inno Setup compiler (blank uses standard installation paths)', $config->Read('ISCC', '')]) {
+                  ['Default Inno Setup compiler (blank uses standard installation paths)', $config->Read('ISCC', '')],
+                  ['Default installer publisher', $config->Read('Publisher', '')]) {
         $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $field->[0]), 0, wxALL, 8);
         my $control = Wx::TextCtrl->new($dialog, wxID_ANY, $field->[1], wxDefaultPosition, [460, -1]);
         push @controls, $control;
@@ -4371,7 +4385,7 @@ sub show_preferences {
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);
     while ($dialog->ShowModal == wxID_OK) {
-        my ($projects, $compiler) = map { _trim($_->GetValue) } @controls;
+        my ($projects, $compiler, $publisher) = map { _trim($_->GetValue) } @controls;
         if (!File::Spec->file_name_is_absolute($projects)) {
             _message_box('Enter an absolute projects folder.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
             next;
@@ -4382,7 +4396,11 @@ sub show_preferences {
         }
         $config->Write('ProjectsFolder', $projects);
         $config->Write('ISCC', $compiler);
-        $config->Flush;
+        $config->Write('Publisher', $publisher);
+        unless ($config->Flush) {
+            _message_box('Martha could not save your preferences.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
+            next;
+        }
         $self->_show_pcdem_environment();
         last;
     }
