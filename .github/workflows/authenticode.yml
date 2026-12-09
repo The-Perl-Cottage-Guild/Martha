@@ -14,4 +14,10 @@ jobs:
         run: python -m pip install pywinauto==0.6.9
       - name: Sign and launch the application, installer and uninstaller
         shell: pwsh
-        run: ./qa/signing/proof.ps1
+        run: |
+          try {
+            ./qa/signing/proof.ps1
+          } catch {
+            Write-Host "::error::$($_.Exception.Message)"
+            throw
+          }

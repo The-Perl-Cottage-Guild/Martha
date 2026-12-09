@@ -7,13 +7,17 @@ $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtoo
 if (!$sdk) { throw 'Windows SDK SignTool is missing' }
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (!(Test-Path $iscc)) {
-    choco install innosetup -y --no-progress
-    if ($LASTEXITCODE -or !(Test-Path $iscc)) { throw 'Inno Setup installation failed' }
+    $innoDownload = Join-Path $work 'innosetup-6.7.4.exe'
+    curl.exe --fail --location --max-time 90 -o $innoDownload https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+    if ($LASTEXITCODE -or (Get-FileHash $innoDownload).Hash -ne 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C') { throw 'Inno Setup download failed integrity check' }
+    $process = Start-Process $innoDownload -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+    if ($process.ExitCode -or !(Test-Path $iscc)) { throw 'Inno Setup installation failed' }
 }
 $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Martha CI Test Publisher' -CertStoreLocation Cert:\CurrentUser\My
 $certFile = Join-Path $work 'TestPublisher.cer'
 Export-Certificate -Cert $certificate -FilePath $certFile | Out-Null
-Import-Certificate -FilePath $certFile -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+Import-Certificate -FilePath $certFile -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+Write-Host "::notice::Test certificate installed in the disposable runner trust store."
 $thumbprint = $certificate.Thumbprint
 $timestamp = 'http://timestamp.digicert.com'
 function Confirm-Signature($exe) {
@@ -23,13 +27,15 @@ function Confirm-Signature($exe) {
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $thumbprint -or !$signature.TimeStamperCertificate) {
         throw "Expected a valid timestamped Martha test signature: $exe"
     }
-    Get-FileHash -LiteralPath $exe -Algorithm SHA256
+    $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+    Write-Host "::notice::Verified timestamp and test publisher in $exe (SHA-256 $hash)"
 }
 function Test-Example($exe) {
     $env:PAR_GLOBAL_TMPDIR = Join-Path $work ([guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory $env:PAR_GLOBAL_TMPDIR | Out-Null
     python "$qa\click.py" $exe
     if ($LASTEXITCODE) { throw "Example window or click failed: $exe" }
+    Write-Host "::notice::Button click passed in $exe"
 }
 $example = Join-Path $work 'Example.exe'
 Copy-Item -LiteralPath "$qa\example.exe" $example
