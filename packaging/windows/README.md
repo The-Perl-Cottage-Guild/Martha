@@ -20,3 +20,30 @@ Run this command from cmd.exe, substituting a portable wxPerl directory on your 
     echo %ERRORLEVEL%
 
 A successful installation exits with 0. Build and test output is saved under %LOCALAPPDATA%\Martha\Logs. Open Martha from the Start menu to verify the GUI.
+
+## Sign a packaged application
+
+Build the EXE and apply its final icon before signing. Run the helper in
+PowerShell with Windows SDK SignTool and an Authenticode signing certificate
+available in the current user's Personal certificate store. Use the certificate
+thumbprint and an RFC 3161 timestamp server supplied by your signing provider.
+
+```powershell
+.\packaging\windows\Sign-Application.ps1 `
+    -Application .\dist\Example.exe `
+    -SignedCopy .\release\Example.exe `
+    -SignTool 'C:\path\to\signtool.exe' `
+    -CertificateThumbprint $thumbprint `
+    -TimestampServer $timestampServer
+```
+
+Create the output folder first. The helper writes a new EXE and prints a JSON
+record with its SHA-256, publisher, certificate thumbprint, and timestamp
+authority. Test the signed copy on Windows. For a signed installer, package
+that copy and configure a named Inno Setup `SignTool` with
+`SignedUninstaller=yes`. Verify Setup and its installed uninstaller as well.
+
+**Config → Preferences → Default installer publisher** supplies the display
+name in new Inno Setup previews. A project can enter its own **Publisher
+override**. Regenerate a previous preview to apply a changed preference. The
+signing certificate supplies the publisher that Windows verifies.
