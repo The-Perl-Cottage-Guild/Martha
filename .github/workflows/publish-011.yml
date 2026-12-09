@@ -26,15 +26,20 @@ jobs:
             Write-Output "::error::$($_.Exception.Message)"
             throw
           }
+      - name: Gather installer diagnostics
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path release-logs -Force | Out-Null
+          Get-ChildItem -Path "$env:RUNNER_TEMP/Martha native test */setup.log", "$env:LOCALAPPDATA/Martha/Logs/*.log" -ErrorAction SilentlyContinue | Copy-Item -Destination release-logs
       - name: Retain installer diagnostics
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: martha-011-windows-smoke
           if-no-files-found: ignore
-          path: |
-            ${{ runner.temp }}/Martha native test */setup.log
-            ~/AppData/Local/Martha/Logs/*.log
+          path: release-logs/
   publish:
     needs: native
     runs-on: ubuntu-latest
