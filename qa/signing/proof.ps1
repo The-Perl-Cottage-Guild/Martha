@@ -37,15 +37,23 @@ function Test-Example($exe) {
     if ($LASTEXITCODE) { throw "Example window or click failed: $exe" }
     Write-Host "::notice::Button click passed in $exe"
 }
+$unsigned = Join-Path $work 'Unsigned Example.exe'
 $example = Join-Path $work 'Example.exe'
-Copy-Item -LiteralPath "$qa\example.exe" $example
-$unsignedHash = (Get-FileHash $example).Hash
-Test-Example $example
-& $sdk.FullName sign /sha1 $thumbprint /fd SHA256 /td SHA256 /tr $timestamp $example
-if ($LASTEXITCODE) { throw 'Could not sign the packed application' }
+Copy-Item -LiteralPath "$qa\example.exe" $unsigned
+$unsignedHash = (Get-FileHash $unsigned).Hash
+Test-Example $unsigned
+$helper = Join-Path $qa '..\..\packaging\windows\Sign-Application.ps1'
+$receipt = & $helper -Application $unsigned -SignedCopy $example -SignTool $sdk.FullName -CertificateThumbprint $thumbprint -TimestampServer $timestamp | ConvertFrom-Json
 Confirm-Signature $example
 $signedHash = (Get-FileHash $example).Hash
-if ($signedHash -eq $unsignedHash) { throw 'The signed executable did not change' }
+if ($signedHash -ne $receipt.sha256 -or $receipt.publisherThumbprint -ne $thumbprint -or !$receipt.timestampAuthority) { throw 'Signed artifact does not match its receipt' }
+if ($signedHash -eq $unsignedHash -or (Get-FileHash $unsigned).Hash -ne $unsignedHash) { throw 'The original or signed application has unexpected contents' }
+try {
+    & $helper -Application $unsigned -SignedCopy $example -SignTool $sdk.FullName -CertificateThumbprint $thumbprint -TimestampServer $timestamp
+    throw 'The helper accepted an existing output name'
+} catch {
+    if ($_.Exception.Message -notlike 'Signed copy already exists:*') { throw }
+}
 Test-Example $example
 Copy-Item -LiteralPath "$qa\proof.iss" $work
 # Inno substitutes $q with a quote and $f with the path of each signable file.
