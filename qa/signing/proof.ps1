@@ -1,0 +1,62 @@
+$ErrorActionPreference = 'Stop'
+$qa = $PSScriptRoot
+$work = Join-Path $env:RUNNER_TEMP 'Martha Signing Proof'
+New-Item -ItemType Directory $work | Out-Null
+$sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+    Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+if (!$sdk) { throw 'Windows SDK SignTool is missing' }
+$iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+if (!(Test-Path $iscc)) {
+    choco install innosetup -y --no-progress
+    if ($LASTEXITCODE -or !(Test-Path $iscc)) { throw 'Inno Setup installation failed' }
+}
+$certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Martha CI Test Publisher' -CertStoreLocation Cert:\CurrentUser\My
+$certFile = Join-Path $work 'TestPublisher.cer'
+Export-Certificate -Cert $certificate -FilePath $certFile | Out-Null
+Import-Certificate -FilePath $certFile -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+$thumbprint = $certificate.Thumbprint
+$timestamp = 'http://timestamp.digicert.com'
+function Confirm-Signature($exe) {
+    & $sdk.FullName verify /pa /all /tw /v $exe
+    if ($LASTEXITCODE -ne 0) { throw "SignTool verify failed for $exe" }
+    $signature = Get-AuthenticodeSignature -LiteralPath $exe
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $thumbprint -or !$signature.TimeStamperCertificate) {
+        throw "Expected a valid timestamped Martha test signature: $exe"
+    }
+    Get-FileHash -LiteralPath $exe -Algorithm SHA256
+}
+function Test-Example($exe) {
+    $env:PAR_GLOBAL_TMPDIR = Join-Path $work ([guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $env:PAR_GLOBAL_TMPDIR | Out-Null
+    python "$qa\click.py" $exe
+    if ($LASTEXITCODE) { throw "Example window or click failed: $exe" }
+}
+$example = Join-Path $work 'Example.exe'
+Copy-Item -LiteralPath "$qa\example.exe" $example
+$unsignedHash = (Get-FileHash $example).Hash
+Test-Example $example
+& $sdk.FullName sign /sha1 $thumbprint /fd SHA256 /td SHA256 /tr $timestamp $example
+if ($LASTEXITCODE) { throw 'Could not sign the packed application' }
+Confirm-Signature $example
+$signedHash = (Get-FileHash $example).Hash
+if ($signedHash -eq $unsignedHash) { throw 'The signed executable did not change' }
+Test-Example $example
+Copy-Item -LiteralPath "$qa\proof.iss" $work
+# Inno substitutes $q with a quote and $f with the path of each signable file.
+$command = '/Sproof=$q' + $sdk.FullName + '$q sign /sha1 ' + $thumbprint + ' /fd SHA256 /td SHA256 /tr ' + $timestamp + ' $f'
+& $iscc $command (Join-Path $work 'proof.iss')
+if ($LASTEXITCODE) { throw 'Signed installer compilation failed' }
+$setup = Join-Path $work 'Proof-Setup.exe'
+Confirm-Signature $setup
+$install = Join-Path $work 'Installed Example'
+$process = Start-Process -FilePath $setup -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $install + '"') -Wait -PassThru
+if ($process.ExitCode -ne 0) { throw "Installer exited $($process.ExitCode)" }
+$installed = Join-Path $install 'Example.exe'
+Confirm-Signature $installed
+if ((Get-FileHash $installed).Hash -ne $signedHash) { throw 'Installer changed the signed application' }
+Test-Example $installed
+$uninstaller = Join-Path $install 'unins000.exe'
+Confirm-Signature $uninstaller
+$process = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+if ($process.ExitCode -ne 0 -or (Test-Path $installed)) { throw 'Uninstaller did not remove the example' }
+Write-Output 'PASS: signed packed application, installed application, Inno Setup and uninstaller'
