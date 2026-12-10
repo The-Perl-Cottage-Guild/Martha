@@ -61,7 +61,18 @@ write_file('isolated/Wx/DND.pm', 'die "broken DND fixture";');
 is_deeply(states(), {'Wx::TextDropTarget' => 'Load failed'}, 'broken DND is reported as a runtime error');
 
 make_path(File::Spec->catdir($dir, 'fake-config'));
-write_file('fake-config/Config.pm', 'package Config; use Exporter qw(import); our @EXPORT = qw(%Config); our %Config; 1;');
+write_file('fake-config/MarthaInstallConfig.pm', <<'CONFIG');
+package MarthaInstallConfig;
+use Config ();
+use Errno ();
+my %test_config = %Config::Config;
+delete @test_config{qw(installsitelib installsitearch installsitebin installsitescript)};
+{
+    no warnings 'redefine';
+    *Config::Config = \%test_config;
+}
+1;
+CONFIG
 my $launcher = write_file('install.pl', App::Martha::Dependencies::installer_source());
 my $cpanm = write_file('fake-cpanm.pl', <<'CPANM');
 use JSON::PP;
@@ -77,7 +88,7 @@ local $ENV{PERL_CPANM_HOME} = $dir;
 my $config_dir = File::Spec->catdir($dir, 'fake-config');
 sub run_install {
     unlink File::Spec->catfile($dir, 'cpanm-args.jsonl');
-    is(system($^X, "-I$config_dir", $launcher, $cpanm), 0, 'installer launcher completed');
+    is(system($^X, "-I$config_dir", "-MMarthaInstallConfig", $launcher, $cpanm), 0, 'installer launcher completed');
     open my $log, '<', File::Spec->catfile($dir, 'cpanm-args.jsonl') or die $!;
     return [map { decode_json($_) } <$log>];
 }
