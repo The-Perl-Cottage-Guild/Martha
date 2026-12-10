@@ -406,18 +406,6 @@ sub new {
     $self->{iss_install_scope}->SetSelection(0);
     $self->{iss_form_grid}->Add($self->{iss_install_scope}, 1, wxEXPAND, 0);
 
-    my $label_2 = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Inno Setup Compiler (ISCC.exe)");
-    $self->{iss_form_grid}->Add($label_2, 0, wxALIGN_CENTER_VERTICAL, 0);
-
-    $self->{iss_icon_row_copy} = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{iss_form_grid}->Add($self->{iss_icon_row_copy}, 1, wxEXPAND, 0);
-
-    $self->{text_iss_exe} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "%LOCALAPPDATA%\\Programs\\Inno Setup 6\\ISCC.exe");
-    $self->{iss_icon_row_copy}->Add($self->{text_iss_exe}, 1, wxEXPAND, 0);
-
-    $self->{iss_btn_browse_exe} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Browse\N{U+2026}");
-    $self->{iss_icon_row_copy}->Add($self->{iss_btn_browse_exe}, 0, wxEXPAND|wxLEFT, 6);
-
     my $iss_lbl_options = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Options");
     $self->{iss_left_sizer}->Add($iss_lbl_options, 0, wxEXPAND|wxTOP, 8);
 
@@ -564,6 +552,9 @@ sub new {
     $self->{preview_header} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
     $self->{row_header}->Add($self->{preview_header}, 0, wxLEFT, 6);
 
+    $self->{inno_about_tab} = Wx::Panel->new($self->{inno_pages}, wxID_ANY);
+    $self->{inno_pages}->AddPage($self->{inno_about_tab}, "About");
+
     $self->{branding_tab}->SetSizer($self->{branding_sizer});
 
     $self->{iss_form_grid}->AddGrowableCol(1);
@@ -610,7 +601,6 @@ sub new {
     Wx::Event::EVT_BUTTON($self, $self->{always_include_button}->GetId, $self->can('edit_always_include'));
     Wx::Event::EVT_BUTTON($self, $self->{copy_output_button}->GetId, $self->can('copy_all_output'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_gen_guid}->GetId, $self->can('generate_iss_appid_guid'));
-    Wx::Event::EVT_BUTTON($self, $self->{iss_btn_browse_exe}->GetId, $self->can('select_iss_exe'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_generate}->GetId, $self->can('generate_iss_preview'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_save}->GetId, $self->can('save_iss_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_6}->GetId, $self->can('load_iss_file'));
@@ -729,6 +719,7 @@ sub new {
     # -------------------------
 
     _rose_window($self);
+    $self->_init_inno_about();
     $self->{iss_app_publisher}->SetToolTip(
         'Leave blank to use the default publisher from Config > Preferences.'
     );
@@ -1214,6 +1205,85 @@ sub _standalone_environment {
     return $self->{_standalone_environment} = $env;
 }
 
+sub _inno_bundle {
+    my $share = eval {
+        require File::ShareDir;
+        File::ShareDir::dist_dir('App-Martha');
+    };
+    return unless $share;
+    my $root = File::Spec->catdir($share, 'inno-setup');
+    my $metadata = File::Spec->catfile($root, 'bundle.json');
+    my $compiler = File::Spec->catfile($root, 'ISCC.exe');
+    my $license = File::Spec->catfile($root, 'LICENSE.TXT');
+    return unless -f $compiler && -f $license;
+    open my $input, '<:raw', $metadata or return;
+    local $/;
+    my $bundle = eval { JSON::PP::decode_json(<$input>) };
+    return unless ref $bundle eq 'HASH' && ($bundle->{version} // '') =~ /\A\d+\.\d+\.\d+\z/;
+    return { version => $bundle->{version}, compiler => $compiler, license => $license };
+}
+
+sub _valid_inno_compiler {
+    my ($path) = @_;
+    return File::Spec->file_name_is_absolute($path) && $path =~ m{(?:[/\\])ISCC\.exe\z}i && -f $path;
+}
+
+sub _selected_inno_compiler {
+    my $override = _trim(_preferences_config()->Read('ISCC', ''));
+    if (length $override) {
+        die "The Inno Setup compiler override could not be found:\n$override\n\nUpdate it in Config > Preferences or clear it to use automatic selection."
+            unless _valid_inno_compiler($override);
+        return ($override, 'Preferences override');
+    }
+    my $bundle = _inno_bundle();
+    return ($bundle->{compiler}, "bundled Inno Setup $bundle->{version}") if $bundle;
+    my $compiler = _detect_inno_compiler();
+    return $compiler ? ($compiler, 'detected Windows installation') : ();
+}
+
+sub _init_inno_about {
+    my ($self) = @_;
+    my $bundle = _inno_bundle();
+    if (!$bundle) {
+        $self->{inno_pages}->DeletePage($self->{inno_pages}->GetPageCount - 1);
+        return;
+    }
+
+    my $tab = $self->{inno_about_tab};
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $title = Wx::StaticText->new($tab, wxID_ANY, "Bundled Inno Setup $bundle->{version}");
+    $layout->Add($title, 0, wxALL, 12);
+    my $text = $self->_read_text_file($bundle->{license});
+    for my $line (grep { /Copyright .* (?:Jordan Russell|Martijn Laan)\./ } split /\r?\n/, $text) {
+        $layout->Add(Wx::StaticText->new($tab, wxID_ANY, $line), 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
+    }
+    $layout->Add(Wx::HyperlinkCtrl->new($tab, wxID_ANY, 'Inno Setup website',
+        'https://jrsoftware.org/inno-setup/'), 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
+    my $button = Wx::Button->new($tab, wxID_ANY, 'View License');
+    $layout->Add($button, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
+    Wx::Event::EVT_BUTTON($tab, $button->GetId, sub { $self->_show_inno_license($bundle->{license}); });
+    $tab->SetSizer($layout);
+}
+
+sub _show_inno_license {
+    my ($self, $path) = @_;
+    my $text = $self->_read_text_file($path);
+    if (!length $text) {
+        _message_box("Could not read $path.", 'Inno Setup license', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Inno Setup License',
+        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $license = Wx::TextCtrl->new($dialog, wxID_ANY, $text, wxDefaultPosition, [700, 390],
+        wxTE_MULTILINE | wxTE_READONLY);
+    $layout->Add($license, 1, wxALL | wxEXPAND, 10);
+    $layout->Add($dialog->CreateButtonSizer(wxOK), 0, wxALL | wxEXPAND, 10);
+    $dialog->SetSizerAndFit($layout);
+    $dialog->ShowModal;
+    $dialog->Destroy;
+}
+
 sub _detect_inno_compiler {
     for my $base ($ENV{LOCALAPPDATA}, $ENV{'ProgramFiles(x86)'}, $ENV{ProgramFiles}) {
         next unless defined $base && length $base;
@@ -1244,11 +1314,6 @@ sub _show_pcdem_environment {
             $entry->{name}, $entry->{perlVersion} ? "Perl $entry->{perlVersion}" : '', $wx ? "wxPerl $wx" : '');
         $self->{makefile_cbin}->ChangeValue($entry->{toolchainBin} // '');
     }
-    my $prefs = _preferences_config();
-    my $default = $prefs->Read('ISCC', '');
-    my $compiler = -f $default ? $default : _detect_inno_compiler();
-    my $configured = _expand_env_vars_windows($self->{text_iss_exe}->GetValue);
-    $self->{text_iss_exe}->ChangeValue($compiler) if $compiler && !-f $configured;
     $self->{environment_summary}->SetLabel($description);
     $self->{environment_summary}->SetToolTip($description);
     $self->{panel_1}->Layout();
@@ -1810,7 +1875,6 @@ sub _project_state_hash {
             desktop_icon  => ($self->{iss_chk_desktop_icon}->GetValue ? 1 : 0),
             launch_after  => ($self->{iss_chk_launch}->GetValue ? 1 : 0),
             kill_running  => ($self->{iss_chk_kill_running}->GetValue ? 1 : 0),
-            iss_exe       => ($self->{text_iss_exe}->GetValue // ''),
         },
     };
 }
@@ -1900,7 +1964,6 @@ sub _apply_project_state {
     $self->{iss_chk_kill_running}->SetValue(0);
     $self->_append_io("[installer] Review the older project's force-close setting before regenerating.\n")
         if $iss->{kill_running};
-    $self->{text_iss_exe}->SetValue($iss->{iss_exe} // '');
 
     my $makefile_text = $data->{makefile_text} // '';
     my $txt_cmd_io = exists $data->{txt_cmd_io}
@@ -1953,7 +2016,10 @@ sub _apply_project_state {
         ($tab, $installer_tab) = (TAB_INNO, 1) if $tab == 4;
         $tab = TAB_GENERAL if $tab == 3;
     }
-    $self->{inno_pages}->SetSelection($installer_tab == 1 ? 1 : 0);
+    $self->{inno_pages}->SetSelection(
+        $installer_tab =~ /\A[012]\z/ && $installer_tab < $self->{inno_pages}->GetPageCount
+            ? $installer_tab : 0
+    );
     if (defined($tab) && $self->{notebook_1}) {
         my $count = $self->{notebook_1}->GetPageCount;
         $self->{notebook_1}->SetSelection($tab)
@@ -3791,24 +3857,10 @@ sub compile_iss_file {
         return;
     }
 
-    my $iscc = _expand_env_vars_windows($self->{text_iss_exe}->GetValue);
+    my ($iscc, $compiler_info) = eval { _selected_inno_compiler() };
     if (!$iscc) {
-        _message_box(
-            "Please set the path to ISCC.exe first.",
-            "Compile .iss",
-            wxOK | wxICON_INFORMATION,
-            $self
-        );
-        return;
-    }
-
-    if (!-f $iscc) {
-        _message_box(
-            "ISCC.exe was not found:\n$iscc",
-            "Compile .iss",
-            wxOK | wxICON_ERROR,
-            $self
-        );
+        _message_box($@ || "Choose ISCC.exe in Config > Preferences.",
+            'Compile .iss', wxOK | wxICON_ERROR, $self);
         return;
     }
 
@@ -3836,7 +3888,7 @@ sub compile_iss_file {
     $self->{_iss_last_installer_path} = '';
 
     $self->_append_io("\n=== Inno Setup compile ===\n");
-    $self->_append_io("[iss] ISCC.exe=$iscc\n");
+    $self->_append_io("[iss] ISCC.exe=$iscc ($compiler_info)\n");
     $self->_append_io("[iss] Script=$iss_path\n");
     $self->_append_io("[iss] Expected installer=" . ($installer_path || '(unknown)') . "\n\n");
 
@@ -4005,37 +4057,6 @@ sub run_app_installer {
     }, $installer, $run_dir, $q)->detach();
 }
 
-sub select_iss_exe {
-    my ($self, $event) = @_;
-    # wxGlade: MyFrame::select_iss_exe <event_handler>
-    # end wxGlade
-
-    my $current = _expand_env_vars_windows($self->{text_iss_exe}->GetValue);
-    my $default_dir  = '';
-    my $default_name = 'ISCC.exe';
-
-    if ($current) {
-        $default_dir  = File::Basename::dirname($current);
-        $default_name = File::Basename::basename($current);
-    }
-
-    my $dlg = _rose_window(Wx::FileDialog->new(
-        $self,
-        "Select ISCC.exe",
-        $default_dir,
-        $default_name,
-        "ISCC.exe (ISCC.exe)|ISCC.exe|Executable (*.exe)|*.exe|All files (*.*)|*.*",
-        Wx::wxFD_OPEN() | Wx::wxFD_FILE_MUST_EXIST()
-    ));
-
-    if ($dlg->ShowModal == Wx::wxID_OK()) {
-        my $path = $dlg->GetPath;
-        $self->{text_iss_exe}->SetValue($path);
-        $self->_append_io("[iss] ISCC.exe selected: $path\n");
-    }
-
-    $dlg->Destroy;
-}
 
 sub load_project_file {
     my ($self, $event) = @_;
@@ -4249,9 +4270,6 @@ sub _reset_project {
         if $self->{iss_chk_launch};
     $self->{iss_chk_kill_running}->SetValue(0)
         if $self->{iss_chk_kill_running};
-    $self->{text_iss_exe}->SetValue(
-        '%LOCALAPPDATA%\\Programs\\Inno Setup 6\\ISCC.exe'
-    ) if $self->{text_iss_exe};
 
     $self->_use_current_pcdem();
     $self->_sync_derived_fields();
@@ -4384,7 +4402,7 @@ sub show_preferences {
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
     my @controls;
     for my $field (['Default projects folder', _default_projects_folder()],
-                  ['Default Inno Setup compiler (blank uses standard installation paths)', $config->Read('ISCC', '')],
+                  ['Inno Setup compiler override (optional)', $config->Read('ISCC', '')],
                   ['Default installer publisher', $config->Read('Publisher', '')]) {
         $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $field->[0]), 0, wxALL, 8);
         my $control = Wx::TextCtrl->new($dialog, wxID_ANY, $field->[1], wxDefaultPosition, [460, -1]);
@@ -4399,7 +4417,7 @@ sub show_preferences {
             _message_box('Enter an absolute projects folder.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
             next;
         }
-        if (length($compiler) && !-f $compiler) {
+        if (length($compiler) && !_valid_inno_compiler($compiler)) {
             _message_box('Choose an existing ISCC.exe path.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
             next;
         }
