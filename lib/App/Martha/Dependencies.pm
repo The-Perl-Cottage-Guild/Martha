@@ -85,6 +85,7 @@ use strict;
 use warnings;
 use CPAN::Meta::Requirements;
 use DynaLoader ();
+use Module::CoreList ();
 use JSON::PP;
 my ($input, $output) = @ARGV;
 open my $in, '<:raw', $input or die $!;
@@ -127,6 +128,7 @@ for my $module (sort { ($b eq 'PDL') <=> ($a eq 'PDL') || $a cmp $b } keys %$mod
         $check{state} = 'Version too old or incompatible';
     }
     $pdl_ok = $check{state} eq 'Ready' if $module eq 'PDL';
+    $check{core} = Module::CoreList::is_core($module, undef, $]) ? 1 : 0;
     push @checks, \%check;
 }
 open my $out, '>:raw', $output or die $!;
@@ -140,6 +142,7 @@ sub installer_source {
 use strict;
 use warnings;
 use Config;
+use JSON::PP qw(decode_json);
 use Errno qw(EACCES EPERM);
 use File::Basename qw(dirname);
 use File::Spec;
@@ -156,8 +159,12 @@ my $home = $ENV{USERPROFILE} || $ENV{HOME};
 $ENV{PERL_CPANM_HOME} ||= File::Spec->catdir($home || $directory, '.cpanm');
 
 print "[cpanm] Working directory: $directory\n";
-my @command = ($^X, $cpanm, '--verbose', '--installdeps', '.');
-print '[cpanm] ', join(' ', map { qq{"$_"} } @command), "\n";
+open my $options_file, '<:raw', 'install-options.json' or die "Cannot read cpanm options: $!\n";
+my $options = decode_json(do { local $/; <$options_file> });
+close $options_file;
+my @common = ($^X, $cpanm);
+push @common, '--verbose' if $options->{verbose};
+push @common, '--notest' if $options->{notest};
 my %checked;
 for my $path (@Config{qw(installsitelib installsitearch installsitebin installsitescript)},
         $ENV{PERL_CPANM_HOME}, File::Spec->catdir($ENV{PERL_CPANM_HOME}, 'work')) {
@@ -188,8 +195,18 @@ open STDIN, "<", File::Spec->devnull or die "Cannot close installer input: $!\n"
 system {$^X} $^X, $cpanm, '--version';
 die "Could not run cpanm with $^X.\n" if $? != 0;
 
-system {$^X} @command;
-exit($? == -1 ? 1 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
+my @requests;
+push @requests, ['--installdeps', '.'] if $options->{install};
+push @requests, ['--reinstall', @{$options->{reinstall}}] if @{$options->{reinstall}};
+my $failed = 0;
+for my $request (@requests) {
+    my @command = (@common, @$request);
+    print '[cpanm] ', join(' ', map { qq{"$_"} } @command), "\n";
+    system {$^X} @command;
+    my $status = $? == -1 ? 1 : $? & 127 ? 128 + ($? & 127) : $? >> 8;
+    $failed ||= $status;
+}
+exit $failed;
 INSTALLER
 }
 

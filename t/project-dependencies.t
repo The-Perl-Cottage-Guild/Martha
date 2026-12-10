@@ -52,4 +52,35 @@ write_file('isolated/PDL.pm', 'package PDL; our $VERSION = 2; sub import { *main
 write_file('isolated/PDL/NetCDF.pm', "die \"Can't locate PDL/NetCDF.pm in \\\@INC\\n\";");
 is_deeply(states(), { PDL => 'Ready', 'PDL::NetCDF' => 'Missing', 'Missing::MarthaTest' => 'Missing' },
     'working PDL leaves the NetCDF add-on eligible for repair');
+make_path(File::Spec->catdir($dir, 'fake-config'));
+write_file('fake-config/Config.pm', 'package Config; use Exporter qw(import); our @EXPORT = qw(%Config); our %Config; 1;');
+my $launcher = write_file('install.pl', App::Martha::Dependencies::installer_source());
+my $cpanm = write_file('fake-cpanm.pl', <<'CPANM');
+use JSON::PP;
+open my $log, '>>', 'cpanm-args.jsonl' or die $!;
+print {$log} encode_json(\@ARGV), "\n";
+close $log;
+CPANM
+write_file('install-options.json', encode_json({
+    install => 1, reinstall => ['PDL::NetCDF~>= 4.26, < 5'],
+    verbose => 1, notest => 1,
+}));
+local $ENV{PERL_CPANM_HOME} = $dir;
+my $config_dir = File::Spec->catdir($dir, 'fake-config');
+sub run_install {
+    unlink File::Spec->catfile($dir, 'cpanm-args.jsonl');
+    is(system($^X, "-I$config_dir", $launcher, $cpanm), 0, 'installer launcher completed');
+    open my $log, '<', File::Spec->catfile($dir, 'cpanm-args.jsonl') or die $!;
+    return [map { decode_json($_) } <$log>];
+}
+is_deeply(run_install(), [
+    ['--version'],
+    ['--verbose', '--notest', '--installdeps', '.'],
+    ['--verbose', '--notest', '--reinstall', 'PDL::NetCDF~>= 4.26, < 5'],
+], 'flags reach cpanm and reinstall is limited to the named ready module');
+write_file('install-options.json', encode_json({
+    install => 1, reinstall => [], verbose => 0, notest => 0,
+}));
+is_deeply(run_install(), [['--version'], ['--installdeps', '.']],
+    'unchecked options preserve tests and do not reinstall');
 done_testing;

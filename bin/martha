@@ -2320,30 +2320,57 @@ sub _check_project_dependencies {
         $_->{module} ne 'PDL' && $_->{module} ne 'perl'
             && $_->{state} =~ /\A(?:Missing|Version too old or incompatible)\z/
     } @blocked;
+    my @installed = $show ? grep {
+        $_->{state} eq 'Ready' && !$_->{core}
+            && $_->{module} !~ /\A(?:perl|PDL|(?:Alien::wxWidgets|Wx)(?:::.*)?)\z/
+    } @checks : ();
     if ($pdl_blocked) {
         if (_message_box("$message\n\nOpen the environment chooser?", 'Project Dependencies',
                 wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) == wxYES) {
             $self->select_pcdem_environment();
         }
-    } elsif (@repair) {
-        my @names = map { $_->{module} . ($_->{required} eq '0' ? ' (any version)'
-            : " (requires $_->{required})") } @repair;
+    } elsif (@repair || @installed) {
+        my @packages = (@repair, @installed);
+        my @names = map {
+            my $version = $_->{required} eq '0' ? 'any version' : "requires $_->{required}";
+            "$_->{module} ($version) - $_->{state}"
+        } @packages;
         my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Install Project Dependencies'));
         my $layout = Wx::BoxSizer->new(wxVERTICAL);
-        my $label = Wx::StaticText->new($dialog, wxID_ANY, "$message\n\nInstall the checked packages with cpanm?");
+        my $label = Wx::StaticText->new($dialog, wxID_ANY, "$message\n\nSelect dependencies to build with cpanm.");
         $layout->Add($label, 0, wxALL, 10);
-        my $list = Wx::CheckListBox->new($dialog, wxID_ANY, wxDefaultPosition, [375, 125], \@names);
-        $list->Check($_, 1) for 0 .. $#names;
+        my $list = Wx::CheckListBox->new($dialog, wxID_ANY, wxDefaultPosition, [440, 155], \@names);
+        $list->Check($_, 1) for 0 .. $#repair;
         $layout->Add($list, 1, wxALL | wxEXPAND, 10);
+
+        my $verbose = Wx::CheckBox->new($dialog, wxID_ANY, 'Verbose output (--verbose)');
+        $verbose->SetValue(1);
+        my $notest = Wx::CheckBox->new($dialog, wxID_ANY, 'Skip distribution tests (--notest)');
+        my $reinstall = Wx::CheckBox->new($dialog, wxID_ANY, 'Reinstall checked ready dependencies (--reinstall)');
+        $reinstall->SetToolTip('Build a CPAN release that satisfies the project version requirement.');
+        $reinstall->Enable(scalar @installed > 0);
+        $layout->Add($_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10) for ($verbose, $notest, $reinstall);
+
         $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 10);
-        $dialog->FindWindow(wxID_OK)->SetLabel('Install');
+        $dialog->FindWindow(wxID_OK)->SetLabel('Build Dependencies');
         $dialog->SetSizerAndFit($layout);
-        my @selected = $dialog->ShowModal == wxID_OK ? grep { $list->IsChecked($_) } 0 .. $#names : ();
-        $dialog->Destroy;
-        if (@selected) {
-            my $after = $self->_install_project_dependencies($env, @repair[@selected]);
-            return $self->_check_project_dependencies(-1, $after) if $after;
+        while ($dialog->ShowModal == wxID_OK) {
+            my @selected = grep { $list->IsChecked($_) } 0 .. $#packages;
+            if (!@selected) {
+                _message_box('Select a dependency to build.', 'Project Dependencies', wxOK, $dialog);
+                next;
+            }
+            if (!$reinstall->GetValue && grep { $_ >= @repair } @selected) {
+                _message_box('Enable Reinstall or clear the checked ready dependencies.',
+                    'Project Dependencies', wxOK, $dialog);
+                next;
+            }
+            my %options = (verbose => $verbose->GetValue, notest => $notest->GetValue);
+            $dialog->Destroy;
+            my $after = $self->_install_project_dependencies($env, \%options, @packages[@selected]);
+            return $after ? $self->_check_project_dependencies(-1, $after) : scalar(@blocked) == 0;
         }
+        $dialog->Destroy;
     } elsif ($show) {
         _message_box($message . (@blocked ? "\n\nSee build output for loader details." : ''),
             'Project Dependencies', wxOK, $self);
@@ -2353,7 +2380,7 @@ sub _check_project_dependencies {
 
 sub _install_project_dependencies {
     require App::Martha::Dependencies;
-    my ($self, $env, @checks) = @_;
+    my ($self, $env, $options, @checks) = @_;
     my @modules = map { $_->{module} } @checks;
     my $script = ($env->{tools} || {})->{cpanm} // File::Spec->catfile(File::Basename::dirname($env->{perl}), 'cpanm');
     if (!-f $script && $env->{root}) {
@@ -2368,20 +2395,32 @@ sub _install_project_dependencies {
     my $root = $self->_project_root_path;
     my $entry = $self->{perl_script_path}->GetValue;
     my $worker = threads->create(sub {
-        my ($queue, $target, $cpanm, $root, $entry, $package_modules, @packages) = @_;
+        my ($queue, $target, $cpanm, $root, $entry, $package_modules, $options, @packages) = @_;
         my $exit;
         my $ok = eval {
             my $dir = File::Temp->newdir('martha-cpanm-XXXXXX', TMPDIR => 1);
             my $recipe = File::Spec->catfile("$dir", 'cpanfile');
             open my $fh, '>:raw', $recipe or die "Cannot write cpanm requirements: $!\n";
+            my @reinstall;
+            my $install = 0;
             for my $package (@packages) {
                 my ($module, $version) = @{$package}{qw(module required)};
                 die "Unsupported dependency requirement: $module $version\n"
                     unless $module =~ /\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a
                         && $version =~ /\A[0-9v_.<>=!, ]+\z/;
+                if ($package->{state} eq 'Ready') {
+                    push @reinstall, $version eq '0' ? $module : "$module~$version";
+                    next;
+                }
+                $install = 1;
                 print {$fh} "requires '$module', '$version';\n" or die "Cannot write requirements: $!\n";
             }
             close $fh or die "Cannot save requirements: $!\n";
+            open my $settings, '>:raw', File::Spec->catfile("$dir", 'install-options.json')
+                or die "Cannot write cpanm options: $!\n";
+            print {$settings} JSON::PP::encode_json({%$options, install => $install, reinstall => \@reinstall})
+                or die "Cannot save cpanm options: $!\n";
+            close $settings or die "Cannot close cpanm options: $!\n";
             my $launcher = File::Spec->catfile("$dir", 'install.pl');
             open my $run, '>:raw', $launcher or die "Cannot create cpanm launcher: $!\n";
             print {$run} App::Martha::Dependencies::installer_source() or die "Cannot write launcher: $!\n";
@@ -2418,7 +2457,7 @@ sub _install_project_dependencies {
                 : "[PGDEM] $@Use Config > Environment Details to retry the refresh.\n");
         }
         return $after;
-    }, $queue, $env, $script, $root, $entry, [$self->_package_modules()], @checks);
+    }, $queue, $env, $script, $root, $entry, [$self->_package_modules()], $options, @checks);
 
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Dependency Install Output',
         wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
