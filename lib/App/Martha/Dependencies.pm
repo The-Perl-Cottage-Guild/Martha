@@ -100,6 +100,14 @@ for my $module (sort { ($b eq 'PDL') <=> ($a eq 'PDL') || $a cmp $b } keys %$mod
         $check{version} = "$]";
     } elsif (!$pdl_ok && $module =~ /^PDL::/) {
         $check{state} = 'Needs working PDL';
+    } elsif ($module eq 'Wx::TextDropTarget') {
+        # This wxPerl class lives in the DND extension, not a CPAN module of its own.
+        if (eval { require Wx; require Wx::DND; Wx::TextDropTarget->can('new') }) {
+            $check{version} = Wx->VERSION . '';
+        } else {
+            $check{state} = 'Load failed';
+            $check{detail} = $@ || 'The installed wxPerl DND extension does not provide Wx::TextDropTarget';
+        }
     } elsif ($module =~ /\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a) {
         (my $path = "$module.pm") =~ s{::}{/}g;
         my $loaded = eval { require $path; 1 };

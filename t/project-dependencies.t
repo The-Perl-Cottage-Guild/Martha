@@ -52,6 +52,14 @@ write_file('isolated/PDL.pm', 'package PDL; our $VERSION = 2; sub import { *main
 write_file('isolated/PDL/NetCDF.pm', "die \"Can't locate PDL/NetCDF.pm in \\\@INC\\n\";");
 is_deeply(states(), { PDL => 'Ready', 'PDL::NetCDF' => 'Missing', 'Missing::MarthaTest' => 'Missing' },
     'working PDL leaves the NetCDF add-on eligible for repair');
+make_path(File::Spec->catdir($fake, 'Wx'));
+write_file('isolated/Wx.pm', 'package Wx; our $VERSION = "3.011"; 1;');
+write_file('isolated/Wx/DND.pm', 'package Wx::TextDropTarget; sub new { bless {}, shift } 1;');
+write_file('input.json', encode_json({'Wx::TextDropTarget' => 0}));
+is_deeply(states(), {'Wx::TextDropTarget' => 'Ready'}, 'embedded DND class uses the installed wxPerl');
+write_file('isolated/Wx/DND.pm', 'die "broken DND fixture";');
+is_deeply(states(), {'Wx::TextDropTarget' => 'Load failed'}, 'broken DND is reported as a runtime error');
+
 make_path(File::Spec->catdir($dir, 'fake-config'));
 write_file('fake-config/Config.pm', 'package Config; use Exporter qw(import); our @EXPORT = qw(%Config); our %Config; 1;');
 my $launcher = write_file('install.pl', App::Martha::Dependencies::installer_source());

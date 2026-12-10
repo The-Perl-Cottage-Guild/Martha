@@ -2317,7 +2317,7 @@ sub _check_project_dependencies {
     return scalar(@blocked) == 0 if $show < 0 || (!$show && !@blocked);
 
     my @repair = grep {
-        $_->{module} ne 'PDL' && $_->{module} ne 'perl'
+        $_->{module} ne 'PDL' && $_->{module} ne 'perl' && $_->{module} ne 'Wx::TextDropTarget'
             && $_->{state} =~ /\A(?:Missing|Version too old or incompatible)\z/
     } @blocked;
     my @installed = $show ? grep {
@@ -2541,9 +2541,12 @@ sub _install_project_dependencies {
         }
         $timer->Stop;
         $finished = 1;
+        if ($close_after_stop) {
+            $dialog->EndModal(wxID_CLOSE);
+            return;
+        }
         $close->SetLabel('Close');
         $close->Enable;
-        $dialog->EndModal(wxID_CLOSE) if $close_after_stop;
     });
     $timer->Start(80);
     $dialog->ShowModal;
