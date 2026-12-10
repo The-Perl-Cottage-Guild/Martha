@@ -2391,14 +2391,17 @@ sub _install_project_dependencies {
         _message_box('This environment has no cpanm script. Open its Strawberry Perl shell and check that cpanm is installed.', 'Project Dependencies', wxOK, $self);
         return;
     }
+    my $control = File::Temp::tempdir('martha-install-control-XXXXXX', TMPDIR => 1, CLEANUP => 0);
+    my $stop_file = File::Spec->catfile("$control", 'stop');
+    my $pid_file = File::Spec->catfile("$control", 'launcher.pid');
     my $queue = Thread::Queue->new();
     my $root = $self->_project_root_path;
     my $entry = $self->{perl_script_path}->GetValue;
     my $worker = threads->create(sub {
-        my ($queue, $target, $cpanm, $root, $entry, $package_modules, $options, @packages) = @_;
+        my ($queue, $target, $cpanm, $root, $entry, $package_modules, $options, $stop_file, $pid_file, @packages) = @_;
         my $exit;
         my $ok = eval {
-            my $dir = File::Temp->newdir('martha-cpanm-XXXXXX', TMPDIR => 1);
+            my $dir = File::Basename::dirname($stop_file);
             my $recipe = File::Spec->catfile("$dir", 'cpanfile');
             open my $fh, '>:raw', $recipe or die "Cannot write cpanm requirements: $!\n";
             my @reinstall;
@@ -2425,7 +2428,8 @@ sub _install_project_dependencies {
             open my $run, '>:raw', $launcher or die "Cannot create cpanm launcher: $!\n";
             print {$run} App::Martha::Dependencies::installer_source() or die "Cannot write launcher: $!\n";
             close $run or die "Cannot save launcher: $!\n";
-            my $command = _dependency_command($target, "$dir", $launcher, $cpanm);
+            return if -e $stop_file;
+            my $command = _dependency_command($target, "$dir", $launcher, $cpanm, $stop_file, $pid_file);
             open my $pipe, "$command 2>&1 |" or die "Cannot start installer: $!\n";
             while (defined(my $line = <$pipe>)) {
                 $queue->enqueue($line);
@@ -2439,6 +2443,7 @@ sub _install_project_dependencies {
             $queue->enqueue($@);
             return;
         }
+        return if -e $stop_file;
         my $after = eval { _probe_project_dependencies($target, $root, $entry, @$package_modules) };
         if (!$after) {
             $queue->enqueue("\nCould not recheck project dependencies.\n$@");
@@ -2450,14 +2455,14 @@ sub _install_project_dependencies {
             map { "  $_: " . ($state{$_} // 'Could not verify') . "\n" } sort keys %requested);
         $queue->enqueue("Review Dependencies again to retry any remaining modules.\n")
             if grep { ($state{$_} // '') ne 'Ready' } keys %requested;
-        if ($target->{id} && grep { ($state{$_} // '') eq 'Ready' } keys %requested) {
+        if (!-e $stop_file && $target->{id} && grep { ($state{$_} // '') eq 'Ready' } keys %requested) {
             $queue->enqueue("[PGDEM] Refreshing the selected environment.\n");
             my $refresh = eval { _refresh_pgdem_environment($target) };
             $queue->enqueue($refresh ? "[PGDEM] $refresh->{message}\n"
                 : "[PGDEM] $@Use Config > Environment Details to retry the refresh.\n");
         }
         return $after;
-    }, $queue, $env, $script, $root, $entry, [$self->_package_modules()], $options, @checks);
+    }, $queue, $env, $script, $root, $entry, [$self->_package_modules()], $options, $stop_file, $pid_file, @checks);
 
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Dependency Install Output',
         wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
@@ -2466,8 +2471,7 @@ sub _install_project_dependencies {
         wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
     my $buttons = Wx::BoxSizer->new(wxHORIZONTAL);
     my $copy = Wx::Button->new($dialog, wxID_ANY, '&Copy All Output');
-    my $close = Wx::Button->new($dialog, wxID_CLOSE, 'Close');
-    $close->Disable;
+    my $close = Wx::Button->new($dialog, wxID_CLOSE, 'Stop Build');
     $buttons->Add($copy, 0, wxRIGHT, 8);
     $buttons->Add($close);
     $layout->Add($output, 1, wxALL | wxEXPAND, 8);
@@ -2480,12 +2484,28 @@ sub _install_project_dependencies {
     $write->("\n=== Installing Project Dependencies ===\n$env->{name}\n$env->{perl}\n"
         . "Selected modules: " . join(', ', @modules) . "\n");
     Wx::Event::EVT_BUTTON($dialog, $copy, sub { $self->_copy_text($output->GetValue); });
-    my ($after, $finished);
-    Wx::Event::EVT_BUTTON($dialog, $close, sub { $dialog->EndModal(wxID_CLOSE) if $finished; });
+    my ($after, $finished, $close_after_stop, $stop_requested, $stop_worker, $stop_sent);
+    my $stop_or_close = sub {
+        if ($finished) {
+            $dialog->EndModal(wxID_CLOSE);
+            return;
+        }
+        return if $stop_requested;
+        unless (open my $marker, '>', $stop_file) {
+            $write->("[cpanm] Could not request stop: $!\n");
+            return;
+        }
+        $stop_requested = 1;
+        $close->SetLabel('Stopping...');
+        $close->Disable;
+        $write->("[cpanm] Stop requested.\n");
+    };
+    Wx::Event::EVT_BUTTON($dialog, $close, $stop_or_close);
     Wx::Event::EVT_CLOSE($dialog, sub {
         my (undef, $event) = @_;
-        if ($finished) { $dialog->EndModal(wxID_CLOSE); }
-        else { $event->Veto; }
+        $close_after_stop = 1;
+        $event->Veto if !$finished && $event->CanVeto;
+        $stop_or_close->();
     });
     my $timer = Wx::Timer->new($dialog);
     Wx::Event::EVT_TIMER($dialog, $timer, sub {
@@ -2495,15 +2515,42 @@ sub _install_project_dependencies {
             $batch .= $line;
         }
         $write->($batch) if length $batch;
+        if ($stop_requested && !$stop_sent && !$stop_worker && open my $pid_input, '<', $pid_file) {
+            my $pid = <$pid_input> // '';
+            close $pid_input;
+            if ($pid =~ /\A([1-9][0-9]*)\n?\z/) {
+                $stop_worker = threads->create(\&App::Martha::Dependencies::stop_installer, 0 + $1);
+            }
+        }
+        if ($stop_worker && $stop_worker->is_joinable) {
+            $stop_sent = $stop_worker->join;
+            undef $stop_worker;
+            if (!$stop_sent && -f $pid_file) {
+                $stop_requested = 0;
+                $close->SetLabel('Retry Stop');
+                $close->Enable;
+                $write->("[cpanm] The build could not be stopped. Try Stop again.\n");
+            }
+        }
+        return if $stop_worker;
         return unless $worker->is_joinable && !$queue->pending;
         $after = $worker->join;
+        if ($stop_requested || -e $stop_file) {
+            undef $after;
+            $write->("[cpanm] Build stopped. Review Dependencies to check what was installed.\n");
+        }
         $timer->Stop;
         $finished = 1;
+        $close->SetLabel('Close');
         $close->Enable;
+        $dialog->EndModal(wxID_CLOSE) if $close_after_stop;
     });
     $timer->Start(80);
     $dialog->ShowModal;
     $dialog->Destroy;
+    require File::Path;
+    File::Path::remove_tree($control, {error => \my $cleanup_errors});
+    $self->_append_io("[cpanm] Could not remove temporary files in $control.\n") if @$cleanup_errors;
     if ($env->{standalone}) {
         delete $self->{_standalone_environment};
         $self->_show_pcdem_environment();

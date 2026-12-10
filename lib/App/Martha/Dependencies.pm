@@ -137,6 +137,15 @@ close $out or die $!;
 PROBE
 }
 
+sub stop_installer {
+    my ($pid) = @_;
+    if ($^O eq 'MSWin32') {
+        my $taskkill = File::Spec->catfile($ENV{SystemRoot}, 'System32', 'taskkill.exe');
+        return (system { $taskkill } $taskkill, '/PID', $pid, '/T', '/F') == 0;
+    }
+    return kill 'TERM', -$pid;
+}
+
 sub installer_source {
     return <<'INSTALLER';
 use strict;
@@ -149,7 +158,17 @@ use File::Spec;
 use Fcntl qw(O_WRONLY O_CREAT O_EXCL);
 
 $| = 1;
-my ($cpanm) = @ARGV;
+my ($cpanm, $stop_file, $pid_file) = @ARGV;
+if (defined $pid_file) {
+    setpgrp(0, 0) or die "Cannot isolate the cpanm process group: $!\n" if $^O ne 'MSWin32';
+    my $pending = "$pid_file.tmp";
+    open my $pid_output, '>', $pending or die "Cannot record cpanm launcher PID: $!\n";
+    print {$pid_output} "$$\n" or die "Cannot write cpanm launcher PID: $!\n";
+    close $pid_output or die "Cannot close cpanm launcher PID: $!\n";
+    rename $pending, $pid_file or die "Cannot publish cpanm launcher PID: $!\n";
+}
+END { unlink $pid_file if defined $pid_file; }
+exit 130 if defined $stop_file && -e $stop_file;
 my $directory = dirname(File::Spec->rel2abs($0));
 chdir $directory or die "Cannot open requirements folder $directory: $!\n";
 
@@ -192,6 +211,7 @@ for my $path (@Config{qw(installsitelib installsitearch installsitebin installsi
 
 # cpanm can read a list of modules from redirected stdin. A GUI install supplies its own list.
 open STDIN, "<", File::Spec->devnull or die "Cannot close installer input: $!\n";
+exit 130 if defined $stop_file && -e $stop_file;
 system {$^X} $^X, $cpanm, '--version';
 die "Could not run cpanm with $^X.\n" if $? != 0;
 
@@ -200,6 +220,7 @@ push @requests, ['--installdeps', '.'] if $options->{install};
 push @requests, ['--reinstall', @{$options->{reinstall}}] if @{$options->{reinstall}};
 my $failed = 0;
 for my $request (@requests) {
+    exit 130 if defined $stop_file && -e $stop_file;
     my @command = (@common, @$request);
     print '[cpanm] ', join(' ', map { qq{"$_"} } @command), "\n";
     system {$^X} @command;
