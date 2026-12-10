@@ -8,8 +8,17 @@
 use strict;
 use warnings;
 
-# Creating an example only copies files. Handle it before loading the GUI.
+# These commands do not need to load the GUI.
 BEGIN {
+    if (@ARGV && $ARGV[0] eq '--signing-helper') {
+        die "Usage: martha --signing-helper\n" unless @ARGV == 1;
+        require File::ShareDir;
+        require File::Spec;
+        my $script = File::Spec->catfile(File::ShareDir::dist_dir('App-Martha'), 'Sign-Application.ps1');
+        die "Martha signing helper is missing: $script\n" unless -f $script;
+        print "$script\n";
+        exit 0;
+    }
     if (@ARGV && $ARGV[0] eq '--set-exe-icon') {
         die "Usage: martha --set-exe-icon APPLICATION.exe ICON.ico\n" unless @ARGV == 3;
         require App::Martha::ExeIcon;

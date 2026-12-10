@@ -10,13 +10,13 @@ Install Inno Setup 6.7.4. With its ISCC.exe available in PATH, run this command 
 
     ISCC.exe packaging\windows\Martha.iss
 
-The recipe takes App-Martha-0.005_11.tar.gz from the repository root. Its SHA-256 is a4c741c784311345aa83d329f590b328e9a00562dc63335905bc3a5291a15ea9. The resulting executable is dist\Martha-Setup-0.005_11-x64.exe.
+The recipe takes App-Martha-0.005_12.tar.gz from the repository root. The resulting executable is dist\Martha-Setup-0.005_12-x64.exe.
 
 ## Unattended verification
 
 Run this command from cmd.exe, substituting a portable wxPerl directory on your machine.
 
-    start /wait "" Martha-Setup-0.005_11-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PERLROOT="G:\Perls\My portable Perl" /LOG="%TEMP%\martha-setup.log"
+    start /wait "" Martha-Setup-0.005_12-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PERLROOT="G:\Perls\My portable Perl" /LOG="%TEMP%\martha-setup.log"
     echo %ERRORLEVEL%
 
 A successful installation exits with 0. Build and test output is saved under %LOCALAPPDATA%\Martha\Logs. Open Martha from the Start menu to verify the GUI.
@@ -29,7 +29,7 @@ available in the current user's Personal certificate store. Use the certificate
 thumbprint and an RFC 3161 timestamp server supplied by your signing provider.
 
 ```powershell
-.\packaging\windows\Sign-Application.ps1 `
+& (martha --signing-helper) `
     -Application .\dist\Example.exe `
     -SignedCopy .\release\Example.exe `
     -SignTool 'C:\path\to\signtool.exe' `
