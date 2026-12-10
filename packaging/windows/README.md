@@ -10,13 +10,13 @@ Install Inno Setup 6.7.4. With its ISCC.exe available in PATH, run this command 
 
     ISCC.exe packaging\windows\Martha.iss
 
-The recipe takes App-Martha-0.005_13.tar.gz from the repository root. The resulting executable is dist\Martha-Setup-0.005_13-x64.exe.
+The recipe takes App-Martha-0.005_14.tar.gz from the repository root. The resulting executable is dist\Martha-Setup-0.005_14-x64.exe.
 
 ## Unattended verification
 
 Run this command from cmd.exe, substituting a portable wxPerl directory on your machine.
 
-    start /wait "" Martha-Setup-0.005_13-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PERLROOT="G:\Perls\My portable Perl" /LOG="%TEMP%\martha-setup.log"
+    start /wait "" Martha-Setup-0.005_14-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PERLROOT="G:\Perls\My portable Perl" /LOG="%TEMP%\martha-setup.log"
     echo %ERRORLEVEL%
 
 A successful installation exits with 0. Build and test output is saved under %LOCALAPPDATA%\Martha\Logs. Open Martha from the Start menu to verify the GUI.
