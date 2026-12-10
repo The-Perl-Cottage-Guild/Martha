@@ -2287,11 +2287,13 @@ sub _check_project_dependencies {
         return;
     }
     my ($env) = eval { $self->_dependency_environment() };
+    my $after_install = defined $result;
     $result //= $env ? $self->_run_dependency_task('Checking Project Dependencies',
         \&_probe_project_dependencies, $env, $self->_project_root_path, $entry, $self->_package_modules()) : { error => "$@" };
     if ($result->{error}) {
-        $self->SetStatusText('Dependency check failed. See Makefile output.');
-        $self->_append_io("[dependencies] $result->{error}\n");
+        $self->SetStatusText($after_install ? 'Could not recheck dependencies. Use Review Dependencies to try again.'
+            : 'Dependency check failed. See Makefile output.');
+        $self->_append_io("[dependencies] $result->{error}\n") unless $after_install;
         _message_box($result->{error}, 'Project Dependencies', wxOK | wxICON_ERROR, $self) if $show;
         return;
     }
@@ -2306,12 +2308,14 @@ sub _check_project_dependencies {
     my $message = join "\n", $header, '', $status,
         ($pdl && !$pdl_blocked ? "PDL verified ($pdl->{version})" : ()),
         ($pdl_blocked ? 'Choose a working Strawberry Perl PDL environment under Config. Open Martha from a Strawberry Perl PDL shell.' : ());
-    $self->_append_io("\n=== Project Dependencies ===\n$message\n");
-    $self->_append_io($result->{log}) if length $result->{log};
-    for my $check (@checks) {
-        $self->_append_io("  $check->{module} ($check->{required}) - $check->{state}"
-            . (defined $check->{version} ? " [$check->{version}]" : '') . "\n");
-        $self->_append_io($check->{detail} . "\n") if $check->{detail};
+    unless ($after_install) {
+        $self->_append_io("\n=== Project Dependencies ===\n$message\n");
+        $self->_append_io($result->{log}) if length $result->{log};
+        for my $check (@checks) {
+            $self->_append_io("  $check->{module} ($check->{required}) - $check->{state}"
+                . (defined $check->{version} ? " [$check->{version}]" : '') . "\n");
+            $self->_append_io($check->{detail} . "\n") if $check->{detail};
+        }
     }
     $self->{_dependency_checks} = \@checks;
     return scalar(@blocked) == 0 if $show < 0 || (!$show && !@blocked);
@@ -2387,7 +2391,6 @@ sub _install_project_dependencies {
         $script = File::Spec->catfile($env->{root}, qw(perl site bin cpanm));
     }
     if (!-f $script) {
-        $self->_append_io("[dependencies] cpanm is missing in $env->{perl}\n");
         _message_box('This environment has no cpanm script. Open its Strawberry Perl shell and check that cpanm is installed.', 'Project Dependencies', wxOK, $self);
         return;
     }
@@ -2453,6 +2456,11 @@ sub _install_project_dependencies {
         my %state = map { $_->{module} => $_->{state} } @{$after->{checks}};
         $queue->enqueue("\nDependency status after install\n",
             map { "  $_: " . ($state{$_} // 'Could not verify') . "\n" } sort keys %requested);
+        $queue->enqueue($after->{log}) if length $after->{log};
+        for my $check (@{$after->{checks}}) {
+            $queue->enqueue("  $check->{module}: $check->{detail}\n")
+                if $requested{$check->{module}} && $check->{detail};
+        }
         $queue->enqueue("Review Dependencies again to retry any remaining modules.\n")
             if grep { ($state{$_} // '') ne 'Ready' } keys %requested;
         if (!-e $stop_file && $target->{id} && grep { ($state{$_} // '') eq 'Ready' } keys %requested) {
@@ -2477,10 +2485,7 @@ sub _install_project_dependencies {
     $layout->Add($output, 1, wxALL | wxEXPAND, 8);
     $layout->Add($buttons, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
     $dialog->SetSizerAndFit($layout);
-    my $write = sub {
-        $output->AppendText($_[0]);
-        $self->_append_io($_[0]);
-    };
+    my $write = sub { $output->AppendText($_[0]); };
     $write->("\n=== Installing Project Dependencies ===\n$env->{name}\n$env->{perl}\n"
         . "Selected modules: " . join(', ', @modules) . "\n");
     Wx::Event::EVT_BUTTON($dialog, $copy, sub { $self->_copy_text($output->GetValue); });
@@ -2539,6 +2544,9 @@ sub _install_project_dependencies {
             undef $after;
             $write->("[cpanm] Build stopped. Review Dependencies to check what was installed.\n");
         }
+        require File::Path;
+        File::Path::remove_tree($control, {error => \my $cleanup_errors});
+        $write->("[cpanm] Could not remove temporary files in $control.\n") if @$cleanup_errors;
         $timer->Stop;
         $finished = 1;
         if ($close_after_stop) {
@@ -2551,9 +2559,6 @@ sub _install_project_dependencies {
     $timer->Start(80);
     $dialog->ShowModal;
     $dialog->Destroy;
-    require File::Path;
-    File::Path::remove_tree($control, {error => \my $cleanup_errors});
-    $self->_append_io("[cpanm] Could not remove temporary files in $control.\n") if @$cleanup_errors;
     if ($env->{standalone}) {
         delete $self->{_standalone_environment};
         $self->_show_pcdem_environment();
