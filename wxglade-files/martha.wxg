@@ -170,7 +170,6 @@
                                                     <border>0</border>
                                                     <flag>wxEXPAND</flag>
                                                     <object class="wxTextCtrl" name="perl_script_path" base="EditTextCtrl">
-                                                        <size>444, 23</size>
                                                         <tooltip>The selected Perl source file. The filename is preserved exactly, including when it has no extension.</tooltip>
                                                     </object>
                                                 </object>
@@ -203,6 +202,19 @@
                                                 <style>wxTE_READONLY</style>
                                                 <tooltip>Derived from the directory containing the selected Perl source. Relative DIST and RELEASE values are resolved from this directory.</tooltip>
                                             </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>0</border>
+                                            <flag>wxALIGN_CENTER_VERTICAL</flag>
+                                            <object class="wxStaticText" name="package_version_label" base="EditStaticText">
+                                                <label>Application version</label>
+                                            </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>0</border>
+                                            <object class="wxTextCtrl" name="package_version" base="EditTextCtrl"></object>
                                         </object>
                                     </object>
                                 </object>
@@ -391,16 +403,70 @@
                                     <border>8</border>
                                     <flag>wxALL|wxEXPAND</flag>
                                     <object class="wxStaticText" name="general_helper_note" base="EditStaticText">
-                                        <label>Package Application is authoritative: DIST + EXE determines the built application, and RELEASE determines where the installer is written. Other tabs display these values but do not redefine them.</label>
+                                        <label>DIST and EXE set the built application path. RELEASE holds the portable ZIP and installer.</label>
+                                    </object>
+                                </object>
+                                <object class="sizeritem">
+                                    <option>0</option>
+                                    <border>8</border>
+                                    <flag>wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND</flag>
+                                    <object class="wxBoxSizer" name="package_actions" base="EditBoxSizer">
+                                        <orient>wxHORIZONTAL</orient>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>0</border>
+                                            <object class="wxButton" name="package_test_source" base="EditButton">
+                                                <label>Test Source</label>
+                                            </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="package_build" base="EditButton">
+                                                <label>Build EXE</label>
+                                            </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="package_test_exe" base="EditButton">
+                                                <label>Test EXE</label>
+                                            </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="package_zip" base="EditButton">
+                                                <label>Create Portable ZIP</label>
+                                            </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="package_installer" base="EditButton">
+                                                <label>Build Installer</label>
+                                            </object>
+                                        </object>
+                                        <object class="sizeritem">
+                                            <option>0</option>
+                                            <border>6</border>
+                                            <flag>wxLEFT</flag>
+                                            <object class="wxButton" name="package_output_folder" base="EditButton">
+                                                <label>Open Output Folder</label>
+                                            </object>
+                                        </object>
                                     </object>
                                 </object>
                                 <object class="sizeritem">
                                     <option>1</option>
-                                    <border>0</border>
-                                    <flag>wxEXPAND</flag>
-                                    <object class="spacer" name="spacer" base="EditSpacer">
-                                        <width>10</width>
-                                        <height>10</height>
+                                    <border>8</border>
+                                    <flag>wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND</flag>
+                                    <object class="wxTextCtrl" name="package_output" base="EditTextCtrl">
+                                        <style>wxTE_MULTILINE|wxTE_READONLY</style>
                                     </object>
                                 </object>
                             </object>

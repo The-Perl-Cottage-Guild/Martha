@@ -152,7 +152,6 @@ sub new {
     $self->{makefile_source_grid}->Add($self->{sizer_4}, 1, wxEXPAND, 0);
 
     $self->{perl_script_path} = Wx::TextCtrl->new($self->{general_config_tab}, wxID_ANY, "");
-    $self->{perl_script_path}->SetMinSize(Wx::Size->new(444, 23));
     $self->{perl_script_path}->SetToolTip("The selected Perl source file. The filename is preserved exactly, including when it has no extension.");
     $self->{sizer_4}->Add($self->{perl_script_path}, 1, wxEXPAND, 0);
 
@@ -165,6 +164,12 @@ sub new {
     $self->{project_root_path} = Wx::TextCtrl->new($self->{general_config_tab}, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
     $self->{project_root_path}->SetToolTip("Derived from the directory containing the selected Perl source. Relative DIST and RELEASE values are resolved from this directory.");
     $self->{makefile_source_grid}->Add($self->{project_root_path}, 1, wxEXPAND, 0);
+
+    my $package_version_label = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Application version");
+    $self->{makefile_source_grid}->Add($package_version_label, 0, wxALIGN_CENTER_VERTICAL, 0);
+
+    $self->{package_version} = Wx::TextCtrl->new($self->{general_config_tab}, wxID_ANY, "");
+    $self->{makefile_source_grid}->Add($self->{package_version}, 0, 0, 0);
 
     my $general_build_paths_title = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Shared Build and Packaging Configuration");
     $self->{general_config_sizer}->Add($general_build_paths_title, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
@@ -231,10 +236,32 @@ sub new {
     $self->{makefile_btn_browse_release} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Browse\N{U+2026}");
     $self->{makefile_release_row}->Add($self->{makefile_btn_browse_release}, 0, wxEXPAND|wxLEFT, 6);
 
-    my $general_helper_note = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Package Application is authoritative: DIST + EXE determines the built application, and RELEASE determines where the installer is written. Other tabs display these values but do not redefine them.");
+    my $general_helper_note = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "DIST and EXE set the built application path. RELEASE holds the portable ZIP and installer.");
     $self->{general_config_sizer}->Add($general_helper_note, 0, wxALL|wxEXPAND, 8);
 
-    $self->{general_config_sizer}->Add(10, 10, 1, wxEXPAND, 0);
+    $self->{package_actions} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{general_config_sizer}->Add($self->{package_actions}, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
+
+    $self->{package_test_source} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Test Source");
+    $self->{package_actions}->Add($self->{package_test_source}, 0, 0, 0);
+
+    $self->{package_build} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Build EXE");
+    $self->{package_actions}->Add($self->{package_build}, 0, wxLEFT, 6);
+
+    $self->{package_test_exe} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Test EXE");
+    $self->{package_actions}->Add($self->{package_test_exe}, 0, wxLEFT, 6);
+
+    $self->{package_zip} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Create Portable ZIP");
+    $self->{package_actions}->Add($self->{package_zip}, 0, wxLEFT, 6);
+
+    $self->{package_installer} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Build Installer");
+    $self->{package_actions}->Add($self->{package_installer}, 0, wxLEFT, 6);
+
+    $self->{package_output_folder} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Open Output Folder");
+    $self->{package_actions}->Add($self->{package_output_folder}, 0, wxLEFT, 6);
+
+    $self->{package_output} = Wx::TextCtrl->new($self->{general_config_tab}, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE|wxTE_READONLY);
+    $self->{general_config_sizer}->Add($self->{package_output}, 1, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
 
     $self->{makefile_tab} = Wx::Panel->new($self->{notebook_1}, wxID_ANY);
     $self->{notebook_1}->AddPage($self->{makefile_tab}, "Makefile");
@@ -712,7 +739,7 @@ sub new {
     # END custom code
     # -------------------------
 
-    $self->_add_package_actions();
+    $self->_bind_package_actions();
     _rose_window($self);
     $self->_init_inno_about();
     $self->{iss_app_publisher}->SetToolTip(
@@ -792,15 +819,10 @@ sub _message_box {
 }
 
 # The packaging controls share the generated tabs' state and handlers.
-sub _add_package_actions {
+sub _bind_package_actions {
     my ($self) = @_;
-    my $tab = $self->{general_config_tab};
-    my $layout = $self->{general_config_sizer};
-    my $version_row = Wx::BoxSizer->new(wxHORIZONTAL);
-    $version_row->Add(Wx::StaticText->new($tab, wxID_ANY, 'Application version'), 0, wxALIGN_CENTER_VERTICAL|wxRIGHT, 8);
-    my $version = Wx::TextCtrl->new($tab, wxID_ANY, $self->{iss_app_version}->GetValue);
-    $version_row->Add($version, 0);
-    $layout->Add($version_row, 0, wxALL, 8);
+    my $version = $self->{package_version};
+    $version->ChangeValue($self->{iss_app_version}->GetValue);
     Wx::Event::EVT_TEXT($self, $version, sub {
         $self->{iss_app_version}->ChangeValue($version->GetValue);
     });
@@ -808,40 +830,34 @@ sub _add_package_actions {
         $version->ChangeValue($self->{iss_app_version}->GetValue);
     });
 
-    my $actions = Wx::BoxSizer->new(wxHORIZONTAL);
     for my $action (
-        ['package_test_source', 'Test Source', sub { $self->_test_project_source() }],
-        ['package_build', 'Build EXE', sub { $self->_build_project_exe() }],
-        ['package_test_exe', 'Test EXE', sub { $self->run_exe_file() }],
-        ['package_zip', 'Create Portable ZIP', sub { $self->_export_portable_zip() }],
-        ['package_installer', 'Build Installer', sub {
+        ['package_test_source', sub { $self->_test_project_source() }],
+        ['package_build', sub { $self->_build_project_exe() }],
+        ['package_test_exe', sub { $self->run_exe_file() }],
+        ['package_zip', sub { $self->_export_portable_zip() }],
+        ['package_installer', sub {
             $self->{notebook_1}->SetSelection(TAB_INNO);
             $self->{inno_pages}->SetSelection(0);
             $self->compile_iss_file();
             $self->{notebook_1}->SetSelection(TAB_GENERAL);
         }],
-        ['package_output_folder', 'Open Output Folder', sub {
+        ['package_output_folder', sub {
             my $dir = $self->_configured_release_path();
             die "Build a ZIP or installer first.\n" unless $dir && -d $dir;
             my $explorer = File::Spec->catfile($ENV{SystemRoot}, 'explorer.exe');
             system(1, $explorer, $dir) > 0 or die "Could not open $dir.\n";
         }],
     ) {
-        my ($key, $label, $run) = @$action;
-        my $button = $self->{$key} = Wx::Button->new($tab, wxID_ANY, $label);
-        $actions->Add($button, 0, wxRIGHT, 6);
+        my ($key, $run) = @$action;
+        my $button = $self->{$key};
         Wx::Event::EVT_BUTTON($self, $button, sub {
             eval { $run->(); 1 } or do {
                 my $error = $@;
                 $self->_append_io($error);
-                _message_box($error, $label, wxOK | wxICON_ERROR, $self);
+                _message_box($error, $button->GetLabel, wxOK | wxICON_ERROR, $self);
             };
         });
     }
-    $layout->Add($actions, 0, wxLEFT|wxRIGHT|wxBOTTOM, 8);
-    $self->{package_output} = Wx::TextCtrl->new($tab, wxID_ANY, '',
-        wxDefaultPosition, wxDefaultSize, wxTE_READONLY|wxTE_MULTILINE);
-    $layout->Add($self->{package_output}, 1, wxEXPAND|wxALL, 8);
     $self->_set_run_exe_button_state(0);
 }
 

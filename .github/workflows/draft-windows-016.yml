@@ -1,11 +1,11 @@
-name: Draft Martha 0.005_15 for Windows
+name: Draft Martha 0.005_16 for Windows
 on:
   push:
-    branches: [draft-martha-0.005_15]
+    branches: [draft-martha-0.005_16]
 permissions:
   contents: read
 concurrency:
-  group: draft-martha-0.005_15
+  group: draft-martha-0.005_16
   cancel-in-progress: true
 jobs:
   source:
@@ -23,8 +23,8 @@ jobs:
           rm bundle-source.tar.gz
           dzil build
           mkdir release-candidate
-          mv App-Martha-0.005_15.tar.gz release-candidate/
-          python3 packaging/source-zip.py release-candidate/App-Martha-0.005_15.tar.gz release-candidate/App-Martha-0.005_15.zip
+          mv App-Martha-0.005_16.tar.gz release-candidate/
+          python3 packaging/source-zip.py release-candidate/App-Martha-0.005_16.tar.gz release-candidate/App-Martha-0.005_16.zip
       - uses: actions/upload-artifact@v4
         with:
           name: martha-source
@@ -54,12 +54,20 @@ jobs:
           if ($LASTEXITCODE) { throw 'Inno Setup compilation failed' }
       - name: Install the candidate and run the wxPerl smoke checks
         shell: pwsh
-        run: ./qa/native-release-smoke.ps1 -Setup ./dist/Martha-Setup-0.005_15-x64.exe
+        env:
+          MARTHA_LAYOUT_SCREENSHOT: ${{ runner.temp }}/package-application.png
+        run: ./qa/native-release-smoke.ps1 -Setup ./dist/Martha-Setup-0.005_16-x64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: martha-setup
-          path: dist/Martha-Setup-0.005_15-x64.exe
+          path: dist/Martha-Setup-0.005_16-x64.exe
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: package-application-layout
+          path: ${{ runner.temp }}/package-application.png
+          if-no-files-found: warn
   draft:
     needs: windows
     runs-on: ubuntu-latest
@@ -76,10 +84,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v0.005_15
-          name='Martha 0.005_15 for Windows'
-          sha256sum App-Martha-0.005_15.tar.gz App-Martha-0.005_15.zip Martha-Setup-0.005_15-x64.exe > SHA256SUMS
-          notes='Windows packaging preview with a Package Application tab, Test Source, portable ZIP export, and installer version checks. Install the tarball with cpanm from the selected wxPerl Strawberry shell or run the unsigned setup and select the portable Strawberry root.'
+          tag=v0.005_16
+          name='Martha 0.005_16 for Windows'
+          sha256sum App-Martha-0.005_16.tar.gz App-Martha-0.005_16.zip Martha-Setup-0.005_16-x64.exe > SHA256SUMS
+          notes='Fixes overlapping controls at startup on the Package Application tab. Install the tarball with cpanm in your wxPerl Strawberry shell or use the Windows x64 setup.'
           if gh release view "$tag" >/dev/null 2>&1; then
             test "$(gh release view "$tag" --json isDraft,targetCommitish --jq '[.isDraft,.targetCommitish] | @tsv')" = "$(printf 'true\t%s' "$GITHUB_SHA")"
           else
@@ -88,3 +96,27 @@ jobs:
           gh release upload "$tag" *.tar.gz *.zip *.exe SHA256SUMS --clobber
           gh release download "$tag" --dir "$RUNNER_TEMP/draft-assets"
           (cd "$RUNNER_TEMP/draft-assets" && sha256sum -c SHA256SUMS)
+      - uses: actions/checkout@v4
+        with:
+          path: staging
+      - name: Stage the verified tarball for anonymous cpanm installs
+        run: |
+          set -euo pipefail
+          branch=test-download-0.005_16
+          archive=App-Martha-0.005_16.tar.gz
+          cd staging
+          if git ls-remote --exit-code origin "refs/heads/$branch"; then
+            git fetch --depth=2 origin "refs/heads/$branch"
+            git checkout --detach FETCH_HEAD
+          fi
+          mkdir -p releases
+          cp "$RUNNER_TEMP/draft-assets/$archive" "releases/$archive"
+          git add -f "releases/$archive"
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Stage checked Martha 0.005_16 tarball for cpanm"
+          fi
+          git push origin "HEAD:refs/heads/$branch"
+          url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$(git rev-parse HEAD)/releases/$archive"
+          curl --fail --location --silent --show-error --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/public.tar.gz"
+          cmp "$RUNNER_TEMP/draft-assets/$archive" "$RUNNER_TEMP/public.tar.gz"
+          echo "cpanm --verbose $url"

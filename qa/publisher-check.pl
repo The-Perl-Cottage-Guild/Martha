@@ -18,6 +18,68 @@ my $frame = $app->GetTopWindow;
 my $dir = tempdir(CLEANUP => 1);
 my $project = "$dir/publisher.wxp";
 
+sub check_package_layout {
+    my ($stage) = @_;
+    $app->Yield;
+    my $tab = $frame->{general_config_tab};
+    my ($width, $height) = $tab->GetClientSizeWH;
+    my @bad;
+    my @boxes;
+    my %names = map { $frame->{$_}->GetId => $_ } qw(
+        package_version package_test_source package_build package_test_exe
+        package_zip package_installer package_output_folder package_output
+        perl_script_path project_root_path
+    );
+    for my $child ($tab->GetChildren) {
+        my $name = $names{$child->GetId} // $child->GetLabel;
+        $name ||= ref $child;
+        my ($x, $y) = $child->GetPositionXY;
+        my ($w, $h) = $child->GetSizeWH;
+        push @bad, "$name hidden or outside page ($x,$y ${w}x$h on ${width}x$height)"
+            unless $child->IsShown && $w > 0 && $h > 0
+                && $x >= 0 && $y >= 0 && $x + $w <= $width && $y + $h <= $height;
+        for my $box (@boxes) {
+            my ($other, $left, $top, $right, $bottom) = @$box;
+            push @bad, "$name overlaps $other"
+                if $x < $right && $left < $x + $w && $y < $bottom && $top < $y + $h;
+        }
+        push @boxes, [$name, $x, $y, $x + $w, $y + $h];
+    }
+    is($frame->{notebook_1}->GetSelection, 0, "$stage shows Package Application");
+    is_deeply(\@bad, [], "$stage shows each control inside the page without overlap");
+    my (undef, $log_height) = $frame->{package_output}->GetClientSizeWH;
+    cmp_ok($log_height, '>=', $frame->{package_output}->GetCharHeight * 2,
+        "$stage leaves room for multiple lines of output");
+    return $log_height;
+}
+
+my $startup_log_height = check_package_layout('First paint');
+if (my $path = $ENV{MARTHA_LAYOUT_SCREENSHOT}) {
+    $frame->Raise;
+    $frame->Update;
+    $app->Yield;
+    my ($x, $y) = $frame->GetScreenPositionXY;
+    my ($w, $h) = $frame->GetSizeWH;
+    my $bitmap = Wx::Bitmap->new($w, $h);
+    {
+        my $memory = Wx::MemoryDC->new;
+        $memory->SelectObject($bitmap);
+        ok($memory->Blit(0, 0, $w, $h, Wx::ScreenDC->new, $x, $y),
+            'capture the initial Windows frame');
+    }
+    ok($bitmap->SaveFile($path, Wx::wxBITMAP_TYPE_PNG()), 'save initial layout screenshot');
+}
+$frame->{notebook_1}->SetSelection(1);
+$app->Yield;
+$frame->{notebook_1}->SetSelection(0);
+check_package_layout('After switching tabs');
+my ($original_w, $original_h) = $frame->GetSizeWH;
+$frame->SetSize(Wx::Size->new($original_w - 80, $original_h - 40));
+my $compact_log_height = check_package_layout('After resizing');
+cmp_ok($compact_log_height, '<', $startup_log_height, 'output pane resizes with the frame');
+$frame->SetSize(Wx::Size->new($original_w, $original_h));
+$app->Yield;
+
 sub set_publisher {
     my ($name) = @_;
     no warnings 'redefine';
