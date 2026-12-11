@@ -6,6 +6,7 @@ permissions:
   contents: read
 concurrency:
   group: draft-martha-0.005_15
+  cancel-in-progress: true
 jobs:
   source:
     runs-on: ubuntu-latest
