@@ -51,7 +51,7 @@
                         <handler>show_preferences</handler>
                     </item>
                     <item>
-                        <label>Select PGDEM Environment…</label>
+                        <label>Select Perl Environment…</label>
                         <name>menu_environment</name>
                         <handler>select_pcdem_environment</handler>
                     </item>
@@ -94,7 +94,7 @@
                     <object class="wxNotebook" name="notebook_1" base="EditNotebook">
                         <style>wxNB_TOP</style>
                         <tabs>
-                            <tab window="general_config_tab">General Config</tab>
+                            <tab window="general_config_tab">Package Application</tab>
                             <tab window="makefile_tab">Makefile</tab>
                             <tab window="inno_container">Inno Setup</tab>
                         </tabs>
@@ -115,7 +115,7 @@
                                             <underlined>0</underlined>
                                             <face/>
                                         </font>
-                                        <label>Select the Perl source once, then define the shared build output, executable name, release output, and DLL directory used by every tab.</label>
+                                        <label>Package a wxPerl application for Windows.</label>
                                     </object>
                                 </object>
                                 <object class="sizeritem">
@@ -391,7 +391,7 @@
                                     <border>8</border>
                                     <flag>wxALL|wxEXPAND</flag>
                                     <object class="wxStaticText" name="general_helper_note" base="EditStaticText">
-                                        <label>General Config is authoritative: DIST + EXE determines the built application, and RELEASE determines where the installer is written. Other tabs display these values but do not redefine them.</label>
+                                        <label>Package Application is authoritative: DIST + EXE determines the built application, and RELEASE determines where the installer is written. Other tabs display these values but do not redefine them.</label>
                                     </object>
                                 </object>
                                 <object class="sizeritem">
@@ -422,7 +422,7 @@
                                             <underlined>0</underlined>
                                             <face/>
                                         </font>
-                                        <label>Generate, load, save, and run the Makefile using General Config as the single source of build paths and executable naming.</label>
+                                        <label>Generate, load, save, and run the Makefile using Package Application as the single source of build paths and executable naming.</label>
                                     </object>
                                 </object>
                                 <object class="sizeritem">
@@ -472,7 +472,7 @@
                                             <flag>wxEXPAND</flag>
                                             <object class="wxTextCtrl" name="makefile_target_summary" base="EditTextCtrl">
                                                 <style>wxTE_READONLY</style>
-                                                <tooltip>Mirrors Built EXE Path from General Config.</tooltip>
+                                                <tooltip>Mirrors Built EXE Path from Package Application.</tooltip>
                                             </object>
                                         </object>
                                     </object>
@@ -537,7 +537,7 @@
                                                 <events>
                                                     <handler event="EVT_BUTTON">run_exe_file</handler>
                                                 </events>
-                                                <tooltip>Runs the Built EXE Path derived from Build Output Directory (DIST) and Executable Filename (EXE) on General Config.</tooltip>
+                                                <tooltip>Runs the Built EXE Path derived from Build Output Directory (DIST) and Executable Filename (EXE) on Package Application.</tooltip>
                                                 <label>Test EXE</label>
                                             </object>
                                         </object>
@@ -623,6 +623,7 @@
                                         <tabs>
                                             <tab window="inno_setup_tab">Installer</tab>
                                             <tab window="branding_tab">Branding</tab>
+                                            <tab window="inno_about_tab">About</tab>
                                         </tabs>
                                         <object class="wxPanel" name="inno_setup_tab" base="EditPanel">
                                             <style>wxTAB_TRAVERSAL</style>
@@ -662,7 +663,7 @@
                                                             <border>6</border>
                                                             <flag>wxTOP|wxBOTTOM|wxEXPAND</flag>
                                                             <object class="wxStaticText" name="iss_shared_values_note" base="EditStaticText">
-                                                                <label>The application EXE, source EXE path, and installer output directory are derived from General Config and are read-only here.</label>
+                                                                <label>The application EXE, source EXE path, and installer output directory are derived from Package Application and are read-only here.</label>
                                                             </object>
                                                         </object>
                                                         <object class="sizeritem">
@@ -712,7 +713,7 @@
                                                                     <border>0</border>
                                                                     <flag>wxALIGN_CENTER_VERTICAL</flag>
                                                                     <object class="wxStaticText" name="iss_lbl_publisher" base="EditStaticText">
-                                                                        <label>Publisher</label>
+                                                                        <label>Publisher override (optional)</label>
                                                                     </object>
                                                                 </object>
                                                                 <object class="sizeritem">
@@ -720,7 +721,7 @@
                                                                     <border>0</border>
                                                                     <flag>wxEXPAND</flag>
                                                                     <object class="wxTextCtrl" name="iss_app_publisher" base="EditTextCtrl">
-                                                                        <value>Your Name or Organization</value>
+                                                                        <value></value>
                                                                     </object>
                                                                 </object>
                                                                 <object class="sizeritem">
@@ -772,7 +773,7 @@
                                                                     <flag>wxEXPAND</flag>
                                                                     <object class="wxTextCtrl" name="iss_app_exe" base="EditTextCtrl">
                                                                         <style>wxTE_READONLY</style>
-                                                                        <tooltip>Mirrors Executable Filename (EXE) from General Config.</tooltip>
+                                                                        <tooltip>Mirrors Executable Filename (EXE) from Package Application.</tooltip>
                                                                         <value>myprog.exe</value>
                                                                     </object>
                                                                 </object>
@@ -790,7 +791,7 @@
                                                                     <flag>wxEXPAND</flag>
                                                                     <object class="wxTextCtrl" name="iss_dist_exe_path" base="EditTextCtrl">
                                                                         <style>wxTE_READONLY</style>
-                                                                        <tooltip>Mirrors Built EXE Path from General Config. This file is copied into the installer.</tooltip>
+                                                                        <tooltip>Mirrors Built EXE Path from Package Application. This file is copied into the installer.</tooltip>
                                                                     </object>
                                                                 </object>
                                                                 <object class="sizeritem">
@@ -807,7 +808,7 @@
                                                                     <flag>wxEXPAND</flag>
                                                                     <object class="wxTextCtrl" name="iss_output_dir" base="EditTextCtrl">
                                                                         <style>wxTE_READONLY</style>
-                                                                        <tooltip>Mirrors Installer Output Directory (RELEASE) from General Config.</tooltip>
+                                                                        <tooltip>Mirrors Installer Output Directory (RELEASE) from Package Application.</tooltip>
                                                                     </object>
                                                                 </object>
                                                                 <object class="sizeritem">
@@ -862,41 +863,6 @@
                                                                             <choice>Per-user (PrivilegesRequired=lowest)</choice>
                                                                             <choice>All users (admin)</choice>
                                                                         </choices>
-                                                                    </object>
-                                                                </object>
-                                                                <object class="sizeritem">
-                                                                    <option>0</option>
-                                                                    <border>0</border>
-                                                                    <flag>wxALIGN_CENTER_VERTICAL</flag>
-                                                                    <object class="wxStaticText" name="label_2" base="EditStaticText">
-                                                                        <label>Inno Setup Compiler (ISCC.exe)</label>
-                                                                    </object>
-                                                                </object>
-                                                                <object class="sizeritem">
-                                                                    <option>1</option>
-                                                                    <border>0</border>
-                                                                    <flag>wxEXPAND</flag>
-                                                                    <object class="wxBoxSizer" name="iss_icon_row_copy" base="EditBoxSizer">
-                                                                        <orient>wxHORIZONTAL</orient>
-                                                                        <object class="sizeritem">
-                                                                            <option>1</option>
-                                                                            <border>0</border>
-                                                                            <flag>wxEXPAND</flag>
-                                                                            <object class="wxTextCtrl" name="text_iss_exe" base="EditTextCtrl">
-                                                                                <value>%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe</value>
-                                                                            </object>
-                                                                        </object>
-                                                                        <object class="sizeritem">
-                                                                            <option>0</option>
-                                                                            <border>6</border>
-                                                                            <flag>wxLEFT|wxEXPAND</flag>
-                                                                            <object class="wxButton" name="iss_btn_browse_exe" base="EditButton">
-                                                                                <events>
-                                                                                    <handler event="EVT_BUTTON">select_iss_exe</handler>
-                                                                                </events>
-                                                                                <label>Browse…</label>
-                                                                            </object>
-                                                                        </object>
                                                                     </object>
                                                                 </object>
                                                             </object>
@@ -1329,6 +1295,9 @@
                                                     </object>
                                                 </object>
                                             </object>
+                                        </object>
+                                        <object class="wxPanel" name="inno_about_tab" base="EditPanel">
+                                            <style>wxTAB_TRAVERSAL</style>
                                         </object>
                                     </object>
                                 </object>

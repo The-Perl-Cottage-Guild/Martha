@@ -8,8 +8,17 @@
 use strict;
 use warnings;
 
-# Creating an example only copies files. Handle it before loading the GUI.
+# These commands do not need to load the GUI.
 BEGIN {
+    if (@ARGV && $ARGV[0] eq '--signing-helper') {
+        die "Usage: martha --signing-helper\n" unless @ARGV == 1;
+        require File::ShareDir;
+        require File::Spec;
+        my $script = File::Spec->catfile(File::ShareDir::dist_dir('App-Martha'), 'Sign-Application.ps1');
+        die "Martha signing helper is missing: $script\n" unless -f $script;
+        print "$script\n";
+        exit 0;
+    }
     if (@ARGV && $ARGV[0] eq '--set-exe-icon') {
         die "Usage: martha --set-exe-icon APPLICATION.exe ICON.ico\n" unless @ARGV == 3;
         require App::Martha::ExeIcon;
@@ -95,7 +104,7 @@ sub new {
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "File");
     $wxglade_tmp_menu = Wx::Menu->new();
     $self->{menu_preferences} = $wxglade_tmp_menu->Append(wxID_ANY, "Preferences...", "");
-    $self->{menu_environment} = $wxglade_tmp_menu->Append(wxID_ANY, "Select PGDEM Environment\N{U+2026}", "");
+    $self->{menu_environment} = $wxglade_tmp_menu->Append(wxID_ANY, "Select Perl Environment\N{U+2026}", "");
     $self->{menu_environment_details} = $wxglade_tmp_menu->Append(wxID_ANY, "Environment Details...", "");
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "Config");
     $wxglade_tmp_menu = Wx::Menu->new();
@@ -118,11 +127,11 @@ sub new {
     $self->{sizer_1}->Add($self->{notebook_1}, 1, wxEXPAND, 0);
 
     $self->{general_config_tab} = Wx::Panel->new($self->{notebook_1}, wxID_ANY);
-    $self->{notebook_1}->AddPage($self->{general_config_tab}, "General Config");
+    $self->{notebook_1}->AddPage($self->{general_config_tab}, "Package Application");
 
     $self->{general_config_sizer} = Wx::BoxSizer->new(wxVERTICAL);
 
-    my $general_config_help = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Select the Perl source once, then define the shared build output, executable name, release output, and DLL directory used by every tab.");
+    my $general_config_help = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Package a wxPerl application for Windows.");
     $general_config_help->SetFont(Wx::Font->new(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, 0, ""));
     $self->{general_config_sizer}->Add($general_config_help, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
 
@@ -222,7 +231,7 @@ sub new {
     $self->{makefile_btn_browse_release} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Browse\N{U+2026}");
     $self->{makefile_release_row}->Add($self->{makefile_btn_browse_release}, 0, wxEXPAND|wxLEFT, 6);
 
-    my $general_helper_note = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "General Config is authoritative: DIST + EXE determines the built application, and RELEASE determines where the installer is written. Other tabs display these values but do not redefine them.");
+    my $general_helper_note = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Package Application is authoritative: DIST + EXE determines the built application, and RELEASE determines where the installer is written. Other tabs display these values but do not redefine them.");
     $self->{general_config_sizer}->Add($general_helper_note, 0, wxALL|wxEXPAND, 8);
 
     $self->{general_config_sizer}->Add(10, 10, 1, wxEXPAND, 0);
@@ -232,7 +241,7 @@ sub new {
 
     $self->{makefile_main_sizer} = Wx::BoxSizer->new(wxVERTICAL);
 
-    my $makefile_tab_help = Wx::StaticText->new($self->{makefile_tab}, wxID_ANY, "Generate, load, save, and run the Makefile using General Config as the single source of build paths and executable naming.");
+    my $makefile_tab_help = Wx::StaticText->new($self->{makefile_tab}, wxID_ANY, "Generate, load, save, and run the Makefile using Package Application as the single source of build paths and executable naming.");
     $makefile_tab_help->SetFont(Wx::Font->new(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, 0, ""));
     $self->{makefile_main_sizer}->Add($makefile_tab_help, 0, wxALL|wxEXPAND, 8);
 
@@ -252,7 +261,7 @@ sub new {
     $self->{makefile_target_grid}->Add($makefile_summary_lbl_target, 0, wxALIGN_CENTER_VERTICAL, 0);
 
     $self->{makefile_target_summary} = Wx::TextCtrl->new($self->{makefile_tab}, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
-    $self->{makefile_target_summary}->SetToolTip("Mirrors Built EXE Path from General Config.");
+    $self->{makefile_target_summary}->SetToolTip("Mirrors Built EXE Path from Package Application.");
     $self->{makefile_target_grid}->Add($self->{makefile_target_summary}, 1, wxEXPAND, 0);
 
     $self->{makefile_action_row} = Wx::BoxSizer->new(wxHORIZONTAL);
@@ -273,7 +282,7 @@ sub new {
     $self->{makefile_action_row}->Add($self->{button_2}, 0, wxEXPAND|wxLEFT, 6);
 
     $self->{button_5} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Test EXE");
-    $self->{button_5}->SetToolTip("Runs the Built EXE Path derived from Build Output Directory (DIST) and Executable Filename (EXE) on General Config.");
+    $self->{button_5}->SetToolTip("Runs the Built EXE Path derived from Build Output Directory (DIST) and Executable Filename (EXE) on Package Application.");
     $self->{makefile_action_row}->Add($self->{button_5}, 0, wxEXPAND|wxLEFT, 6);
 
     my $makefile_preview_title = Wx::StaticText->new($self->{makefile_tab}, wxID_ANY, "Makefile / Build Output");
@@ -319,7 +328,7 @@ sub new {
     my $iss_line_1 = Wx::StaticLine->new($self->{inno_setup_tab}, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0);
     $self->{iss_left_sizer}->Add($iss_line_1, 0, wxEXPAND|wxTOP, 6);
 
-    my $iss_shared_values_note = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "The application EXE, source EXE path, and installer output directory are derived from General Config and are read-only here.");
+    my $iss_shared_values_note = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "The application EXE, source EXE path, and installer output directory are derived from Package Application and are read-only here.");
     $self->{iss_left_sizer}->Add($iss_shared_values_note, 0, wxBOTTOM|wxEXPAND|wxTOP, 6);
 
     $self->{iss_form_grid} = Wx::FlexGridSizer->new(0, 2, 6, 8);
@@ -337,10 +346,10 @@ sub new {
     $self->{iss_app_version} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "1.0.0");
     $self->{iss_form_grid}->Add($self->{iss_app_version}, 1, wxEXPAND, 0);
 
-    my $iss_lbl_publisher = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Publisher");
+    my $iss_lbl_publisher = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Publisher override (optional)");
     $self->{iss_form_grid}->Add($iss_lbl_publisher, 0, wxALIGN_CENTER_VERTICAL, 0);
 
-    $self->{iss_app_publisher} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "Your Name or Organization");
+    $self->{iss_app_publisher} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "");
     $self->{iss_form_grid}->Add($self->{iss_app_publisher}, 1, wxEXPAND, 0);
 
     my $iss_lbl_appid = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "AppId (GUID)");
@@ -359,21 +368,21 @@ sub new {
     $self->{iss_form_grid}->Add($iss_lbl_exe, 0, wxALIGN_CENTER_VERTICAL, 0);
 
     $self->{iss_app_exe} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "myprog.exe", wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
-    $self->{iss_app_exe}->SetToolTip("Mirrors Executable Filename (EXE) from General Config.");
+    $self->{iss_app_exe}->SetToolTip("Mirrors Executable Filename (EXE) from Package Application.");
     $self->{iss_form_grid}->Add($self->{iss_app_exe}, 1, wxEXPAND, 0);
 
     my $iss_lbl_dist_exe = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Source EXE to Package");
     $self->{iss_form_grid}->Add($iss_lbl_dist_exe, 0, wxALIGN_CENTER_VERTICAL, 0);
 
     $self->{iss_dist_exe_path} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
-    $self->{iss_dist_exe_path}->SetToolTip("Mirrors Built EXE Path from General Config. This file is copied into the installer.");
+    $self->{iss_dist_exe_path}->SetToolTip("Mirrors Built EXE Path from Package Application. This file is copied into the installer.");
     $self->{iss_form_grid}->Add($self->{iss_dist_exe_path}, 1, wxEXPAND, 0);
 
     my $iss_lbl_outputdir = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Installer Output Directory");
     $self->{iss_form_grid}->Add($iss_lbl_outputdir, 0, wxALIGN_CENTER_VERTICAL, 0);
 
     $self->{iss_output_dir} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
-    $self->{iss_output_dir}->SetToolTip("Mirrors Installer Output Directory (RELEASE) from General Config.");
+    $self->{iss_output_dir}->SetToolTip("Mirrors Installer Output Directory (RELEASE) from Package Application.");
     $self->{iss_form_grid}->Add($self->{iss_output_dir}, 1, wxEXPAND, 0);
 
     my $iss_lbl_outputbase = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Installer Base Filename");
@@ -396,18 +405,6 @@ sub new {
     $self->{iss_install_scope} = Wx::Choice->new($self->{inno_setup_tab}, wxID_ANY, wxDefaultPosition, wxDefaultSize, ["Per-user (PrivilegesRequired=lowest)", "All users (admin)"], );
     $self->{iss_install_scope}->SetSelection(0);
     $self->{iss_form_grid}->Add($self->{iss_install_scope}, 1, wxEXPAND, 0);
-
-    my $label_2 = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Inno Setup Compiler (ISCC.exe)");
-    $self->{iss_form_grid}->Add($label_2, 0, wxALIGN_CENTER_VERTICAL, 0);
-
-    $self->{iss_icon_row_copy} = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{iss_form_grid}->Add($self->{iss_icon_row_copy}, 1, wxEXPAND, 0);
-
-    $self->{text_iss_exe} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "%LOCALAPPDATA%\\Programs\\Inno Setup 6\\ISCC.exe");
-    $self->{iss_icon_row_copy}->Add($self->{text_iss_exe}, 1, wxEXPAND, 0);
-
-    $self->{iss_btn_browse_exe} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Browse\N{U+2026}");
-    $self->{iss_icon_row_copy}->Add($self->{iss_btn_browse_exe}, 0, wxEXPAND|wxLEFT, 6);
 
     my $iss_lbl_options = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "Options");
     $self->{iss_left_sizer}->Add($iss_lbl_options, 0, wxEXPAND|wxTOP, 8);
@@ -555,6 +552,9 @@ sub new {
     $self->{preview_header} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
     $self->{row_header}->Add($self->{preview_header}, 0, wxLEFT, 6);
 
+    $self->{inno_about_tab} = Wx::Panel->new($self->{inno_pages}, wxID_ANY);
+    $self->{inno_pages}->AddPage($self->{inno_about_tab}, "About");
+
     $self->{branding_tab}->SetSizer($self->{branding_sizer});
 
     $self->{iss_form_grid}->AddGrowableCol(1);
@@ -601,7 +601,6 @@ sub new {
     Wx::Event::EVT_BUTTON($self, $self->{always_include_button}->GetId, $self->can('edit_always_include'));
     Wx::Event::EVT_BUTTON($self, $self->{copy_output_button}->GetId, $self->can('copy_all_output'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_gen_guid}->GetId, $self->can('generate_iss_appid_guid'));
-    Wx::Event::EVT_BUTTON($self, $self->{iss_btn_browse_exe}->GetId, $self->can('select_iss_exe'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_generate}->GetId, $self->can('generate_iss_preview'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_save}->GetId, $self->can('save_iss_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_6}->GetId, $self->can('load_iss_file'));
@@ -626,7 +625,7 @@ sub new {
     # BEGIN custom code (safe from wxGlade overwrites)
     # -------------------------
 
-    # Runtime/project state.  The General Config tab is the sole owner of
+    # Runtime/project state.  The Package Application tab is the sole owner of
     # source, DIST, EXE, and RELEASE.  The Makefile and Inno Setup tabs only
     # mirror values derived from those canonical fields.
     $self->{_iss_seeded_from_script} = 0;
@@ -669,6 +668,7 @@ sub new {
 
         my $p = _trim($win->{perl_script_path}->GetValue // '');
 
+        $win->_reset_run_exe_state();
         if ($p && -f $p) {
             $win->_compute_project_layout_from_script($p);
             $win->{_iss_pending_seed} = 1;
@@ -687,13 +687,6 @@ sub new {
             $win->_sync_derived_fields();
         }
 
-        $evt->Skip;
-    });
-
-    Wx::Event::EVT_TEXT($self, $self->{txt_cmd_io}, sub {
-        my ($win, $evt) = @_;
-        $win->_refresh_run_makefile_button_state();
-        $win->_reset_run_exe_state();
         $evt->Skip;
     });
 
@@ -719,7 +712,12 @@ sub new {
     # END custom code
     # -------------------------
 
+    $self->_add_package_actions();
     _rose_window($self);
+    $self->_init_inno_about();
+    $self->{iss_app_publisher}->SetToolTip(
+        'Leave blank to use the default publisher from Config > Preferences.'
+    );
     $self->{_saved_project_settings} = $self->_project_settings_signature();
     Wx::Event::EVT_CLOSE($self, sub {
         my ($win, $evt) = @_;
@@ -793,6 +791,126 @@ sub _message_box {
     return $responses{$result} // wxCANCEL;
 }
 
+# The packaging controls share the generated tabs' state and handlers.
+sub _add_package_actions {
+    my ($self) = @_;
+    my $tab = $self->{general_config_tab};
+    my $layout = $self->{general_config_sizer};
+    my $version_row = Wx::BoxSizer->new(wxHORIZONTAL);
+    $version_row->Add(Wx::StaticText->new($tab, wxID_ANY, 'Application version'), 0, wxALIGN_CENTER_VERTICAL|wxRIGHT, 8);
+    my $version = Wx::TextCtrl->new($tab, wxID_ANY, $self->{iss_app_version}->GetValue);
+    $version_row->Add($version, 0);
+    $layout->Add($version_row, 0, wxALL, 8);
+    Wx::Event::EVT_TEXT($self, $version, sub {
+        $self->{iss_app_version}->ChangeValue($version->GetValue);
+    });
+    Wx::Event::EVT_TEXT($self, $self->{iss_app_version}, sub {
+        $version->ChangeValue($self->{iss_app_version}->GetValue);
+    });
+
+    my $actions = Wx::BoxSizer->new(wxHORIZONTAL);
+    for my $action (
+        ['package_test_source', 'Test Source', sub { $self->_test_project_source() }],
+        ['package_build', 'Build EXE', sub { $self->_build_project_exe() }],
+        ['package_test_exe', 'Test EXE', sub { $self->run_exe_file() }],
+        ['package_zip', 'Create Portable ZIP', sub { $self->_export_portable_zip() }],
+        ['package_installer', 'Build Installer', sub {
+            $self->{notebook_1}->SetSelection(TAB_INNO);
+            $self->{inno_pages}->SetSelection(0);
+            $self->compile_iss_file();
+            $self->{notebook_1}->SetSelection(TAB_GENERAL);
+        }],
+        ['package_output_folder', 'Open Output Folder', sub {
+            my $dir = $self->_configured_release_path();
+            die "Build a ZIP or installer first.\n" unless $dir && -d $dir;
+            require Win32;
+            Win32::ShellExecute('open', $dir, '', '', 1)
+                or die "Could not open $dir.\n";
+        }],
+    ) {
+        my ($key, $label, $run) = @$action;
+        my $button = $self->{$key} = Wx::Button->new($tab, wxID_ANY, $label);
+        $actions->Add($button, 0, wxRIGHT, 6);
+        Wx::Event::EVT_BUTTON($self, $button, sub {
+            eval { $run->(); 1 } or do {
+                my $error = $@;
+                $self->_append_io($error);
+                _message_box($error, $label, wxOK | wxICON_ERROR, $self);
+            };
+        });
+    }
+    $layout->Add($actions, 0, wxLEFT|wxRIGHT|wxBOTTOM, 8);
+    $self->{package_output} = Wx::TextCtrl->new($tab, wxID_ANY, '',
+        wxDefaultPosition, wxDefaultSize, wxTE_READONLY|wxTE_MULTILINE);
+    $layout->Add($self->{package_output}, 1, wxEXPAND|wxALL, 8);
+    $self->_set_run_exe_button_state(0);
+}
+
+sub _test_project_source {
+    my ($self) = @_;
+    my $script = Cwd::abs_path($self->{perl_script_path}->GetValue // '');
+    die "Select an existing Perl entry script.\n" unless $script && -f $script;
+    require App::Martha::Dependencies;
+    my $root = App::Martha::Dependencies::application_root($self->_project_root_path(), $script);
+    my ($env) = $self->_dependency_environment();
+    my $lib = File::Spec->catdir($root, 'lib');
+    my $command = _dependency_command($env, $root, (-d $lib ? ('-I', $lib) : ()), $script);
+    my $queue = $self->{_q};
+    $self->_append_io("[source] $env->{perl}\n[source] $script\n");
+    threads->create(sub {
+        my ($cmd, $output) = @_;
+        local @ENV{qw(PERLLIB PERL_LOCAL_LIB_ROOT)};
+        delete @ENV{qw(PERLLIB PERL_LOCAL_LIB_ROOT)};
+        if (open my $pipe, "$cmd 2>&1 |") {
+            $output->enqueue($_) while <$pipe>;
+            close $pipe;
+            $output->enqueue("[source done] exit_code=" . ($? >> 8) . "\n");
+        } else {
+            $output->enqueue("[source] Could not start Perl: $!\n");
+        }
+    }, $command, $queue)->detach();
+}
+
+sub _build_project_exe {
+    my ($self) = @_;
+    die "A build is already running.\n" if $self->{_build_in_progress};
+    die "Select an existing Perl entry script.\n" unless -f $self->{perl_script_path}->GetValue;
+    if ($self->{_makefile_saved_path}) {
+        return $self->run_makefile_file();
+    }
+    $self->run_pp_autolink();
+    $self->{_run_after_scan} = 1 if $self->{_build_in_progress};
+}
+
+sub _export_portable_zip {
+    my ($self) = @_;
+    my $exe = $self->_built_exe_path();
+    die "Build the EXE first.\n" unless $self->{_makefile_has_run} && $exe && -f $exe;
+    my $version = _trim($self->{iss_app_version}->GetValue);
+    die "Enter a version such as 1.0.0.\n" unless $version =~ /\A[0-9]+(?:\.[0-9]+)*\z/;
+    my $release = $self->_configured_release_path();
+    die "Choose an output folder.\n" unless $release;
+    require File::Path;
+    File::Path::make_path($release);
+    my $filename = File::Basename::basename($exe);
+    (my $name = $filename) =~ s/\.exe\z//i;
+    my $path = File::Spec->catfile($release, "$name-$version-portable.zip");
+    require Archive::Zip;
+    require Fcntl;
+    my $zip = Archive::Zip->new;
+    $zip->addFile($exe, $filename) or die "Could not add $exe to the ZIP.\n";
+    sysopen my $file, $path, Fcntl::O_WRONLY() | Fcntl::O_CREAT() | Fcntl::O_EXCL()
+        or die "Could not create $path: $!\n";
+    binmode $file;
+    my $written = eval { $zip->writeToFileHandle($file, 0) == Archive::Zip::AZ_OK() };
+    my $closed = close $file;
+    unless ($written && $closed) {
+        unlink $path;
+        die "Could not finish writing $path.\n";
+    }
+    $self->_append_io("[zip] $path\n");
+}
+
 sub _append_io {
     my ($self, $text) = @_;
     return unless defined $text && length $text;
@@ -800,6 +918,10 @@ sub _append_io {
 
     $self->{txt_cmd_io}->AppendText($text);
     $self->{txt_cmd_io}->ShowPosition($self->{txt_cmd_io}->GetLastPosition);
+    if (my $output = $self->{package_output}) {
+        $output->AppendText($text);
+        $output->ShowPosition($output->GetLastPosition);
+    }
 }
 
 sub _change_control_value {
@@ -1006,6 +1128,7 @@ sub _set_run_exe_button_state {
 
     $enabled = $enabled ? 1 : 0;
     $self->{button_5}->Enable($enabled);
+    $_->Enable($enabled) for grep { defined } @{$self}{qw(package_test_exe package_zip package_installer)};
 }
 
 sub _reset_run_exe_state {
@@ -1052,9 +1175,11 @@ sub _drain_worker_queue {
                 $self->SetStatusText($self->{_scan_failed} ? $status : 'DLL scan complete.');
                 if (!$self->{_scan_failed} && $self->{_pending_makefile}) {
                     $self->{_scan_failed} = 1;
-                    $self->_save_generated_makefile();
+                    my $run = delete $self->{_run_after_scan};
+                    $self->run_makefile_file() if $self->_save_generated_makefile() && $run;
                 }
-                $self->{button_3}->Enable(1);
+                delete $self->{_run_after_scan};
+                $self->{button_3}->Enable(!$self->{_build_in_progress});
                 $self->_refresh_run_makefile_button_state();
                 next;
             }
@@ -1062,7 +1187,13 @@ sub _drain_worker_queue {
                 $self->_append_io("\n[make done] exit_code=$msg->{exit_code}\n");
                 $self->{_build_in_progress} = 0;
                 $self->{button_3}->Enable(1);
-                $self->_mark_makefile_run_complete($msg->{exit_code});
+                my $exit = $msg->{exit_code};
+                if (!$exit && (!$msg->{exe} || !-f $msg->{exe} || $msg->{exe} ne $self->_built_exe_path())) {
+                    $self->_append_io("[makefile] The expected EXE is unavailable or its path changed.\n");
+                    $exit = 1;
+                }
+                $self->_mark_makefile_run_complete($exit);
+                $self->_append_io("[makefile] EXE: $msg->{exe}\n") unless $exit;
                 $self->_refresh_run_makefile_button_state();
                 next;
             }
@@ -1143,23 +1274,24 @@ sub select_pcdem_environment {
     # wxGlade: MyFrame::select_pcdem_environment <event_handler>
     # end wxGlade
     my @env = eval { _pcdem_environments() };
-    my $message = $@ || 'Choose the Perl environment for this project.';
-    my @choices = ('Use the current Perl (manual setup)', map {
+    my $message = 'Choose the Perl environment for this project.';
+    my @choices = ('Use the current Strawberry Perl', map {
         my $ready = ref($_->{readiness}) eq 'HASH' && $_->{readiness}{packaging}
             ? 'packaging ready' : 'packaging tools incomplete';
         join(' | ', $_->{name} // $_->{id}, $ready, $_->{root} // '')
     } @env);
     my $dlg = _rose_window(Wx::SingleChoiceDialog->new($self, $message,
-        "PGDEM Environment", \@choices));
+        "Perl Environment", \@choices));
     my ($current) = grep { $env[$_]{id} eq ($self->{_pcdem_environment_id} // '') } 0 .. $#env;
     $dlg->SetSelection(defined $current ? $current + 1 : 0);
     if ($dlg->ShowModal == wxID_OK) {
         my $i = $dlg->GetSelection;
         my $choice = $i > 0 ? $env[$i - 1] : undef;
         $self->{_pcdem_environment_id} = $choice ? $choice->{id} : '';
+        $self->_reset_run_exe_state();
         $self->_show_pcdem_environment();
         $self->_sync_derived_fields();
-        $self->_append_io("[environment] " . ($choice ? $choice->{root} : 'Manual setup') . "\n");
+        $self->_append_io("[environment] " . ($choice ? $choice->{root} : $^X) . "\n");
         $self->_check_project_dependencies(-1) if -f $self->{perl_script_path}->GetValue;
     }
     $dlg->Destroy;
@@ -1167,27 +1299,142 @@ sub select_pcdem_environment {
 
 sub _use_current_pcdem {
     my ($self) = @_;
-    my $path_key = sub {
-        my $path = Cwd::abs_path($_[0] // '') // return '';
-        $path =~ tr{\\}{/};
-        return lc $path;
-    };
-    my $current = $path_key->($^X);
-    my ($match) = grep { $current && $current eq $path_key->($_->{perl}) }
-        eval { _pcdem_environments() };
-    $self->{_pcdem_environment_id} = $match ? $match->{id} : '';
+    $self->{_pcdem_environment_id} = '';
+    delete $self->{_standalone_environment};
     $self->_show_pcdem_environment();
+}
+
+sub _standalone_environment {
+    my ($self) = @_;
+    return $self->{_standalone_environment} if $self->{_standalone_environment};
+    require App::Martha::Strawberry;
+    my $env = App::Martha::Strawberry::layout($^X)
+        or die "Launch Martha from a Strawberry Perl environment.\n";
+    my $dir = File::Temp->newdir('martha-perl-XXXXXX', TMPDIR => 1);
+    my $probe = File::Spec->catfile("$dir", 'probe.pl');
+    open my $file, '>:raw', $probe or die "Cannot create the Perl probe: $!\n";
+    print {$file} App::Martha::Strawberry::probe_source();
+    close $file or die "Cannot save the Perl probe: $!\n";
+    my $command = _pcdem_command($env, 'perl', $probe);
+    my $json = qx{$command 2>NUL};
+    die "Could not probe $env->{perl} (exit " . ($? >> 8) . ").\n" if $?;
+    my $result = eval { JSON::PP::decode_json($json) };
+    die "The Perl probe did not return a valid environment.\n" unless ref($result) eq 'HASH';
+    my $reported = Cwd::abs_path($result->{perl} // '') // '';
+    my $expected = $env->{perl};
+    tr{\\}{/} for ($reported, $expected);
+    die "The probe ran under $reported instead of $expected.\n" unless lc($reported) eq lc($expected);
+    $env->{name} = 'Strawberry Perl';
+    $env->{edition} = $result->{pdlVersion} ? 'PDL available'
+        : $result->{pdlError} ? 'PDL failed to load' : 'PDL absent';
+    $env->{nativeModules}{Wx} = {version => $result->{wxVersion}, xsPath => $result->{wxXs}};
+    push @{$env->{dllSearchDirs}}, map { File::Spec->catdir($result->{alienPrefix}, $_) } qw(lib bin)
+        if $result->{alienPrefix};
+    %$env = (%$env, %$result, perl => $env->{perl});
+    return $self->{_standalone_environment} = $env;
+}
+
+sub _inno_bundle {
+    my $share = eval {
+        require File::ShareDir;
+        File::ShareDir::dist_dir('App-Martha');
+    };
+    return unless $share;
+    my $root = File::Spec->catdir($share, 'inno-setup');
+    my $metadata = File::Spec->catfile($root, 'bundle.json');
+    my $compiler = File::Spec->catfile($root, 'ISCC.exe');
+    my $license = File::Spec->catfile($root, 'LICENSE.TXT');
+    return unless -f $compiler && -f $license;
+    open my $input, '<:raw', $metadata or return;
+    local $/;
+    my $bundle = eval { JSON::PP::decode_json(<$input>) };
+    return unless ref $bundle eq 'HASH' && ($bundle->{version} // '') =~ /\A\d+\.\d+\.\d+\z/;
+    return { version => $bundle->{version}, compiler => $compiler, license => $license };
+}
+
+sub _valid_inno_compiler {
+    my ($path) = @_;
+    return File::Spec->file_name_is_absolute($path) && $path =~ m{(?:[/\\])ISCC\.exe\z}i && -f $path;
+}
+
+sub _selected_inno_compiler {
+    my $override = _trim(_preferences_config()->Read('ISCC', ''));
+    if (length $override) {
+        die "The Inno Setup compiler override could not be found:\n$override\n\nUpdate it in Config > Preferences or clear it to use automatic selection."
+            unless _valid_inno_compiler($override);
+        return ($override, 'Preferences override');
+    }
+    my $bundle = _inno_bundle();
+    return ($bundle->{compiler}, "bundled Inno Setup $bundle->{version}") if $bundle;
+    my $compiler = _detect_inno_compiler();
+    return $compiler ? ($compiler, 'detected Windows installation') : ();
+}
+
+sub _init_inno_about {
+    my ($self) = @_;
+    my $bundle = _inno_bundle();
+    if (!$bundle) {
+        $self->{inno_pages}->DeletePage($self->{inno_pages}->GetPageCount - 1);
+        return;
+    }
+
+    my $tab = $self->{inno_about_tab};
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $title = Wx::StaticText->new($tab, wxID_ANY, "Bundled Inno Setup $bundle->{version}");
+    $layout->Add($title, 0, wxALL, 12);
+    my $text = $self->_read_text_file($bundle->{license});
+    for my $line (grep { /Copyright .* (?:Jordan Russell|Martijn Laan)\./ } split /\r?\n/, $text) {
+        $layout->Add(Wx::StaticText->new($tab, wxID_ANY, $line), 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
+    }
+    $layout->Add(Wx::HyperlinkCtrl->new($tab, wxID_ANY, 'Inno Setup website',
+        'https://jrsoftware.org/inno-setup/'), 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
+    my $button = Wx::Button->new($tab, wxID_ANY, 'View License');
+    $layout->Add($button, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
+    Wx::Event::EVT_BUTTON($tab, $button->GetId, sub { $self->_show_inno_license($bundle->{license}); });
+    $tab->SetSizer($layout);
+}
+
+sub _show_inno_license {
+    my ($self, $path) = @_;
+    my $text = $self->_read_text_file($path);
+    if (!length $text) {
+        _message_box("Could not read $path.", 'Inno Setup license', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Inno Setup License',
+        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $license = Wx::TextCtrl->new($dialog, wxID_ANY, $text, wxDefaultPosition, [700, 390],
+        wxTE_MULTILINE | wxTE_READONLY);
+    $layout->Add($license, 1, wxALL | wxEXPAND, 10);
+    $layout->Add($dialog->CreateButtonSizer(wxOK), 0, wxALL | wxEXPAND, 10);
+    $dialog->SetSizerAndFit($layout);
+    $dialog->ShowModal;
+    $dialog->Destroy;
+}
+
+sub _detect_inno_compiler {
+    for my $base ($ENV{LOCALAPPDATA}, $ENV{'ProgramFiles(x86)'}, $ENV{ProgramFiles}) {
+        next unless defined $base && length $base;
+        $base = File::Spec->catdir($base, 'Programs') if $base eq ($ENV{LOCALAPPDATA} // '');
+        for my $version (6, 7) {
+            my $path = File::Spec->catfile($base, "Inno Setup $version", 'ISCC.exe');
+            return $path if -f $path;
+        }
+    }
+    return;
 }
 
 sub _show_pcdem_environment {
     my ($self) = @_;
     my $id = $self->{_pcdem_environment_id} // '';
     my ($entry) = $id ? grep { $_->{id} eq $id } eval { _pcdem_environments() } : ();
+    $entry = eval { $self->_standalone_environment() } unless $id;
     my $description = $id ? 'Saved PGDEM environment unavailable' : "Current Perl $^V";
     if ($entry) {
         my $wx = ref($entry->{nativeModules}) eq 'HASH'
             && ref($entry->{nativeModules}{Wx}) eq 'HASH' ? $entry->{nativeModules}{Wx}{version} : '';
-        if (!$wx) {
+        if (!$wx && $id) {
             my $path = File::Spec->catfile($entry->{root}, 'pcdem-environment.json');
             my $receipt = eval { JSON::PP::decode_json($self->_read_text_file($path)) };
             $wx = $receipt->{observed}{wx} if $receipt && ref($receipt->{observed}) eq 'HASH';
@@ -1196,28 +1443,9 @@ sub _show_pcdem_environment {
             $entry->{name}, $entry->{perlVersion} ? "Perl $entry->{perlVersion}" : '', $wx ? "wxPerl $wx" : '');
         $self->{makefile_cbin}->ChangeValue($entry->{toolchainBin} // '');
     }
-    my $prefs = Wx::FileConfig->new('Martha', 'PerlCommunity.org');
-    my $default = $prefs->Read('ISCC', '');
-    my $compiler = -f $default ? $default : _pcdem_inno_compiler();
-    my $configured = _expand_env_vars_windows($self->{text_iss_exe}->GetValue);
-    $self->{text_iss_exe}->ChangeValue($compiler) if $compiler && !-f $configured;
     $self->{environment_summary}->SetLabel($description);
     $self->{environment_summary}->SetToolTip($description);
     $self->{panel_1}->Layout();
-}
-
-sub _pcdem_inno_compiler {
-    return unless length($ENV{LOCALAPPDATA} // '');
-    my $file = File::Spec->catfile($ENV{LOCALAPPDATA}, 'PCDEM', 'martha-readiness.json');
-    open my $fh, '<:raw', $file or return;
-    my $json = do { local $/; <$fh> };
-    close $fh;
-    my $data = eval { JSON::PP::decode_json($json) };
-    return unless ref($data) eq 'HASH' && ($data->{schemaVersion} // '') eq '1'
-        && ref($data->{innoSetup}) eq 'HASH' && ($data->{innoSetup}{status} // '') eq 'found';
-    my $path = $data->{innoSetup}{path} // '';
-    return $path if $path =~ m{(?:^|[/\\])ISCC[.]exe\z}i
-        && File::Spec->file_name_is_absolute($path) && -f $path;
 }
 
 sub _pcdem_arg {
@@ -1230,7 +1458,19 @@ sub _pcdem_arg {
 sub _pcdem_build_environment {
     my ($self) = @_;
     my $id = $self->{_pcdem_environment_id} // '';
-    return undef if $id eq '';
+    if ($id eq '') {
+        my $env = $self->_standalone_environment();
+        die "Wx and Alien::wxWidgets must load from $env->{perl}.\n" . ($env->{wxError} // '')
+            unless $env->{wxVersion} && $env->{alienVersion};
+        my %providers = (gmake => 'Strawberry Perl', pp => 'PAR::Packer',
+            pp_autolink => 'App::PP::Autolink', wxpar => 'Wx::Perl::Packager');
+        for my $tool (sort keys %providers) {
+            my $path = $env->{tools}{$tool};
+            die "Missing $tool in $env->{root}. Install it from $providers{$tool} in this Perl environment.\n"
+                unless $path && _pcdem_inside($env->{root}, $path);
+        }
+        return $env;
+    }
     my ($env) = grep { $_->{id} eq $id } _pcdem_environments();
     die "The selected PCDEM environment is unavailable. Choose another from the File menu.\n" unless $env;
     die "Finish installing wxPerl and Martha packaging tools in PCDEM before building.\n"
@@ -1261,10 +1501,19 @@ sub _pcdem_inside {
 sub _pcdem_command {
     my ($env, $tool, @args) = @_;
     my $file = $env->{tools}{$tool};
-    my $invoke = $file =~ /\.(?:cmd|bat)\z/i ? 'call ' : '';
-    return 'set "NoDefaultCurrentDirectoryInExePath=1" && set "PERLLIB=" && call ' .
-        _pcdem_arg($env->{activation}) . ' && ' . $invoke .
-        join(' ', map { _pcdem_arg($_) } ($file, @args));
+    my @command = ($file, @args);
+    unshift @command, $env->{perl} if $env->{standalone} && $tool =~ /\A(?:pp|pp_autolink|wxpar)\z/;
+    my $setup = 'set "NoDefaultCurrentDirectoryInExePath=1" && set "PERLLIB=" && ';
+    if ($env->{activation}) {
+        my $argument = $env->{standalone} ? ' /SETENV' : '';
+        $setup .= 'call ' . _pcdem_arg($env->{activation}) . $argument . ' && ';
+    } elsif ($env->{standalone}) {
+        _pcdem_arg($_) for @{$env->{dllSearchDirs}};
+        $setup .= 'set "PATH=' . join(';', @{$env->{dllSearchDirs}}) . ';%PATH%" && ';
+    }
+    $setup .= 'set "PERL5LIB=" && set "PERL5OPT=" && ' if $env->{standalone};
+    my $invoke = $command[0] =~ /\.(?:cmd|bat)\z/i ? 'call ' : '';
+    return $setup . $invoke . join(' ', map { _pcdem_arg($_) } @command);
 }
 
 sub _apply_safe_default_paths {
@@ -1404,10 +1653,16 @@ sub _seed_iss_fields_from_script {
     my $base = File::Basename::basename($script_abs);
     $base =~ s/\.(?:pl|pm)\z//i;
 
+    if (!_trim($self->{iss_app_name}->GetValue) || $self->{iss_app_name}->GetValue eq 'My Program') {
+        $self->{iss_app_name}->ChangeValue($base);
+    }
+
     if (!$self->{_iss_seeded_from_script} && $self->{iss_output_base}) {
         my $current = _trim($self->{iss_output_base}->GetValue);
         if (!$current || $current eq 'myprog-setup') {
-            $self->{iss_output_base}->ChangeValue($base . '-setup');
+            my $version = _trim($self->{iss_app_version}->GetValue);
+            my $suffix = $version =~ /\A[0-9][0-9.]*\z/ ? "-$version" : '';
+            $self->{iss_output_base}->ChangeValue($base . $suffix . '-setup');
         }
     }
 
@@ -1580,7 +1835,7 @@ sub _load_iss_into_form {
         ? File::Basename::dirname($path)
         : ($self->_project_root_path() || '');
 
-    # Loading an ISS updates the canonical General Config fields rather than
+    # Loading an ISS updates the canonical Package Application fields rather than
     # creating competing editable copies on the Inno tab.
     if (exists $vals{dist_exe_path}) {
         my $built = _resolve_path_from_base($iss_dir, $vals{dist_exe_path});
@@ -1755,7 +2010,6 @@ sub _project_state_hash {
             desktop_icon  => ($self->{iss_chk_desktop_icon}->GetValue ? 1 : 0),
             launch_after  => ($self->{iss_chk_launch}->GetValue ? 1 : 0),
             kill_running  => ($self->{iss_chk_kill_running}->GetValue ? 1 : 0),
-            iss_exe       => ($self->{text_iss_exe}->GetValue // ''),
         },
     };
 }
@@ -1788,7 +2042,7 @@ sub _apply_project_state {
     my $exe     = $make->{exe}     // '';
 
     # Version 1/2 projects may contain duplicate path values under iss_fields.
-    # Import them only when the canonical General Config value is absent.
+    # Import them only when the canonical Package Application value is absent.
     $exe ||= $iss->{app_exe} // '';
 
     my $legacy_iss_base = _trim($data->{iss_saved_path})
@@ -1845,7 +2099,6 @@ sub _apply_project_state {
     $self->{iss_chk_kill_running}->SetValue(0);
     $self->_append_io("[installer] Review the older project's force-close setting before regenerating.\n")
         if $iss->{kill_running};
-    $self->{text_iss_exe}->SetValue($iss->{iss_exe} // '');
 
     my $makefile_text = $data->{makefile_text} // '';
     my $txt_cmd_io = exists $data->{txt_cmd_io}
@@ -1870,6 +2123,7 @@ sub _apply_project_state {
     $self->_show_pcdem_environment();
 
     $self->_set_preview_text($data->{iss_preview_text} // '');
+    $self->{package_output}->ChangeValue($self->{txt_cmd_io}->GetValue) if $self->{package_output};
     $self->_append_io("[installer] The older project enabled force close. Review the existing preview or regenerate it.\n")
         if $iss->{kill_running};
     $self->_sync_derived_fields();
@@ -1898,7 +2152,10 @@ sub _apply_project_state {
         ($tab, $installer_tab) = (TAB_INNO, 1) if $tab == 4;
         $tab = TAB_GENERAL if $tab == 3;
     }
-    $self->{inno_pages}->SetSelection($installer_tab == 1 ? 1 : 0);
+    $self->{inno_pages}->SetSelection(
+        $installer_tab =~ /\A[012]\z/ && $installer_tab < $self->{inno_pages}->GetPageCount
+            ? $installer_tab : 0
+    );
     if (defined($tab) && $self->{notebook_1}) {
         my $count = $self->{notebook_1}->GetPageCount;
         $self->{notebook_1}->SetSelection($tab)
@@ -2097,7 +2354,7 @@ sub _copy_text {
 sub _dependency_environment {
     my ($self) = @_;
     my $id = $self->{_pcdem_environment_id};
-    return ({ perl => $^X, edition => 'Unknown', name => 'Current Perl' }) unless $id;
+    return ($self->_standalone_environment()) unless $id;
     my ($env) = grep { $_->{id} eq $id } _pcdem_environments();
     die "The selected PGDEM environment is unavailable. Choose an environment under Config.\n" unless $env;
     for my $key (qw(perl activation)) {
@@ -2130,7 +2387,7 @@ sub _dependency_command {
         return join ' ', map { my $v = $_; $v =~ s/'/'"'"'/g; "'$v'" } ($env->{perl}, @args);
     }
     my %target = (%$env, tools => { perl => $env->{perl} });
-    my $run = $env->{activation} ? _pcdem_command(\%target, 'perl', @args)
+    my $run = ($env->{activation} || $env->{standalone}) ? _pcdem_command(\%target, 'perl', @args)
         : join ' ', map { _pcdem_arg($_) } ($env->{perl}, @args);
     return 'cd /d ' . _pcdem_arg($cwd) . ' && set "PERL5OPT=" && set "PERL5LIB=" && ' . $run;
 }
@@ -2138,8 +2395,9 @@ sub _dependency_command {
 sub _probe_project_dependencies {
     my ($env, $root, $entry, @package_modules) = @_;
     require App::Martha::Dependencies;
-    my $requirements = App::Martha::Dependencies::requirements($root, $entry);
-    $requirements->{$_} //= '0' for @package_modules;
+    my ($requirements, $local) = App::Martha::Dependencies::requirements($root, $entry);
+    my %local = map { $_->{module} => 1 } @$local;
+    $requirements->{$_} //= '0' for grep { !$local{$_} } @package_modules;
     my $dir = File::Temp->newdir('martha-deps-XXXXXX', TMPDIR => 1);
     my ($probe, $input, $output) = map { File::Spec->catfile("$dir", $_) } qw(probe.pl modules.json result.json);
     for my $file ([$probe, App::Martha::Dependencies::probe_source()], [$input, JSON::PP::encode_json($requirements)]) {
@@ -2154,7 +2412,7 @@ sub _probe_project_dependencies {
     my $checks = JSON::PP::decode_json(do { local $/; <$fh> });
     close $fh;
     die "Perl dependency probe failed (exit $exit).\n$log" if $exit;
-    return { checks => $checks, log => $log };
+    return { checks => [@$local, @$checks], log => $log };
 }
 
 sub _check_project_dependencies {
@@ -2165,16 +2423,18 @@ sub _check_project_dependencies {
         return;
     }
     my ($env) = eval { $self->_dependency_environment() };
+    my $after_install = defined $result;
     $result //= $env ? $self->_run_dependency_task('Checking Project Dependencies',
         \&_probe_project_dependencies, $env, $self->_project_root_path, $entry, $self->_package_modules()) : { error => "$@" };
     if ($result->{error}) {
-        $self->SetStatusText('Dependency check failed. See Makefile output.');
-        $self->_append_io("[dependencies] $result->{error}\n");
+        $self->SetStatusText($after_install ? 'Could not recheck dependencies. Use Review Dependencies to try again.'
+            : 'Dependency check failed. See Makefile output.');
+        $self->_append_io("[dependencies] $result->{error}\n") unless $after_install;
         _message_box($result->{error}, 'Project Dependencies', wxOK | wxICON_ERROR, $self) if $show;
         return;
     }
     my @checks = @{$result->{checks}};
-    my @blocked = grep { $_->{state} ne 'Ready' } @checks;
+    my @blocked = grep { $_->{state} ne 'Ready' && $_->{state} ne 'Included in project' } @checks;
     my ($pdl) = grep { $_->{module} eq 'PDL' } @checks;
     my $pdl_blocked = $pdl && $pdl->{state} ne 'Ready';
     my $header = join "\n", ($env->{name} // 'Current Perl'), ($env->{edition} || 'Edition unknown'), $env->{perl};
@@ -2183,45 +2443,74 @@ sub _check_project_dependencies {
     $self->SetStatusText(@blocked ? "$status. See Review Dependencies on Makefile." : $status);
     my $message = join "\n", $header, '', $status,
         ($pdl && !$pdl_blocked ? "PDL verified ($pdl->{version})" : ()),
-        ($pdl_blocked ? 'Choose a working Strawberry Perl PDL environment under Config. Use PGDEM to verify or install the PDL edition.' : ());
-    $self->_append_io("\n=== Project Dependencies ===\n$message\n");
-    $self->_append_io($result->{log}) if length $result->{log};
-    for my $check (@checks) {
-        $self->_append_io("  $check->{module} ($check->{required}) - $check->{state}"
-            . (defined $check->{version} ? " [$check->{version}]" : '') . "\n");
-        $self->_append_io($check->{detail} . "\n") if $check->{detail};
+        ($pdl_blocked ? 'Choose a working Strawberry Perl PDL environment under Config. Open Martha from a Strawberry Perl PDL shell.' : ());
+    unless ($after_install) {
+        $self->_append_io("\n=== Project Dependencies ===\n$message\n");
+        $self->_append_io($result->{log}) if length $result->{log};
+        for my $check (@checks) {
+            $self->_append_io("  $check->{module} ($check->{required}) - $check->{state}"
+                . (defined $check->{version} ? " [$check->{version}]" : '') . "\n");
+            $self->_append_io($check->{detail} . "\n") if $check->{detail};
+        }
     }
     $self->{_dependency_checks} = \@checks;
     return scalar(@blocked) == 0 if $show < 0 || (!$show && !@blocked);
 
     my @repair = grep {
-        $_->{module} ne 'PDL' && $_->{module} ne 'perl'
+        $_->{module} ne 'PDL' && $_->{module} ne 'perl' && $_->{module} ne 'Wx::TextDropTarget'
             && $_->{state} =~ /\A(?:Missing|Version too old or incompatible)\z/
     } @blocked;
+    my @installed = $show ? grep {
+        $_->{state} eq 'Ready' && !$_->{core}
+            && $_->{module} !~ /\A(?:perl|PDL|(?:Alien::wxWidgets|Wx)(?:::.*)?)\z/
+    } @checks : ();
     if ($pdl_blocked) {
         if (_message_box("$message\n\nOpen the environment chooser?", 'Project Dependencies',
                 wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) == wxYES) {
             $self->select_pcdem_environment();
         }
-    } elsif (@repair) {
-        my @names = map { $_->{module} . ($_->{required} eq '0' ? ' (any version)'
-            : " (requires $_->{required})") } @repair;
+    } elsif (@repair || @installed) {
+        my @packages = (@repair, @installed);
+        my @names = map {
+            my $version = $_->{required} eq '0' ? 'any version' : "requires $_->{required}";
+            "$_->{module} ($version) - $_->{state}"
+        } @packages;
         my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Install Project Dependencies'));
         my $layout = Wx::BoxSizer->new(wxVERTICAL);
-        my $label = Wx::StaticText->new($dialog, wxID_ANY, "$message\n\nInstall the checked packages with cpanm?");
+        my $label = Wx::StaticText->new($dialog, wxID_ANY, "$message\n\nSelect dependencies to build with cpanm.");
         $layout->Add($label, 0, wxALL, 10);
-        my $list = Wx::CheckListBox->new($dialog, wxID_ANY, wxDefaultPosition, [375, 125], \@names);
-        $list->Check($_, 1) for 0 .. $#names;
+        my $list = Wx::CheckListBox->new($dialog, wxID_ANY, wxDefaultPosition, [440, 155], \@names);
+        $list->Check($_, 1) for 0 .. $#repair;
         $layout->Add($list, 1, wxALL | wxEXPAND, 10);
+
+        my $verbose = Wx::CheckBox->new($dialog, wxID_ANY, 'Verbose output (--verbose)');
+        $verbose->SetValue(1);
+        my $notest = Wx::CheckBox->new($dialog, wxID_ANY, 'Skip distribution tests (--notest)');
+        my $reinstall = Wx::CheckBox->new($dialog, wxID_ANY, 'Reinstall checked ready dependencies (--reinstall)');
+        $reinstall->SetToolTip('Build a CPAN release that satisfies the project version requirement.');
+        $reinstall->Enable(scalar @installed > 0);
+        $layout->Add($_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10) for ($verbose, $notest, $reinstall);
+
         $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 10);
-        $dialog->FindWindow(wxID_OK)->SetLabel('Install');
+        $dialog->FindWindow(wxID_OK)->SetLabel('Build Dependencies');
         $dialog->SetSizerAndFit($layout);
-        my @selected = $dialog->ShowModal == wxID_OK ? grep { $list->IsChecked($_) } 0 .. $#names : ();
-        $dialog->Destroy;
-        if (@selected) {
-            my $after = $self->_install_project_dependencies($env, @repair[@selected]);
-            return $self->_check_project_dependencies(-1, $after) if $after;
+        while ($dialog->ShowModal == wxID_OK) {
+            my @selected = grep { $list->IsChecked($_) } 0 .. $#packages;
+            if (!@selected) {
+                _message_box('Select a dependency to build.', 'Project Dependencies', wxOK, $dialog);
+                next;
+            }
+            if (!$reinstall->GetValue && grep { $_ >= @repair } @selected) {
+                _message_box('Enable Reinstall or clear the checked ready dependencies.',
+                    'Project Dependencies', wxOK, $dialog);
+                next;
+            }
+            my %options = (verbose => $verbose->GetValue, notest => $notest->GetValue);
+            $dialog->Destroy;
+            my $after = $self->_install_project_dependencies($env, \%options, @packages[@selected]);
+            return $after ? $self->_check_project_dependencies(-1, $after) : scalar(@blocked) == 0;
         }
+        $dialog->Destroy;
     } elsif ($show) {
         _message_box($message . (@blocked ? "\n\nSee build output for loader details." : ''),
             'Project Dependencies', wxOK, $self);
@@ -2231,40 +2520,55 @@ sub _check_project_dependencies {
 
 sub _install_project_dependencies {
     require App::Martha::Dependencies;
-    my ($self, $env, @checks) = @_;
+    my ($self, $env, $options, @checks) = @_;
     my @modules = map { $_->{module} } @checks;
-    my $script = File::Spec->catfile(File::Basename::dirname($env->{perl}), 'cpanm');
+    my $script = ($env->{tools} || {})->{cpanm} // File::Spec->catfile(File::Basename::dirname($env->{perl}), 'cpanm');
     if (!-f $script && $env->{root}) {
         $script = File::Spec->catfile($env->{root}, qw(perl site bin cpanm));
     }
     if (!-f $script) {
-        $self->_append_io("[dependencies] cpanm is missing in $env->{perl}\n");
-        _message_box('This environment has no cpanm script. Verify it in PGDEM.', 'Project Dependencies', wxOK, $self);
+        _message_box('This environment has no cpanm script. Open its Strawberry Perl shell and check that cpanm is installed.', 'Project Dependencies', wxOK, $self);
         return;
     }
+    my $control = File::Temp::tempdir('martha-install-control-XXXXXX', TMPDIR => 1, CLEANUP => 0);
+    my $stop_file = File::Spec->catfile("$control", 'stop');
+    my $pid_file = File::Spec->catfile("$control", 'launcher.pid');
     my $queue = Thread::Queue->new();
     my $root = $self->_project_root_path;
     my $entry = $self->{perl_script_path}->GetValue;
     my $worker = threads->create(sub {
-        my ($queue, $target, $cpanm, $root, $entry, $package_modules, @packages) = @_;
+        my ($queue, $target, $cpanm, $root, $entry, $package_modules, $options, $stop_file, $pid_file, @packages) = @_;
         my $exit;
         my $ok = eval {
-            my $dir = File::Temp->newdir('martha-cpanm-XXXXXX', TMPDIR => 1);
+            my $dir = File::Basename::dirname($stop_file);
             my $recipe = File::Spec->catfile("$dir", 'cpanfile');
             open my $fh, '>:raw', $recipe or die "Cannot write cpanm requirements: $!\n";
+            my @reinstall;
+            my $install = 0;
             for my $package (@packages) {
                 my ($module, $version) = @{$package}{qw(module required)};
                 die "Unsupported dependency requirement: $module $version\n"
                     unless $module =~ /\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a
                         && $version =~ /\A[0-9v_.<>=!, ]+\z/;
+                if ($package->{state} eq 'Ready') {
+                    push @reinstall, $version eq '0' ? $module : "$module~$version";
+                    next;
+                }
+                $install = 1;
                 print {$fh} "requires '$module', '$version';\n" or die "Cannot write requirements: $!\n";
             }
             close $fh or die "Cannot save requirements: $!\n";
+            open my $settings, '>:raw', File::Spec->catfile("$dir", 'install-options.json')
+                or die "Cannot write cpanm options: $!\n";
+            print {$settings} JSON::PP::encode_json({%$options, install => $install, reinstall => \@reinstall})
+                or die "Cannot save cpanm options: $!\n";
+            close $settings or die "Cannot close cpanm options: $!\n";
             my $launcher = File::Spec->catfile("$dir", 'install.pl');
             open my $run, '>:raw', $launcher or die "Cannot create cpanm launcher: $!\n";
             print {$run} App::Martha::Dependencies::installer_source() or die "Cannot write launcher: $!\n";
             close $run or die "Cannot save launcher: $!\n";
-            my $command = _dependency_command($target, "$dir", $launcher, $cpanm);
+            return if -e $stop_file;
+            my $command = _dependency_command($target, "$dir", $launcher, $cpanm, $stop_file, $pid_file);
             open my $pipe, "$command 2>&1 |" or die "Cannot start installer: $!\n";
             while (defined(my $line = <$pipe>)) {
                 $queue->enqueue($line);
@@ -2278,6 +2582,7 @@ sub _install_project_dependencies {
             $queue->enqueue($@);
             return;
         }
+        return if -e $stop_file;
         my $after = eval { _probe_project_dependencies($target, $root, $entry, @$package_modules) };
         if (!$after) {
             $queue->enqueue("\nCould not recheck project dependencies.\n$@");
@@ -2287,16 +2592,21 @@ sub _install_project_dependencies {
         my %state = map { $_->{module} => $_->{state} } @{$after->{checks}};
         $queue->enqueue("\nDependency status after install\n",
             map { "  $_: " . ($state{$_} // 'Could not verify') . "\n" } sort keys %requested);
+        $queue->enqueue($after->{log}) if length $after->{log};
+        for my $check (@{$after->{checks}}) {
+            $queue->enqueue("  $check->{module}: $check->{detail}\n")
+                if $requested{$check->{module}} && $check->{detail};
+        }
         $queue->enqueue("Review Dependencies again to retry any remaining modules.\n")
             if grep { ($state{$_} // '') ne 'Ready' } keys %requested;
-        if ($target->{id} && grep { ($state{$_} // '') eq 'Ready' } keys %requested) {
+        if (!-e $stop_file && $target->{id} && grep { ($state{$_} // '') eq 'Ready' } keys %requested) {
             $queue->enqueue("[PGDEM] Refreshing the selected environment.\n");
             my $refresh = eval { _refresh_pgdem_environment($target) };
             $queue->enqueue($refresh ? "[PGDEM] $refresh->{message}\n"
                 : "[PGDEM] $@Use Config > Environment Details to retry the refresh.\n");
         }
         return $after;
-    }, $queue, $env, $script, $root, $entry, [$self->_package_modules()], @checks);
+    }, $queue, $env, $script, $root, $entry, [$self->_package_modules()], $options, $stop_file, $pid_file, @checks);
 
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Dependency Install Output',
         wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
@@ -2305,26 +2615,38 @@ sub _install_project_dependencies {
         wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
     my $buttons = Wx::BoxSizer->new(wxHORIZONTAL);
     my $copy = Wx::Button->new($dialog, wxID_ANY, '&Copy All Output');
-    my $close = Wx::Button->new($dialog, wxID_CLOSE, 'Close');
-    $close->Disable;
+    my $close = Wx::Button->new($dialog, wxID_CLOSE, 'Stop Build');
     $buttons->Add($copy, 0, wxRIGHT, 8);
     $buttons->Add($close);
     $layout->Add($output, 1, wxALL | wxEXPAND, 8);
     $layout->Add($buttons, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
     $dialog->SetSizerAndFit($layout);
-    my $write = sub {
-        $output->AppendText($_[0]);
-        $self->_append_io($_[0]);
-    };
+    my $write = sub { $output->AppendText($_[0]); };
     $write->("\n=== Installing Project Dependencies ===\n$env->{name}\n$env->{perl}\n"
         . "Selected modules: " . join(', ', @modules) . "\n");
     Wx::Event::EVT_BUTTON($dialog, $copy, sub { $self->_copy_text($output->GetValue); });
-    my ($after, $finished);
-    Wx::Event::EVT_BUTTON($dialog, $close, sub { $dialog->EndModal(wxID_CLOSE) if $finished; });
+    my ($after, $finished, $close_after_stop, $stop_requested, $stop_worker, $stop_sent);
+    my $stop_or_close = sub {
+        if ($finished) {
+            $dialog->EndModal(wxID_CLOSE);
+            return;
+        }
+        return if $stop_requested;
+        unless (open my $marker, '>', $stop_file) {
+            $write->("[cpanm] Could not request stop: $!\n");
+            return;
+        }
+        $stop_requested = 1;
+        $close->SetLabel('Stopping...');
+        $close->Disable;
+        $write->("[cpanm] Stop requested.\n");
+    };
+    Wx::Event::EVT_BUTTON($dialog, $close, $stop_or_close);
     Wx::Event::EVT_CLOSE($dialog, sub {
         my (undef, $event) = @_;
-        if ($finished) { $dialog->EndModal(wxID_CLOSE); }
-        else { $event->Veto; }
+        $close_after_stop = 1;
+        $event->Veto if !$finished && $event->CanVeto;
+        $stop_or_close->();
     });
     my $timer = Wx::Timer->new($dialog);
     Wx::Event::EVT_TIMER($dialog, $timer, sub {
@@ -2334,16 +2656,62 @@ sub _install_project_dependencies {
             $batch .= $line;
         }
         $write->($batch) if length $batch;
+        if ($stop_requested && !$stop_sent && !$stop_worker && open my $pid_input, '<', $pid_file) {
+            my $pid = <$pid_input> // '';
+            close $pid_input;
+            if ($pid =~ /\A([1-9][0-9]*)\n?\z/) {
+                $stop_worker = threads->create(\&App::Martha::Dependencies::stop_installer, 0 + $1);
+            }
+        }
+        if ($stop_worker && $stop_worker->is_joinable) {
+            $stop_sent = $stop_worker->join;
+            undef $stop_worker;
+            if (!$stop_sent && -f $pid_file) {
+                $stop_requested = 0;
+                $close->SetLabel('Retry Stop');
+                $close->Enable;
+                $write->("[cpanm] The build could not be stopped. Try Stop again.\n");
+            }
+        }
+        return if $stop_worker;
         return unless $worker->is_joinable && !$queue->pending;
         $after = $worker->join;
+        if ($stop_requested || -e $stop_file) {
+            undef $after;
+            $write->("[cpanm] Build stopped. Review Dependencies to check what was installed.\n");
+        }
+        require File::Path;
+        File::Path::remove_tree($control, {error => \my $cleanup_errors});
+        $write->("[cpanm] Could not remove temporary files in $control.\n") if @$cleanup_errors;
         $timer->Stop;
         $finished = 1;
+        if ($close_after_stop) {
+            $dialog->EndModal(wxID_CLOSE);
+            return;
+        }
+        $close->SetLabel('Close');
         $close->Enable;
     });
     $timer->Start(80);
     $dialog->ShowModal;
     $dialog->Destroy;
+    if ($env->{standalone}) {
+        delete $self->{_standalone_environment};
+        $self->_show_pcdem_environment();
+    }
     return $after;
+}
+
+sub _preferences_config {
+    return Wx::FileConfig->new(
+        'Martha', 'PerlCommunity.org', '', '', Wx::wxCONFIG_USE_LOCAL_FILE()
+    );
+}
+
+sub _default_projects_folder {
+    my $config = _preferences_config();
+    my $home = $ENV{USERPROFILE} || $ENV{HOME} || Wx::StandardPaths::Get()->GetDocumentsDir;
+    return $config->Read('ProjectsFolder', File::Spec->catdir($home, 'wxPerl'));
 }
 
 sub import_project_source {
@@ -2355,13 +2723,13 @@ sub import_project_source {
 
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Import Project Source'));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
-    my $initial_parent = $self->{_last_import_parent} // Wx::StandardPaths::Get()->GetDocumentsDir;
-    $initial_parent = Cwd::getcwd() unless -d $initial_parent;
+    my $initial_parent = _default_projects_folder();
+    my $update_destination;
     my @fields;
     for my $field (
-        ['HTTPS archive URL or local ZIP or tar.gz', ''],
-        ['Parent folder', $initial_parent],
-        ['New folder name (optional)', ''],
+        ['SourceForge SVN page, HTTPS archive URL, or local archive', ''],
+        ['Projects folder', $initial_parent],
+        ['Project folder name', ''],
     ) {
         my ($label, $initial) = @$field;
         $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $label), 0, wxALL, 8);
@@ -2380,131 +2748,166 @@ sub import_project_source {
                     : Wx::DirDialog->new($dialog, 'Choose Parent Folder', $control->GetValue,
                         wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
                 _rose_window($picker);
-                $control->ChangeValue($picker->GetPath) if $picker->ShowModal == wxID_OK;
+                $control->SetValue($picker->GetPath) if $picker->ShowModal == wxID_OK;
                 $picker->Destroy;
             });
         }
         $layout->Add($row, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
     }
+    my $destination = Wx::TextCtrl->new($dialog, wxID_ANY, '', wxDefaultPosition, [420, -1], wxTE_READONLY);
+    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Import into'), 0, wxALL, 8);
+    $layout->Add($destination, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
+    my $browser = Wx::Button->new($dialog, wxID_ANY, 'Open snapshot page');
+    $layout->Add($browser, 0, wxALL, 8);
+    Wx::Event::EVT_BUTTON($dialog, $browser->GetId, sub {
+        my ($url) = App::Martha::SourceImport::sourceforge_tree(_trim($fields[0]->GetValue));
+        Wx::LaunchDefaultBrowser($url) if $url;
+    });
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);
     my $import = $dialog->FindWindow(wxID_OK);
     $import->SetLabel('Import');
     $import->SetDefault;
-    $fields[0]->SetFocus;
-    my $accepted = $dialog->ShowModal == wxID_OK;
-    my ($input, $parent, $folder) = map { _trim($_->GetValue) } @fields;
-    $dialog->Destroy;
-    return unless $accepted && length $input;
-    unless ($input =~ m{\Ahttps://}i || -f $input) {
-        _message_box('Enter an HTTPS archive URL or choose a local archive.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
-    unless (-d $parent) {
-        _message_box('Choose an existing parent folder.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
-    $parent = Cwd::abs_path($parent) || $parent;
-
-    my $name = $input;
-    $name =~ s/[?#].*\z// if $name =~ m{\Ahttps://}i;
-    $name = File::Basename::basename($name);
-    $name =~ s/\.(?:zip|tar\.gz|tgz)\z//i;
-    $name =~ s/[^a-zA-Z0-9._-]+/-/g;
-    $name = 'imported-project' if $name !~ /[a-zA-Z0-9]/;
-    $name = $folder if length $folder;
-    my $picked;
-    my $target = File::Spec->catdir($parent, $name);
-    my $valid = eval { App::Martha::SourceImport::_member_path($parent, $name) };
-    if (!$valid || $name =~ m{/} || $name eq '.' || -e $target || -l $target) {
-        _message_box('Choose a valid folder name that does not already exist.', 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
-
-    my $staging = eval { File::Temp->newdir('.martha-import-XXXXXX', DIR => $parent, CLEANUP => 0) };
-    if (!$staging) {
-        _message_box("Cannot create a staging folder:\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
-    my $progress = _rose_window(Wx::ProgressDialog->new('Import Project Source', 'Downloading or reading the archive...',
-        100, $self, wxPD_APP_MODAL | wxPD_CAN_ABORT));
-    my $cancel = Thread::Queue->new();
-    my $worker = eval { threads->create(sub {
-        my ($input, $folder, $cancel) = @_;
-        my $result = eval { App::Martha::SourceImport::stage($input, $folder, sub {
-            die "Import canceled.\n" if $cancel->pending;
-        }) };
-        return $result || { error => "$@" };
-    }, $input, "$staging", $cancel) };
-    my $worker_error = $@;
-    # Only the GUI thread may remove the staged files.
-    $staging->unlink_on_destroy(1);
-    if (!$worker) {
-        $progress->Destroy;
-        _message_box("Unable to start import:\n$worker_error", 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
-    until ($worker->is_joinable) {
-        if (!$cancel->pending && !$progress->Pulse('Reading and preparing the source files...')) {
-            $cancel->enqueue(1);
+    my $custom_name = 0;
+    $update_destination = sub {
+        my ($source, $parent, $name) = map { _trim($_->GetValue) } @fields;
+        my $tree = App::Martha::SourceImport::sourceforge_tree($source);
+        $browser->Enable($tree ? 1 : 0);
+        if (!$custom_name) {
+            $name = App::Martha::SourceImport::suggested_name($source);
+            $fields[2]->ChangeValue($name);
         }
-        select undef, undef, undef, 0.08;
-    }
-    my $result = $worker->join;
-    $progress->Destroy;
-    return if $cancel->pending;
-    if ($result->{error}) {
-        _message_box($result->{error}, 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
+        $destination->ChangeValue(length($parent) && length($name)
+            ? File::Spec->catdir($parent, $name) : '');
+    };
+    Wx::Event::EVT_TEXT($dialog, $_->GetId, sub { $update_destination->(); }) for @fields[0, 1];
+    Wx::Event::EVT_TEXT($dialog, $fields[2]->GetId, sub {
+        $custom_name = length(_trim($fields[2]->GetValue)) > 0;
+        $update_destination->();
+    });
+    $update_destination->();
+    $fields[0]->SetFocus;
+    IMPORT: while ($dialog->ShowModal == wxID_OK) {
+        my ($input, $parent, $name) = map { _trim($_->GetValue) } @fields;
+        unless ($input =~ m{\Ahttps://}i || -f $input) {
+            _message_box('Paste a SourceForge SVN page or HTTPS archive URL, or choose a local archive.',
+                'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+            next IMPORT;
+        }
+        unless (File::Spec->file_name_is_absolute($parent)) {
+            _message_box('Choose an absolute projects folder.', 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+            next IMPORT;
+        }
+        my $picked;
+        my $target = File::Spec->catdir($parent, $name);
+        my $valid = eval { App::Martha::SourceImport::_member_path($parent, $name) };
+        if (!$valid || $name =~ m{/} || $name eq '.' || -e $target || -l $target) {
+            _message_box('Choose a valid, unused project folder name. Existing files stay in place.',
+                'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+            next IMPORT;
+        }
+        if (!-d $parent) {
+            require File::Path;
+            eval { File::Path::make_path($parent); 1 };
+            unless (-d $parent) {
+                _message_box("Cannot create the projects folder:\n$parent\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+                next IMPORT;
+            }
+        }
 
-    my @programs = @{$result->{programs}};
-    my $entry = @programs == 1 ? $programs[0] : '';
-    if (@programs > 1) {
-        my @choices = (@programs, 'Choose a different file later');
-        my $program = _rose_window(Wx::SingleChoiceDialog->new($self, 'Choose the program to package',
-            'Import Project Source', \@choices));
-        $program->SetSelection(0);
-        $picked = $program->ShowModal == wxID_OK;
-        my $selection = $program->GetSelection;
-        $program->Destroy;
-        return unless $picked;
-        $entry = $choices[$selection] if $selection >= 0 && $selection < $#choices;
-    }
+        my $staging = eval { File::Temp->newdir('.martha-import-XXXXXX', DIR => $parent, CLEANUP => 0) };
+        if (!$staging) {
+            _message_box("Cannot create a staging folder:\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+            next IMPORT;
+        }
+        my $progress = _rose_window(Wx::ProgressDialog->new('Import Project Source', 'Downloading or reading the archive...',
+            100, $self, wxPD_APP_MODAL | wxPD_CAN_ABORT));
+        my $cancel = Thread::Queue->new();
+        my $messages = Thread::Queue->new();
+        my $worker = eval { threads->create(sub {
+            my ($input, $folder, $cancel, $messages) = @_;
+            my $result = eval { App::Martha::SourceImport::stage($input, $folder, sub {
+                die "Import canceled.\n" if $cancel->pending;
+            }, sub { $messages->enqueue($_[0]); }) };
+            return $result || { error => "$@" };
+        }, $input, "$staging", $cancel, $messages) };
+        my $worker_error = $@;
+        # Only the GUI thread may remove the staged files.
+        $staging->unlink_on_destroy(1);
+        if (!$worker) {
+            $progress->Destroy;
+            _message_box("Unable to start import:\n$worker_error", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+            next IMPORT;
+        }
+        my $progress_text = 'Reading and preparing the source files...';
+        until ($worker->is_joinable) {
+            $progress_text = $messages->dequeue_nb while $messages->pending;
+            if (!$cancel->pending && !$progress->Pulse($progress_text)) {
+                $cancel->enqueue(1);
+            }
+            select undef, undef, undef, 0.08;
+        }
+        my $result = $worker->join;
+        $progress->Destroy;
+        next IMPORT if $cancel->pending;
+        if ($result->{error}) {
+            my $tree = App::Martha::SourceImport::sourceforge_tree($input);
+            $custom_name = 1 if $tree;
+            my $hint = $tree
+                ? "\nUse Open snapshot page to download the ZIP, then choose it here. Your destination is retained." : '';
+            _message_box($result->{error} . $hint, 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+            next IMPORT;
+        }
 
-    return unless $self->_allow_project_change();
-    if (-e $target || -l $target || !rename($result->{root}, $target)) {
-        _message_box("Cannot create the new project folder:\n$target", 'Import Project Source', wxOK | wxICON_ERROR, $self);
-        return;
-    }
+        my @programs = @{$result->{programs}};
+        my $entry = @programs == 1 ? $programs[0] : '';
+        if (@programs > 1) {
+            my @choices = (@programs, 'Choose a different file later');
+            my $program = _rose_window(Wx::SingleChoiceDialog->new($self, 'Choose the program to package',
+                'Import Project Source', \@choices));
+            $program->SetSelection(0);
+            $picked = $program->ShowModal == wxID_OK;
+            my $selection = $program->GetSelection;
+            $program->Destroy;
+            next IMPORT unless $picked;
+            $entry = $choices[$selection] if $selection >= 0 && $selection < $#choices;
+        }
 
-    my $environment = $self->{_pcdem_environment_id};
-    $self->_reset_project();
-    $self->{_pcdem_environment_id} = $environment;
-    $self->_show_pcdem_environment();
-    $self->{_last_import_parent} = $parent;
-    $self->{_source_root} = $target;
-    $self->{_source_origin} = { location => $input, sha256 => $result->{sha256} };
-    if (length $entry) {
-        my $script = File::Spec->catfile($target, split m{/}, $entry);
-        $self->{perl_script_path}->ChangeValue($script);
-        $self->_compute_project_layout_from_script($script);
-        $self->{_iss_pending_seed} = 1;
-    }
-    $self->_sync_derived_fields();
+        next IMPORT unless $self->_allow_project_change();
+        if (-e $target || -l $target || !rename($result->{root}, $target)) {
+            _message_box("Cannot create the new project folder:\n$target", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+            next IMPORT;
+        }
 
-    my $project = File::Spec->catfile($target, 'martha-project.wxp');
-    my $number = 1;
-    while (-e $project) {
-        $project = File::Spec->catfile($target, 'martha-project-' . $number++ . '.wxp');
+        my $environment = $self->{_pcdem_environment_id};
+        $self->_reset_project();
+        $self->{_pcdem_environment_id} = $environment;
+        $self->_show_pcdem_environment();
+        $self->{_source_root} = $target;
+        $self->{_source_origin} = { location => $input, sha256 => $result->{sha256} };
+        if (length $entry) {
+            my $script = File::Spec->catfile($target, split m{/}, $entry);
+            $self->{perl_script_path}->ChangeValue($script);
+            $self->_compute_project_layout_from_script($script);
+            $self->{_iss_pending_seed} = 1;
+        }
+        $self->_sync_derived_fields();
+
+        my $project = File::Spec->catfile($target, 'martha-project.wxp');
+        my $number = 1;
+        while (-e $project) {
+            $project = File::Spec->catfile($target, 'martha-project-' . $number++ . '.wxp');
+        }
+        if ($self->_save_project_to_path($project)) {
+            $self->_append_io("[project] Imported source into $target\n[project] Saved: $project\n");
+        } else {
+            _message_box("Source imported into $target. Use File > Save Project As to save Martha's settings.",
+                'Import Project Source', wxOK | wxICON_INFORMATION, $self);
+        }
+        $self->_check_project_dependencies(-1) if length $entry;
+        last IMPORT;
     }
-    if ($self->_save_project_to_path($project)) {
-        $self->_append_io("[project] Imported source into $target\n[project] Saved: $project\n");
-    } else {
-        _message_box("Source imported into $target. Use File > Save Project As to save Martha's settings.",
-            'Import Project Source', wxOK | wxICON_INFORMATION, $self);
-    }
-    $self->_check_project_dependencies(-1) if length $entry;
+    $dialog->Destroy;
 }
 
 sub select_perl_script {
@@ -2679,7 +3082,7 @@ sub run_exe_file {
 
     if (!$exe_path) {
         _message_box(
-            "Set Build Output Directory (DIST) and Executable Filename (EXE) on the General Config tab.",
+            "Set Build Output Directory (DIST) and Executable Filename (EXE) on the Package Application tab.",
             "Test EXE",
             wxOK | wxICON_INFORMATION,
             $self
@@ -2775,7 +3178,7 @@ sub load_makefile_file {
             $self->{_generated_makefile}  = $text;
             $self->{_makefile_saved_path} = $path;
 
-            # A loaded Makefile updates the canonical General Config values.
+            # A loaded Makefile updates the canonical Package Application values.
             my $vars = $self->_parse_makefile_vars($text);
             $self->{makefile_cbin}->SetValue($vars->{CBIN})
                 if defined $vars->{CBIN};
@@ -2887,6 +3290,7 @@ sub run_makefile_file {
         return;
     }
 
+    delete $self->{_standalone_environment};
     my $makefile_text = $self->_current_makefile_text();
     if (!$makefile_text) {
         _message_box(
@@ -2900,15 +3304,21 @@ sub run_makefile_file {
 
     my $pcdem = eval { $self->_pcdem_build_environment() };
     if ($@) {
-        _message_box("$@", "PCDEM Environments", wxOK | wxICON_ERROR, $self);
+        _message_box("$@", "Perl Environment", wxOK | wxICON_ERROR, $self);
         return;
     }
     return if -f $self->{perl_script_path}->GetValue && !$self->_check_project_dependencies(0);
 
+    my ($generated_perl) = $makefile_text =~ /^# Martha Perl: ([^\r\n]+)\r?$/m;
+    if (defined($generated_perl) && lc($generated_perl) ne lc($pcdem->{perl} // '')) {
+        _message_box('This Makefile uses a different Perl path. Generate and save a new Makefile for this environment.',
+            'Run Makefile', wxOK | wxICON_INFORMATION, $self);
+        return;
+    }
     my ($generated_id) = $makefile_text =~ /^# PCDEM environment: ([^\r\n]+)\r?$/m;
-    if (defined($generated_id) && (!$pcdem || $generated_id ne $pcdem->{id})) {
+    if (defined($generated_id) && (!$pcdem || $generated_id ne ($pcdem->{id} // ''))) {
         _message_box("This Makefile was generated for a different Perl environment. Run the DLL scan again and save the new Makefile.",
-            "PCDEM Environments", wxOK | wxICON_INFORMATION, $self);
+            "Perl Environment", wxOK | wxICON_INFORMATION, $self);
         return;
     }
 
@@ -2941,7 +3351,7 @@ sub run_makefile_file {
     my $q = $self->{_q};
 
     threads->create(sub {
-        my ($dir, $qref, $env, $makefile, $make_arg) = @_;
+        my ($dir, $qref, $env, $makefile, $make_arg, $exe) = @_;
 
         my $exit = 0;
         $qref->enqueue("[worker] current directory: $dir\n");
@@ -2958,9 +3368,9 @@ sub run_makefile_file {
             $exit = 127;
         }
 
-        $qref->enqueue({ type => 'MAKE_DONE', exit_code => $exit });
+        $qref->enqueue({ type => 'MAKE_DONE', exit_code => $exit, exe => $exe });
         return;
-    }, $make_dir, $q, $pcdem, $makefile_path, $make_arg)->detach();
+    }, $make_dir, $q, $pcdem, $makefile_path, $make_arg, $self->_built_exe_path())->detach();
 }
 
 sub run_pp_autolink {
@@ -2985,6 +3395,7 @@ sub run_pp_autolink {
     $self->_normalize_exe_configuration();
     $self->_sync_derived_fields();
 
+    delete $self->{_standalone_environment};
     unless ($self->_check_project_dependencies(0)) {
         $self->_append_io("[build] Resolve project dependencies before scanning.\n");
         $self->{_scan_failed} = 1;
@@ -3003,13 +3414,14 @@ sub run_pp_autolink {
         $self->_seed_iss_fields_from_script();
     }
 
-    my $root = $self->{_source_root} // '';
+    require App::Martha::Dependencies;
+    my $root = App::Martha::Dependencies::application_root($self->_project_root_path, $script);
     my @source_options;
     if ($root) {
         my $lib = File::Spec->catdir($root, 'lib');
         my $share = File::Spec->catdir($root, 'share');
         push @source_options, '-I', $lib if -d $lib;
-        push @source_options, '--addfile', 'share' if -d $share;
+        push @source_options, '--addfile', $share . ';share' if -d $share;
         eval { _pcdem_arg($_) for $root, $script, @source_options };
         if ($@) {
             _message_box("$@", 'Generate Makefile', wxOK | wxICON_ERROR, $self);
@@ -3019,7 +3431,7 @@ sub run_pp_autolink {
 
     my $pcdem = eval { $self->_pcdem_build_environment() };
     if ($@) {
-        _message_box("$@", "PCDEM Environments", wxOK | wxICON_ERROR, $self);
+        _message_box("$@", "Perl Environment", wxOK | wxICON_ERROR, $self);
         return;
     }
     my @modules = $self->_package_modules();
@@ -3121,7 +3533,7 @@ sub run_pp_autolink {
         my ($paths, $missing) = App::Martha::WxRuntime::resolve($env, $ui_cbin, \&_pcdem_inside);
         if (@$missing) {
             my $message = "Could not find the selected environment's wxWidgets DLLs: " . join(', ', @$missing);
-            $qref->enqueue("[build] $message. Verify the environment in PGDEM. The existing Makefile was preserved.\n");
+            $qref->enqueue("[build] $message. Check the Wx installation in the selected Perl. The existing Makefile was preserved.\n");
             $qref->enqueue({ type => 'DONE', exit_code => 1, error => $message });
             return;
         }
@@ -3178,7 +3590,8 @@ sub run_pp_autolink {
 
             my @filtered_libs;
             if ($env) {
-                while ($cmd_line =~ /(?:^|\s)(?:--link|-l)(?:[=\s]+)(?:"([^"]+)"|(\S+))/g) {
+                # pp_autolink prints its argument list without quoting paths.
+                while ($cmd_line =~ /(?:^|\s)(?:--link|-l)[=\s]+(?:"([^"]+)"|((?:(?!\s+-).)+?\.dll))(?=\s|\z)/gi) {
                     my $path = $1 // $2;
                     push @filtered_libs, $path if _pcdem_bundled_dll($env, $path);
                 }
@@ -3241,7 +3654,8 @@ sub run_pp_autolink {
                 s{\\}{/}g;
             }
 
-            my $origin = $env ? "# PCDEM environment: $env->{id}\n" : '';
+            my $origin = $env->{standalone} ? "# Martha Perl: $env->{perl}\n"
+                : "# PCDEM environment: $env->{id}\n";
             my $makefile = <<EOF;
 # -- BEGIN MAKEFILE --
 $origin
@@ -3336,6 +3750,10 @@ sub _collect_iss_values {
     my $app_exe       = $self->_configured_exe_name();
     my $app_version   = _trim($self->{iss_app_version}->GetValue);
     my $app_publisher = _trim($self->{iss_app_publisher}->GetValue);
+    if (!length $app_publisher) {
+        my $config = _preferences_config();
+        $app_publisher = _trim($config->Read('Publisher', ''));
+    }
 
     my $appid_raw     = _trim($self->{iss_appid}->GetValue);
     my $dist_exe_path = $self->_built_exe_path();
@@ -3410,6 +3828,8 @@ sub generate_iss_preview {
         $kill_running,
     ) = $self->_collect_iss_values();
 
+    my $raw_id = _trim($self->{iss_appid}->GetValue);
+    $appid ||= $raw_id if $raw_id =~ /\A[A-Za-z0-9_.-]+\z/;
     my $appid_effective = $appid || ('{{' . _new_guid_upper() . '}}');
     $self->{iss_appid}->ChangeValue($appid_effective) unless $appid;
 
@@ -3650,6 +4070,7 @@ sub compile_iss_file {
         return;
     }
 
+    return if $self->{_installer_build_in_progress};
     $self->generate_iss_preview(undef) unless _trim($self->_iss_preview_text());
 
     my $text = $self->_iss_preview_text();
@@ -3663,30 +4084,26 @@ sub compile_iss_file {
         return;
     }
 
+    my ($preview_version) = $text =~ /^\s*#define\s+MyAppVersion\s+"([^"]*)"/mi;
+    ($preview_version) = $text =~ /^\s*AppVersion\s*=\s*"?([0-9][^"\r\n;]*)/mi
+        unless defined $preview_version;
+    my $version = _trim($self->{iss_app_version}->GetValue);
+    if (defined($preview_version) && _trim($preview_version) ne $version &&
+            _message_box("The script version is $preview_version. The project version is $version.\nCompile the script as written?",
+                'Review installer version', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) != wxYES) {
+        return;
+    }
+
     if ($text =~ /taskkill[^\r\n]*\/F\b/i &&
             _message_box('This script forcibly closes the installed application. Compile it anyway?',
                 'Review upgrade behavior', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) != wxYES) {
         return;
     }
 
-    my $iscc = _expand_env_vars_windows($self->{text_iss_exe}->GetValue);
+    my ($iscc, $compiler_info) = eval { _selected_inno_compiler() };
     if (!$iscc) {
-        _message_box(
-            "Please set the path to ISCC.exe first.",
-            "Compile .iss",
-            wxOK | wxICON_INFORMATION,
-            $self
-        );
-        return;
-    }
-
-    if (!-f $iscc) {
-        _message_box(
-            "ISCC.exe was not found:\n$iscc",
-            "Compile .iss",
-            wxOK | wxICON_ERROR,
-            $self
-        );
+        _message_box($@ || "Choose ISCC.exe in Config > Preferences.",
+            'Compile .iss', wxOK | wxICON_ERROR, $self);
         return;
     }
 
@@ -3714,7 +4131,7 @@ sub compile_iss_file {
     $self->{_iss_last_installer_path} = '';
 
     $self->_append_io("\n=== Inno Setup compile ===\n");
-    $self->_append_io("[iss] ISCC.exe=$iscc\n");
+    $self->_append_io("[iss] ISCC.exe=$iscc ($compiler_info)\n");
     $self->_append_io("[iss] Script=$iss_path\n");
     $self->_append_io("[iss] Expected installer=" . ($installer_path || '(unknown)') . "\n\n");
 
@@ -3883,37 +4300,6 @@ sub run_app_installer {
     }, $installer, $run_dir, $q)->detach();
 }
 
-sub select_iss_exe {
-    my ($self, $event) = @_;
-    # wxGlade: MyFrame::select_iss_exe <event_handler>
-    # end wxGlade
-
-    my $current = _expand_env_vars_windows($self->{text_iss_exe}->GetValue);
-    my $default_dir  = '';
-    my $default_name = 'ISCC.exe';
-
-    if ($current) {
-        $default_dir  = File::Basename::dirname($current);
-        $default_name = File::Basename::basename($current);
-    }
-
-    my $dlg = _rose_window(Wx::FileDialog->new(
-        $self,
-        "Select ISCC.exe",
-        $default_dir,
-        $default_name,
-        "ISCC.exe (ISCC.exe)|ISCC.exe|Executable (*.exe)|*.exe|All files (*.*)|*.*",
-        Wx::wxFD_OPEN() | Wx::wxFD_FILE_MUST_EXIST()
-    ));
-
-    if ($dlg->ShowModal == Wx::wxID_OK()) {
-        my $path = $dlg->GetPath;
-        $self->{text_iss_exe}->SetValue($path);
-        $self->_append_io("[iss] ISCC.exe selected: $path\n");
-    }
-
-    $dlg->Destroy;
-}
 
 sub load_project_file {
     my ($self, $event) = @_;
@@ -4080,6 +4466,7 @@ sub _reset_project {
     my ($self) = @_;
     $self->{perl_script_path}->ChangeValue('') if $self->{perl_script_path};
     $self->{txt_cmd_io}->SetValue('')          if $self->{txt_cmd_io};
+    $self->{package_output}->ChangeValue('') if $self->{package_output};
     $self->_set_preview_text('');
 
     $self->{_iss_seeded_from_script}   = 0;
@@ -4112,7 +4499,7 @@ sub _reset_project {
         if $self->{iss_app_name};
     $self->{iss_app_version}->SetValue('1.0.0')
         if $self->{iss_app_version};
-    $self->{iss_app_publisher}->SetValue('Perl Community Org')
+    $self->{iss_app_publisher}->ChangeValue('')
         if $self->{iss_app_publisher};
     $self->{iss_appid}->SetValue('not yet generated ...')
         if $self->{iss_appid};
@@ -4127,9 +4514,6 @@ sub _reset_project {
         if $self->{iss_chk_launch};
     $self->{iss_chk_kill_running}->SetValue(0)
         if $self->{iss_chk_kill_running};
-    $self->{text_iss_exe}->SetValue(
-        '%LOCALAPPDATA%\\Programs\\Inno Setup 6\\ISCC.exe'
-    ) if $self->{text_iss_exe};
 
     $self->_use_current_pcdem();
     $self->_sync_derived_fields();
@@ -4257,21 +4641,43 @@ sub show_preferences {
     my ($self, $event) = @_;
     # wxGlade: MyFrame::show_preferences <event_handler>
     # end wxGlade
-    my $config = Wx::FileConfig->new('Martha', 'PerlCommunity.org');
-    my $dialog = _rose_window(Wx::TextEntryDialog->new($self, 'Default Inno Setup compiler (ISCC.exe). Leave blank for PGDEM discovery.',
-        'Preferences', $config->Read('ISCC', '')));
-    if ($dialog->ShowModal == wxID_OK) {
-        my $path = _trim($dialog->GetValue);
-        if (length($path) && !-f $path) {
-            _message_box('Choose an existing ISCC.exe path.', 'Preferences', wxOK | wxICON_ERROR, $self);
-        } else {
-            $config->Write('ISCC', $path);
-            $config->Flush;
-            $self->_show_pcdem_environment();
+    my $config = _preferences_config();
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Preferences'));
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my @controls;
+    for my $field (['Default projects folder', _default_projects_folder()],
+                  ['Inno Setup compiler override (optional)', $config->Read('ISCC', '')],
+                  ['Default installer publisher', $config->Read('Publisher', '')]) {
+        $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $field->[0]), 0, wxALL, 8);
+        my $control = Wx::TextCtrl->new($dialog, wxID_ANY, $field->[1], wxDefaultPosition, [460, -1]);
+        push @controls, $control;
+        $layout->Add($control, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
+    }
+    $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
+    $dialog->SetSizerAndFit($layout);
+    while ($dialog->ShowModal == wxID_OK) {
+        my ($projects, $compiler, $publisher) = map { _trim($_->GetValue) } @controls;
+        if (!File::Spec->file_name_is_absolute($projects)) {
+            _message_box('Enter an absolute projects folder.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
+            next;
         }
+        if (length($compiler) && !_valid_inno_compiler($compiler)) {
+            _message_box('Choose an existing ISCC.exe path.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
+            next;
+        }
+        $config->Write('ProjectsFolder', $projects);
+        $config->Write('ISCC', $compiler);
+        $config->Write('Publisher', $publisher);
+        unless ($config->Flush) {
+            _message_box('Martha could not save your preferences.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
+            next;
+        }
+        $self->_show_pcdem_environment();
+        last;
     }
     $dialog->Destroy;
 }
+
 
 
 sub show_environment_details {
@@ -4282,8 +4688,8 @@ sub show_environment_details {
     my $text = $@ || JSON::PP->new->pretty->canonical->encode($env);
     my $base = $ENV{LOCALAPPDATA} // '(LOCALAPPDATA unavailable)';
     my $manifest = File::Spec->catfile($base, 'PCDEM', 'martha-environments.json');
-    my $details = "$manifest [" . (-f $manifest ? 'present' : 'missing') . "]\n";
-    if ($env && $env->{root}) {
+    my $details = $env && $env->{standalone} ? '' : "$manifest [" . (-f $manifest ? 'present' : 'missing') . "]\n";
+    if ($env && $env->{id} && $env->{root}) {
         my $receipt = File::Spec->catfile($env->{root}, 'pcdem-environment.json');
         $details .= "$receipt [" . (-f $receipt ? 'present' : 'missing') . "]\n";
         $details .= $self->_read_text_file($receipt) . "\n" if -f $receipt;

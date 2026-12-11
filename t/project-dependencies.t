@@ -24,6 +24,18 @@ ok(exists $requirements->{PDL}, 'PDL add-on implies base PDL');
 ok(exists $requirements->{'PDL::NetCDF'} && exists $requirements->{'Util::H2O::More'}, 'both independent NHC imports found');
 ok(exists $requirements->{'HTTP::Tiny'} && !exists $requirements->{LocalProject}, 'scan project modules without installing them');
 
+make_path(map { File::Spec->catdir($dir, split m{/}, $_) }
+    qw(dev/stable/bin dev/stable/lib dev/other/lib));
+my $nested = write_file('dev/stable/bin/kephra', "use Kephra;\n");
+write_file('dev/stable/lib/Kephra.pm', "package Kephra;\nuse External::KephraDependency;\n1;\n");
+write_file('dev/other/lib/Kephra.pm', "package Kephra;\nuse Wrong::OtherBranch;\n1;\n");
+my ($nested_requirements, $local) = App::Martha::Dependencies::requirements($dir, $nested);
+ok(!exists($nested_requirements->{Kephra}) && exists($nested_requirements->{'External::KephraDependency'}),
+    'nested launcher scans its local module and keeps the external requirement');
+ok(!exists $nested_requirements->{'Wrong::OtherBranch'}, 'ignore sibling distribution');
+is_deeply([map { [$_->{module}, $_->{state}] } @$local], [['Kephra', 'Included in project']],
+    'report Kephra as part of the current project');
+
 my $probe = write_file('probe.pl', App::Martha::Dependencies::probe_source());
 my $input = write_file('input.json', encode_json({ PDL => 0, 'PDL::NetCDF' => 0, 'Missing::MarthaTest' => 0 }));
 my $output = File::Spec->catfile($dir, 'output.json');
@@ -40,4 +52,54 @@ write_file('isolated/PDL.pm', 'package PDL; our $VERSION = 2; sub import { *main
 write_file('isolated/PDL/NetCDF.pm', "die \"Can't locate PDL/NetCDF.pm in \\\@INC\\n\";");
 is_deeply(states(), { PDL => 'Ready', 'PDL::NetCDF' => 'Missing', 'Missing::MarthaTest' => 'Missing' },
     'working PDL leaves the NetCDF add-on eligible for repair');
+make_path(File::Spec->catdir($fake, 'Wx'));
+write_file('isolated/Wx.pm', 'package Wx; our $VERSION = "3.011"; 1;');
+write_file('isolated/Wx/DND.pm', 'package Wx::TextDropTarget; sub new { bless {}, shift } 1;');
+write_file('input.json', encode_json({'Wx::TextDropTarget' => 0}));
+is_deeply(states(), {'Wx::TextDropTarget' => 'Ready'}, 'embedded DND class uses the installed wxPerl');
+write_file('isolated/Wx/DND.pm', 'die "broken DND fixture";');
+is_deeply(states(), {'Wx::TextDropTarget' => 'Load failed'}, 'broken DND is reported as a runtime error');
+
+make_path(File::Spec->catdir($dir, 'fake-config'));
+write_file('fake-config/MarthaInstallConfig.pm', <<'CONFIG');
+package MarthaInstallConfig;
+use Config ();
+use Errno ();
+my %test_config = %Config::Config;
+delete @test_config{qw(installsitelib installsitearch installsitebin installsitescript)};
+{
+    no warnings 'redefine';
+    *Config::Config = \%test_config;
+}
+1;
+CONFIG
+my $launcher = write_file('install.pl', App::Martha::Dependencies::installer_source());
+my $cpanm = write_file('fake-cpanm.pl', <<'CPANM');
+use JSON::PP;
+open my $log, '>>', 'cpanm-args.jsonl' or die $!;
+print {$log} encode_json(\@ARGV), "\n";
+close $log;
+CPANM
+write_file('install-options.json', encode_json({
+    install => 1, reinstall => ['PDL::NetCDF~>= 4.26, < 5'],
+    verbose => 1, notest => 1,
+}));
+local $ENV{PERL_CPANM_HOME} = $dir;
+my $config_dir = File::Spec->catdir($dir, 'fake-config');
+sub run_install {
+    unlink File::Spec->catfile($dir, 'cpanm-args.jsonl');
+    is(system($^X, "-I$config_dir", "-MMarthaInstallConfig", $launcher, $cpanm), 0, 'installer launcher completed');
+    open my $log, '<', File::Spec->catfile($dir, 'cpanm-args.jsonl') or die $!;
+    return [map { decode_json($_) } <$log>];
+}
+is_deeply(run_install(), [
+    ['--version'],
+    ['--verbose', '--notest', '--installdeps', '.'],
+    ['--verbose', '--notest', '--reinstall', 'PDL::NetCDF~>= 4.26, < 5'],
+], 'flags reach cpanm and reinstall is limited to the named ready module');
+write_file('install-options.json', encode_json({
+    install => 1, reinstall => [], verbose => 0, notest => 0,
+}));
+is_deeply(run_install(), [['--version'], ['--installdeps', '.']],
+    'unchecked options preserve tests and do not reinstall');
 done_testing;

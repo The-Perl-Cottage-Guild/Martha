@@ -91,7 +91,7 @@ my $main_loop = \&Wx::App::MainLoop;
                 die $window->{txt_cmd_io}->GetValue if $1;
                 my $text = $window->_current_makefile_text;
                 die "Missing lib or share: $text" unless $text =~ /-I "[^"]+\/lib"/
-                    && $text =~ /--addfile "share"/;
+                    && $text =~ /--addfile "[^"]+share;share"/;
                 die 'Could not write Makefile' unless $window->_write_makefile_file($makefile, $text);
                 $window->{_makefile_saved_path} = $makefile;
                 $window->run_makefile_file;

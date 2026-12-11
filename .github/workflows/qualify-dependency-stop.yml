@@ -1,0 +1,45 @@
+name: Qualify dependency build cancellation
+on:
+  push:
+    branches: [martha-cpanm-dependency-options]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the title bar and Stop Build against a child process
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'Martha Dependency Cancellation'
+          $root = Join-Path $work 'Strawberry Perl'
+          New-Item -ItemType Directory $root -Force | Out-Null
+          $zip = Join-Path $work 'strawberry.zip'
+          curl.exe --fail --silent --show-error --location --retry 2 --max-time 250 -o $zip https://github.com/oodler577/Perl-Dist-Strawberry/releases/download/community-wx-5.42.3.1-2/strawberry-perl-5.42.3.1-64bit-wx-3.011-portable.zip
+          if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne 'E6110363CF68F28E55271C744035C6A883DCE487DF59D7FB9544AD6E98752F05') { throw 'Portable Perl integrity check failed' }
+          tar.exe -xf $zip -C $root
+          if ($LASTEXITCODE) { throw 'Portable Perl extraction failed' }
+          $env:MARTHA_TEST_ROOT = $root
+          $env:MARTHA_TEST_WORK = $work
+          $env:MARTHA_TEST_REPO = (Resolve-Path .).Path
+          @'
+          @echo off
+          setlocal
+          call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
+          cd /d "%MARTHA_TEST_REPO%"
+          "%MARTHA_TEST_ROOT%\perl\bin\perl.exe" -S cpanm --installdeps https://github.com/The-Perl-Cottage-Guild/Martha/releases/download/v0.005_13/App-Martha-0.005_13.tar.gz || exit /b 1
+          set "PERL5LIB=%MARTHA_TEST_REPO%\lib"
+          "%MARTHA_TEST_ROOT%\perl\bin\perl.exe" qa/stop-dependency-build.pl bin/martha "%MARTHA_TEST_WORK%" || exit /b 1
+          "%MARTHA_TEST_ROOT%\perl\bin\perl.exe" -S prove -l t/project-dependencies.t
+          exit /b %ERRORLEVEL%
+          '@ | Set-Content -LiteralPath "$work\test.cmd" -Encoding Ascii
+          & "$work\test.cmd"
+          if ($LASTEXITCODE) { throw "Cancellation checks failed ($LASTEXITCODE)" }
+          foreach ($file in Get-ChildItem -LiteralPath $work -Filter 'child-*.pid') {
+              $pidValue = [int](Get-Content -LiteralPath $file.FullName)
+              if (Get-Process -Id $pidValue -ErrorAction SilentlyContinue) { throw "Fixture child is still running ($pidValue)" }
+          }
+          Write-Host "::notice::Both cancellation controls stopped the Windows build process tree and left Martha running."

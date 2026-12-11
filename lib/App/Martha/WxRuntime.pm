@@ -36,6 +36,7 @@ sub resolve {
     }
 
     my @files = $valid->($binding) ? ($binding) : ();
+    return ([], ['Wx.xs.dll']) if $env && $env->{standalone} && !@files;
     my $objdump = $env && ref($env->{tools}) eq 'HASH' ? $env->{tools}{objdump} : undef;
     my @imports = @files && $valid->($objdump) ? _wx_imports($objdump, $binding) : ();
     if ($env && (!@imports || grep { !exists $by_name{$_} } @imports)) {

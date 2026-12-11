@@ -4,3 +4,5 @@
 *.exe
 *.bak
 *.wxparargs
+
+/share/inno-setup/

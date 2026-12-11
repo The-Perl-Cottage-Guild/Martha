@@ -1,0 +1,89 @@
+name: Draft Martha 0.005_15 for Windows
+on:
+  push:
+    branches: [draft-martha-0.005_15]
+permissions:
+  contents: read
+concurrency:
+  group: draft-martha-0.005_15
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Perl distribution
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libdist-zilla-perl cpanminus libdist-zilla-plugin-makemaker-awesome-perl
+          curl -fsSL --retry 3 -o bundle-source.tar.gz https://github.com/The-Perl-Cottage-Guild/Martha/releases/download/v0.005_14/App-Martha-0.005_14.tar.gz
+          echo '8f21e353611eb483fd69c016455f6c95655567930e3551a9b77f3e0ce122ab11  bundle-source.tar.gz' | sha256sum -c
+          tar -xf bundle-source.tar.gz -C share --strip-components=2 App-Martha-0.005_14/share/inno-setup
+          rm bundle-source.tar.gz
+          dzil build
+          mkdir release-candidate
+          mv App-Martha-0.005_15.tar.gz release-candidate/
+          python3 packaging/source-zip.py release-candidate/App-Martha-0.005_15.tar.gz release-candidate/App-Martha-0.005_15.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: martha-source
+          path: release-candidate/*
+          if-no-files-found: error
+  windows:
+    needs: source
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: martha-source
+      - name: Compile the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            $download = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+            curl.exe --fail --location --max-time 90 -o $download https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+            if ($LASTEXITCODE -or (Get-FileHash $download).Hash -ne 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C') { throw 'Inno Setup download failed integrity check' }
+            $proc = Start-Process $download -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+            if ($proc.ExitCode -or !(Test-Path $iscc)) { throw 'Inno Setup installation failed' }
+          }
+          & $iscc packaging/windows/Martha.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup compilation failed' }
+      - name: Install the candidate and run the wxPerl smoke checks
+        shell: pwsh
+        run: ./qa/native-release-smoke.ps1 -Setup ./dist/Martha-Setup-0.005_15-x64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: martha-setup
+          path: dist/Martha-Setup-0.005_15-x64.exe
+          if-no-files-found: error
+  draft:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: martha-*
+          merge-multiple: true
+      - name: Create the draft and attach the checked assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v0.005_15
+          name='Martha 0.005_15 for Windows'
+          sha256sum App-Martha-0.005_15.tar.gz App-Martha-0.005_15.zip Martha-Setup-0.005_15-x64.exe > SHA256SUMS
+          notes='Windows packaging preview with a Package Application tab, Test Source, portable ZIP export, and installer version checks. Install the tarball with cpanm from the selected wxPerl Strawberry shell or run the unsigned setup and select the portable Strawberry root.'
+          if gh release view "$tag" >/dev/null 2>&1; then
+            test "$(gh release view "$tag" --json isDraft,targetCommitish --jq '[.isDraft,.targetCommitish] | @tsv')" = "$(printf 'true\t%s' "$GITHUB_SHA")"
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "$name" --notes "$notes"
+          fi
+          gh release upload "$tag" *.tar.gz *.zip *.exe SHA256SUMS --clobber
+          gh release download "$tag" --dir "$RUNNER_TEMP/draft-assets"
+          (cd "$RUNNER_TEMP/draft-assets" && sha256sum -c SHA256SUMS)

@@ -45,4 +45,9 @@ for my $path ('../outside.pl', 'a/../elsewhere', '/outside', 'C:/outside', 'NUL.
     like($@, qr/Unsupported archive path/, "rejects $path");
 }
 
+is(App::Martha::SourceImport::suggested_name('https://sourceforge.net/p/kephra/svn/HEAD/tree/dev/stable/'),
+    'kephra', 'SourceForge project name from its tree URL');
+is(App::Martha::SourceImport::suggested_name('C:\Downloads\kephra-svn-r750-dev-stable.zip'),
+    'kephra', 'stable name from a locally downloaded SourceForge snapshot');
+
 done_testing;
