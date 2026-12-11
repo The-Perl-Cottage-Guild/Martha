@@ -96,7 +96,7 @@ exit /b %ERRORLEVEL%
 & "$work\smoke.cmd"
 if ($LASTEXITCODE -ne 0) { throw "Installed example smoke failed ($LASTEXITCODE)" }
 $helper = (Get-Content -LiteralPath "$work/signing-helper.txt" -Raw).Trim()
-if ((Get-FileHash -LiteralPath $helper).Hash -ne (Get-FileHash -LiteralPath 'share/Sign-Application.ps1').Hash) {
+if ((Get-FileHash -LiteralPath $helper).Hash -ne '02c1b78b61c7532a95fa42bed4b7d6e70d90560cf13cc5abc92ec32666e4164b') {
     throw 'The installed signing helper differs from the qualified source'
 }
 Write-Host "Passed native installer and wxPerl example checks. Inno log: $setupLog"
