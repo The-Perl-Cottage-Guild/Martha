@@ -872,7 +872,7 @@ sub _test_project_source {
 
 sub _build_project_exe {
     my ($self) = @_;
-    die "A build is already running.\n" if $self->{_build_in_progress};
+    die "A build is already running.\n" if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     die "Select an existing Perl entry script.\n" unless -f $self->{perl_script_path}->GetValue;
     if ($self->{_makefile_saved_path}) {
         return $self->run_makefile_file();
@@ -1186,8 +1186,10 @@ sub _drain_worker_queue {
                 $self->{_build_in_progress} = 0;
                 $self->{button_3}->Enable(1);
                 my $exit = $msg->{exit_code};
-                if (!$exit && (!$msg->{exe} || !-f $msg->{exe} || $msg->{exe} ne $self->_built_exe_path())) {
-                    $self->_append_io("[makefile] The expected EXE is unavailable or its path changed.\n");
+                if (!$exit && (!$msg->{exe} || !-f $msg->{exe} || $msg->{exe} ne $self->_built_exe_path()
+                        || $msg->{source} ne $self->{perl_script_path}->GetValue
+                        || $msg->{environment_id} ne ($self->{_pcdem_environment_id} // ''))) {
+                    $self->_append_io("[makefile] The expected EXE is unavailable or build settings changed.\n");
                     $exit = 1;
                 }
                 $self->_append_io("\n[make done] exit_code=$exit\n");
@@ -2969,6 +2971,7 @@ sub _choose_perl_script {
 
 sub _use_perl_script {
     my ($self, $path) = @_;
+    $self->_reset_run_exe_state();
     $self->{perl_script_path}->ChangeValue($path);
     $self->_append_io("Selected: $path\n");
     $self->_compute_project_layout_from_script($path);
@@ -3031,7 +3034,16 @@ sub _resolve_exe_from_makefile {
     my $makefile_path = _trim($self->{_makefile_saved_path});
     return ('', '', 'The Makefile must be saved or loaded from disk before the EXE can be run.') if !$makefile_path;
 
-    my $make_dir = $self->{_source_root} || File::Basename::dirname($makefile_path);
+    my ($generated_source) = $makefile_text =~ /^# Martha Source: ([^\r\n]+)\r?$/m;
+    my $entry = Cwd::abs_path($self->{perl_script_path}->GetValue) // '';
+    $entry =~ tr!\\!/!;
+    if (defined($generated_source) && lc($generated_source) ne lc($entry)) {
+        _message_box('This Makefile uses a different entry script. Generate and save a new Makefile.',
+            'Run Makefile', wxOK | wxICON_INFORMATION, $self);
+        return;
+    }
+    my $make_dir = defined($generated_source) ? $self->_project_root_path()
+        : $self->{_source_root} || File::Basename::dirname($makefile_path);
 
     my @candidates;
     push @candidates, $exe;
@@ -3147,7 +3159,8 @@ sub load_makefile_file {
     # end wxGlade
 
     my $default_dir  = $self->_project_root_path() || '';
-    my $default_name = 'Makefile';
+    my $default_name = ($self->{_source_root} || -f File::Spec->catfile($default_dir, 'Makefile'))
+        ? 'Martha.mk' : 'Makefile';
 
     if ($self->{_makefile_saved_path}) {
         $default_dir  = File::Basename::dirname($self->{_makefile_saved_path});
@@ -3169,6 +3182,7 @@ sub load_makefile_file {
 
         if ($text ne '') {
             $self->{txt_cmd_io}->SetValue($text);
+            $self->{package_output}->ChangeValue($text);
             $self->{txt_cmd_io}->SetInsertionPoint(0);
             $self->{txt_cmd_io}->ShowPosition(0);
 
@@ -3350,7 +3364,7 @@ sub run_makefile_file {
     my $q = $self->{_q};
 
     threads->create(sub {
-        my ($dir, $qref, $env, $makefile, $make_arg, $exe) = @_;
+        my ($dir, $qref, $env, $makefile, $make_arg, $exe, $source, $environment_id) = @_;
 
         my $exit = 0;
         $qref->enqueue("[worker] current directory: $dir\n");
@@ -3367,9 +3381,11 @@ sub run_makefile_file {
             $exit = 127;
         }
 
-        $qref->enqueue({ type => 'MAKE_DONE', exit_code => $exit, exe => $exe });
+        $qref->enqueue({ type => 'MAKE_DONE', exit_code => $exit, exe => $exe,
+            source => $source, environment_id => $environment_id });
         return;
-    }, $make_dir, $q, $pcdem, $makefile_path, $make_arg, $self->_built_exe_path())->detach();
+    }, $make_dir, $q, $pcdem, $makefile_path, $make_arg, $self->_built_exe_path(),
+        $self->{perl_script_path}->GetValue, $self->{_pcdem_environment_id} // '')->detach();
 }
 
 sub run_pp_autolink {
@@ -3639,6 +3655,7 @@ sub run_pp_autolink {
 
             my $source_for_make = $script_path;
             $source_for_make =~ s{\\}{/}g;
+            my $build_source = $source_for_make;
             $source_for_make =~ s/\$/\$\$/g if $root;
             $wxpar .= qq{ "$source_for_make" --gui};
 
@@ -3657,7 +3674,7 @@ sub run_pp_autolink {
                 : "# PCDEM environment: $env->{id}\n";
             my $makefile = <<EOF;
 # -- BEGIN MAKEFILE --
-$origin
+$origin# Martha Source: $build_source
 CBIN    := $cbin
 DIST    := $dist
 RELEASE := $release
