@@ -1,0 +1,27 @@
+name: Stage Martha 0.005_15 test tarball
+on:
+  push:
+    branches: [test-download-0.005_15]
+permissions:
+  contents: write
+jobs:
+  tarball:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the draft tarball and make it downloadable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name=App-Martha-0.005_15.tar.gz
+          gh release download v0.005_15 --pattern "$name" --pattern SHA256SUMS
+          awk -v name="$name" '$2 == name {print; found=1} END {if (!found) exit 1}' SHA256SUMS | sha256sum -c
+          mkdir -p releases
+          mv "$name" releases/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f "releases/$name"
+          git commit -m "Stage the verified Martha 0.005_15 tarball for cmd.exe testing"
+          git push origin "HEAD:refs/heads/test-download-0.005_15"
+          git rev-parse HEAD
