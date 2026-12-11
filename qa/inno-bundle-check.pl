@@ -80,6 +80,7 @@ $frame->{_iss_saved_path} = $iss;
 
 sub compile_with {
     my ($expected, $output, $version) = @_;
+    $frame->{iss_app_version}->SetValue('1.0');
     $frame->_set_preview_text(<<"ISS");
 [Setup]
 AppName=Martha Bundle Test
