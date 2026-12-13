@@ -1,0 +1,130 @@
+name: Draft Martha 0.005_18 for Windows
+on:
+  push:
+    branches: [draft-martha-0.005_18]
+permissions:
+  contents: read
+concurrency:
+  group: draft-martha-0.005_18
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Perl distribution
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libdist-zilla-perl cpanminus libdist-zilla-plugin-makemaker-awesome-perl
+          curl -fsSL --retry 3 -o bundle-source.tar.gz https://github.com/The-Perl-Cottage-Guild/Martha/releases/download/v0.005_14/App-Martha-0.005_14.tar.gz
+          echo '8f21e353611eb483fd69c016455f6c95655567930e3551a9b77f3e0ce122ab11  bundle-source.tar.gz' | sha256sum -c
+          tar -xf bundle-source.tar.gz -C share --strip-components=2 App-Martha-0.005_14/share/inno-setup
+          rm bundle-source.tar.gz
+          dzil build
+          (cd App-Martha-0.005_18 && prove -l t/resources.t t/wx-runtime.t)
+          perl -MCPAN::Meta -Mversion -e '
+            my $meta = CPAN::Meta->load_file(shift);
+            my $req = $meta->effective_prereqs->requirements_for("runtime", "requires");
+            my $deps = $req->as_string_hash;
+            die "Wrong App::Pvim prerequisite" unless version->parse($deps->{"App::Pvim"}) == version->parse("v0.1.18");
+            die "Unexpected mandatory dependency" if exists $deps->{Wx} || exists $deps->{Kephra};
+          ' App-Martha-0.005_18/META.json
+          mkdir release-candidate
+          mv App-Martha-0.005_18.tar.gz release-candidate/
+          python3 packaging/source-zip.py release-candidate/App-Martha-0.005_18.tar.gz release-candidate/App-Martha-0.005_18.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: martha-source
+          path: release-candidate/*
+          if-no-files-found: error
+  windows:
+    needs: source
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: martha-source
+      - name: Compile the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            $download = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+            curl.exe --fail --location --max-time 90 -o $download https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+            if ($LASTEXITCODE -or (Get-FileHash $download).Hash -ne 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C') { throw 'Inno Setup download failed integrity check' }
+            $proc = Start-Process $download -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+            if ($proc.ExitCode -or !(Test-Path $iscc)) { throw 'Inno Setup installation failed' }
+          }
+          & $iscc packaging/windows/Martha.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup compilation failed' }
+      - name: Install the candidate and run the wxPerl smoke checks
+        shell: pwsh
+        env:
+          MARTHA_LAYOUT_SCREENSHOT: ${{ runner.temp }}/package-application.png
+        run: ./qa/native-release-smoke.ps1 -Setup ./dist/Martha-Setup-0.005_18-x64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: martha-setup
+          path: dist/Martha-Setup-0.005_18-x64.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: package-application-layout
+          path: ${{ runner.temp }}/package-application.png
+          if-no-files-found: warn
+  draft:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: martha-*
+          merge-multiple: true
+      - name: Create the draft and attach the checked assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v0.005_18
+          name='Martha 0.005_18 for Windows'
+          sha256sum App-Martha-0.005_18.tar.gz App-Martha-0.005_18.zip Martha-Setup-0.005_18-x64.exe > SHA256SUMS
+          notes='Adds separate Find DLLs, Generate, Save, and Load actions. Use Force Include Modules, Shared Libraries, and Resources to keep explicit packaging choices in your project. Install the tarball with cpanm in your wxPerl Strawberry shell or use Windows x64 Setup.'
+          if gh release view "$tag" >/dev/null 2>&1; then
+            test "$(gh release view "$tag" --json isDraft,targetCommitish --jq '[.isDraft,.targetCommitish] | @tsv')" = "$(printf 'true\t%s' "$GITHUB_SHA")"
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "$name" --notes "$notes"
+          fi
+          gh release upload "$tag" *.tar.gz *.zip *.exe SHA256SUMS --clobber
+          gh release download "$tag" --dir "$RUNNER_TEMP/draft-assets"
+          (cd "$RUNNER_TEMP/draft-assets" && sha256sum -c SHA256SUMS)
+      - uses: actions/checkout@v4
+        with:
+          path: staging
+      - name: Stage the verified tarball for anonymous cpanm installs
+        run: |
+          set -euo pipefail
+          branch=test-download-0.005_18
+          archive=App-Martha-0.005_18.tar.gz
+          cd staging
+          if git ls-remote --exit-code origin "refs/heads/$branch"; then
+            git fetch --depth=2 origin "refs/heads/$branch"
+            git checkout --detach FETCH_HEAD
+          fi
+          mkdir -p releases
+          cp "$RUNNER_TEMP/draft-assets/$archive" "releases/$archive"
+          git add -f "releases/$archive"
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Stage checked Martha 0.005_18 tarball for cpanm"
+          fi
+          git push origin "HEAD:refs/heads/$branch"
+          url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$(git rev-parse HEAD)/releases/$archive"
+          curl --fail --location --silent --show-error --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/public.tar.gz"
+          cmp "$RUNNER_TEMP/draft-assets/$archive" "$RUNNER_TEMP/public.tar.gz"
+          echo "cpanm --verbose $url"

@@ -34,7 +34,7 @@ sub application_root {
 }
 
 sub requirements {
-    my ($root, $entry) = @_;
+    my ($root, $entry, @forced) = @_;
     $root = application_root($root, $entry);
     my $requirements = CPAN::Meta::Requirements->new;
     my @files = ($entry);
@@ -58,6 +58,7 @@ sub requirements {
     }
 
     my $modules = $requirements->as_string_hash;
+    $modules->{$_} //= '0' for @forced;
     my @local;
     for my $module (sort keys %$modules) {
         next unless $module =~ /\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a;

@@ -105,7 +105,7 @@ martha
 
 Martha runs rcedit against a temporary copy of the PE launcher, then restores
 the packed archive. If the launcher grows, Martha updates the ZIP offsets. After changing the application icon, regenerate
-the Makefile using **Find DLLs**. On the Inno Setup tab, choose **Update Preview**
+the Makefile using **Generate**. On the Inno Setup tab, choose **Update Preview**
 after changing installer artwork. Edit the preview as needed, then save or
 compile it. Update Preview regenerates the script from the project settings.
 
@@ -126,7 +126,7 @@ and SHA-256 of the archive. Use **Open Project** to reopen the local copy
 offline. Edit the extracted files in place. Martha's import does not run
 build scripts or install dependencies.
 
-For imported projects, **Find DLLs** uses the project root and includes its
+For imported projects, **Generate** uses the project root and includes its
 local `lib/` in the module search path. It adds `share/` to the PAR payload
 when present. The packaged application can read those files with
 `PAR::read_file('share/filename')`. The generated build defaults to
@@ -142,22 +142,32 @@ For a missing or broken PDL base, open Martha from a working Strawberry Perl
 PDL shell and recheck the project. The dependency report combines release
 metadata with literal imports, so runtime-loaded plugins may need separate review.
 
-The **Always Include DLLs** list stores full paths in the project. Those files
-are passed to both the dependency scan and the generated build. A failed scan
-preserves the previous Makefile and requires a successful scan before packaging.
-Use **Copy All Output** to copy the diagnostic log.
+Use **Force Include Modules** for Perl modules loaded by name at runtime or
+missed by discovery. Add module names or select a preset. **Review Dependencies**
+checks those choices against the selected Perl before **Generate** packages
+them.
 
 ## Generate, edit, and run a Makefile
 
-**Generate Makefile** reviews the dependencies, scans for DLLs, and prompts
-for a filename. New projects suggest `Makefile`. **Edit Makefile** opens the
-saved file in your preferred editor. **Run Makefile** runs the file as saved
-on disk and prints the recipes it executes.
+- **Find DLLs** scans the project and shows the discovered DLLs in the build log
+  and in **Shared Libraries**. It leaves the Makefile on disk as it was.
+- **Shared Libraries** also lets you add or remove explicitly included DLLs,
+  such as libraries loaded by a plugin at runtime. Martha stores their full
+  paths in the project. Review the build log for missing files or DLL name
+  conflicts. Exercise the features that load those libraries on a machine
+  without your development Perl or DLLs on its PATH.
+- **Resources** adds project files or folders to the PAR payload under their
+  project-relative paths. For example, read an added `assets/message.txt`
+  with `PAR::read_file('assets/message.txt')`. The application’s existing
+  `share/` folder is included automatically.
+- **Generate** runs a fresh DLL scan and prepares a Makefile. **Save** writes
+  it to disk. **Load** opens a saved Makefile. **Edit Makefile** opens the file
+  in your preferred editor, and **Run Makefile** runs the saved recipes.
+  **Build EXE** on Package Application can generate, prompt to save, and run
+  in one workflow. A failed generation preserves the last saved file.
 
-**Always Include** accepts Perl module choices and additional DLL paths.
-The module choices are resolved with the selected Perl. The scan output
-lists the detected runtime DLLs. Use **Review Dependencies** if a selected
-module is missing.
+Save the Martha project to keep your module, DLL and resource selections.
+Use **Copy All Output** to copy the diagnostic log.
 
 Martha's own rose artwork is in `share/martha-rose.png` and
 `share/martha-rose.ico`. Use the ICO when building an EXE or installer for

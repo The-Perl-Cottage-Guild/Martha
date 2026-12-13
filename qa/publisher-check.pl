@@ -71,6 +71,21 @@ if (my $path = $ENV{MARTHA_LAYOUT_SCREENSHOT}) {
 }
 $frame->{notebook_1}->SetSelection(1);
 $app->Yield;
+my $makefile_tab = $frame->{makefile_tab};
+my ($tab_left, $tab_top) = $makefile_tab->GetScreenPositionXY;
+my ($tab_width, $tab_height) = $makefile_tab->GetClientSizeWH;
+my $previous_right = $tab_left;
+for my $name (qw(review_dependencies_button force_modules_button find_dlls_button
+        shared_libraries_button resources_button button_3 save_makefile_button button_4)) {
+    my $button = $frame->{$name};
+    my ($left, $top) = $button->GetScreenPositionXY;
+    my ($width, $height) = $button->GetSizeWH;
+    ok($button->IsShown && $left >= $previous_right && $top >= $tab_top
+        && $left + $width <= $tab_left + $tab_width && $top + $height <= $tab_top + $tab_height,
+        "Makefile shows " . $button->GetLabel . " in toolbar order and within the tab");
+    $previous_right = $left + $width;
+}
+ok(!$frame->{save_makefile_button}->IsEnabled, 'Save waits for generated text');
 $frame->{notebook_1}->SetSelection(0);
 check_package_layout('After switching tabs');
 my ($original_w, $original_h) = $frame->GetSizeWH;

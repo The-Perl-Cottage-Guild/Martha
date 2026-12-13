@@ -67,7 +67,7 @@ use constant {
     TAB_MAKEFILE => 1,
     TAB_INNO     => 2,
 
-    PROJECT_FORMAT_VERSION => 5,
+    PROJECT_FORMAT_VERSION => 6,
 };
 
 sub new {
@@ -295,45 +295,58 @@ sub new {
     $self->{makefile_target_summary}->SetToolTip("Mirrors Built EXE Path from Package Application.");
     $self->{makefile_target_grid}->Add($self->{makefile_target_summary}, 1, wxEXPAND, 0);
 
+    my $makefile_toolbar = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{makefile_main_sizer}->Add($makefile_toolbar, 0, wxLEFT|wxRIGHT|wxBOTTOM, 8);
+
+    my $perl_dependency_group_box = Wx::StaticBox->new($self->{makefile_tab}, wxID_ANY, "Perl Dependencies");
+    my $perl_dependency_group = Wx::StaticBoxSizer->new($perl_dependency_group_box, wxHORIZONTAL);
+    $makefile_toolbar->Add($perl_dependency_group, 0, 0, 0);
+    $self->{review_dependencies_button} = Wx::Button->new($perl_dependency_group->GetStaticBox, wxID_ANY, "Review Dependencies...");
+    $perl_dependency_group->Add($self->{review_dependencies_button}, 0, 0, 0);
+    $self->{force_modules_button} = Wx::Button->new($perl_dependency_group->GetStaticBox, wxID_ANY, "Force Include Modules...");
+    $perl_dependency_group->Add($self->{force_modules_button}, 0, wxLEFT, 6);
+
+    my $makefile_group_box = Wx::StaticBox->new($self->{makefile_tab}, wxID_ANY, "Makefile");
+    my $makefile_group = Wx::StaticBoxSizer->new($makefile_group_box, wxHORIZONTAL);
+    $makefile_toolbar->Add($makefile_group, 0, wxLEFT, 8);
+    $self->{find_dlls_button} = Wx::Button->new($makefile_group->GetStaticBox, wxID_ANY, "Find DLLs");
+    $self->{find_dlls_button}->SetToolTip("Scan for DLLs using the selected Strawberry Perl.");
+    $makefile_group->Add($self->{find_dlls_button}, 0, 0, 0);
+    $self->{shared_libraries_button} = Wx::Button->new($makefile_group->GetStaticBox, wxID_ANY, "Shared Libraries...");
+    $makefile_group->Add($self->{shared_libraries_button}, 0, wxLEFT, 6);
+    $self->{resources_button} = Wx::Button->new($makefile_group->GetStaticBox, wxID_ANY, "Resources...");
+    $makefile_group->Add($self->{resources_button}, 0, wxLEFT, 6);
+    $self->{button_3} = Wx::Button->new($makefile_group->GetStaticBox, wxID_ANY, "Generate");
+    $self->{button_3}->SetToolTip("Scan for DLLs and prepare the Makefile.");
+    $makefile_group->Add($self->{button_3}, 0, wxLEFT, 6);
+    $self->{save_makefile_button} = Wx::Button->new($makefile_group->GetStaticBox, wxID_ANY, "Save");
+    $self->{save_makefile_button}->SetToolTip("Save the generated Makefile to disk.");
+    $makefile_group->Add($self->{save_makefile_button}, 0, wxLEFT, 6);
+    $self->{button_4} = Wx::Button->new($makefile_group->GetStaticBox, wxID_ANY, "Load");
+    $self->{button_4}->SetToolTip("Load a Makefile from disk.");
+    $makefile_group->Add($self->{button_4}, 0, wxLEFT, 6);
+
     $self->{makefile_action_row} = Wx::BoxSizer->new(wxHORIZONTAL);
     $self->{makefile_main_sizer}->Add($self->{makefile_action_row}, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
-
-    $self->{button_3} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Generate Makefile");
-    $self->{button_3}->SetToolTip("Runs pp_autolink to find the DLLs needed and generate the Makefile text");
-    $self->{makefile_action_row}->Add($self->{button_3}, 0, wxEXPAND, 0);
-
     $self->{button_1} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Edit Makefile");
-    $self->{makefile_action_row}->Add($self->{button_1}, 0, wxEXPAND|wxLEFT, 6);
-
-    $self->{button_4} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Load Makefile");
-    $self->{makefile_action_row}->Add($self->{button_4}, 0, wxEXPAND|wxLEFT, 6);
-
+    $self->{makefile_action_row}->Add($self->{button_1}, 0, 0, 0);
     $self->{button_2} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Run Makefile");
-    $self->{button_2}->SetMinSize(Wx::Size->new(90, 23));
-    $self->{makefile_action_row}->Add($self->{button_2}, 0, wxEXPAND|wxLEFT, 6);
-
+    $self->{makefile_action_row}->Add($self->{button_2}, 0, wxLEFT, 6);
     $self->{button_5} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Test EXE");
-    $self->{button_5}->SetToolTip("Runs the Built EXE Path derived from Build Output Directory (DIST) and Executable Filename (EXE) on Package Application.");
-    $self->{makefile_action_row}->Add($self->{button_5}, 0, wxEXPAND|wxLEFT, 6);
-
-    my $makefile_preview_title = Wx::StaticText->new($self->{makefile_tab}, wxID_ANY, "Makefile / Build Output");
-    $makefile_preview_title->SetFont(Wx::Font->new(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, 0, ""));
-    $self->{makefile_main_sizer}->Add($makefile_preview_title, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
+    $self->{button_5}->SetToolTip("Run the built application.");
+    $self->{makefile_action_row}->Add($self->{button_5}, 0, wxLEFT, 6);
 
     $self->{txt_cmd_io_actions} = Wx::BoxSizer->new(wxHORIZONTAL);
     $self->{makefile_main_sizer}->Add($self->{txt_cmd_io_actions}, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
 
-    $self->{review_dependencies_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Review Dependencies...");
-    $self->{txt_cmd_io_actions}->Add($self->{review_dependencies_button}, 0, wxRIGHT, 6);
-
-    $self->{always_include_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Always Include...");
-    $self->{txt_cmd_io_actions}->Add($self->{always_include_button}, 0, wxRIGHT, 6);
-
+    my $makefile_preview_title = Wx::StaticText->new($self->{makefile_tab}, wxID_ANY, "Makefile / Build Output");
+    $makefile_preview_title->SetFont(Wx::Font->new(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, 0, ""));
+    $self->{txt_cmd_io_actions}->Add($makefile_preview_title, 1, wxALIGN_CENTER_VERTICAL, 0);
     $self->{copy_output_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Copy All Output");
-    $self->{txt_cmd_io_actions}->Add($self->{copy_output_button}, 0, wxRIGHT, 6);
+    $self->{txt_cmd_io_actions}->Add($self->{copy_output_button}, 0, 0, 0);
 
     $self->{txt_cmd_io} = Wx::TextCtrl->new($self->{makefile_tab}, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_BESTWRAP|wxTE_MULTILINE|wxTE_RICH2);
-    $self->{txt_cmd_io}->SetMinSize(Wx::Size->new(800, 1100));
+    $self->{txt_cmd_io}->SetMinSize(Wx::Size->new(400, 120));
     $self->{makefile_main_sizer}->Add($self->{txt_cmd_io}, 1, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
 
     $self->{inno_container} = Wx::Panel->new($self->{notebook_1}, wxID_ANY);
@@ -629,13 +642,17 @@ sub new {
     Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_dist}->GetId, $self->can('select_makefile_dist'));
     Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_exe}->GetId, $self->can('select_makefile_exe'));
     Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_release}->GetId, $self->can('select_makefile_release'));
-    Wx::Event::EVT_BUTTON($self, $self->{button_3}->GetId, $self->can('run_pp_autolink'));
-    Wx::Event::EVT_BUTTON($self, $self->{button_1}->GetId, $self->can('edit_makefile_file'));
+    Wx::Event::EVT_BUTTON($self, $self->{review_dependencies_button}->GetId, $self->can('review_dependencies'));
+    Wx::Event::EVT_BUTTON($self, $self->{force_modules_button}->GetId, $self->can('edit_force_modules'));
+    Wx::Event::EVT_BUTTON($self, $self->{find_dlls_button}->GetId, $self->can('find_project_dlls'));
+    Wx::Event::EVT_BUTTON($self, $self->{shared_libraries_button}->GetId, $self->can('edit_shared_libraries'));
+    Wx::Event::EVT_BUTTON($self, $self->{resources_button}->GetId, $self->can('edit_resources'));
+    Wx::Event::EVT_BUTTON($self, $self->{button_3}->GetId, $self->can('generate_project_makefile'));
+    Wx::Event::EVT_BUTTON($self, $self->{save_makefile_button}->GetId, $self->can('save_project_makefile'));
     Wx::Event::EVT_BUTTON($self, $self->{button_4}->GetId, $self->can('load_makefile_file'));
+    Wx::Event::EVT_BUTTON($self, $self->{button_1}->GetId, $self->can('edit_makefile_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_2}->GetId, $self->can('run_makefile_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_5}->GetId, $self->can('run_exe_file'));
-    Wx::Event::EVT_BUTTON($self, $self->{review_dependencies_button}->GetId, $self->can('review_dependencies'));
-    Wx::Event::EVT_BUTTON($self, $self->{always_include_button}->GetId, $self->can('edit_always_include'));
     Wx::Event::EVT_BUTTON($self, $self->{copy_output_button}->GetId, $self->can('copy_all_output'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_gen_guid}->GetId, $self->can('generate_iss_appid_guid'));
     Wx::Event::EVT_BUTTON($self, $self->{iss_btn_generate}->GetId, $self->can('generate_iss_preview'));
@@ -705,7 +722,7 @@ sub new {
 
         my $p = _trim($win->{perl_script_path}->GetValue // '');
 
-        $win->_reset_run_exe_state();
+        $win->_invalidate_makefile();
         if ($p && -f $p) {
             $win->_compute_project_layout_from_script($p);
             $win->{_iss_pending_seed} = 1;
@@ -900,11 +917,14 @@ sub _build_project_exe {
     my ($self) = @_;
     die "A build is already running.\n" if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     die "Select an existing Perl entry script.\n" unless -f $self->{perl_script_path}->GetValue;
-    if ($self->{_makefile_saved_path}) {
+    if ($self->{_pending_makefile}) {
+        return $self->run_makefile_file() if $self->_save_generated_makefile();
+        return;
+    }
+    if ($self->{_makefile_saved_path} && !$self->{_scan_failed}) {
         return $self->run_makefile_file();
     }
-    $self->run_pp_autolink();
-    $self->{_run_after_scan} = 1 if $self->{_build_in_progress};
+    $self->_scan_project('build');
 }
 
 sub _export_portable_zip {
@@ -1124,12 +1144,12 @@ sub _sync_derived_fields {
 sub _bind_canonical_field_events {
     my ($self) = @_;
 
-    for my $name (qw(makefile_dist makefile_exe makefile_release)) {
+    for my $name (qw(makefile_cbin makefile_dist makefile_exe makefile_release art_app_icon)) {
         my $ctrl = $self->{$name} or next;
         Wx::Event::EVT_TEXT($self, $ctrl, sub {
             my ($win, $evt) = @_;
             $win->_sync_derived_fields();
-            $win->_reset_run_exe_state();
+            $win->_invalidate_makefile();
             $evt->Skip;
         });
     }
@@ -1182,8 +1202,14 @@ sub _refresh_run_makefile_button_state {
     my ($self) = @_;
 
     my $saved = -f ($self->{_makefile_saved_path} // '');
-    $self->{button_1}->Enable($saved || $self->{_pending_makefile} ? 1 : 0);
-    $self->{button_2}->Enable($saved && !$self->{_scan_failed} && !$self->{_build_in_progress} ? 1 : 0);
+    my $idle = !$self->{_build_in_progress};
+    $_->Enable($idle) for @{$self}{qw(
+        find_dlls_button shared_libraries_button resources_button review_dependencies_button
+        force_modules_button button_3 button_4
+    )};
+    $self->{save_makefile_button}->Enable($idle && $self->{_pending_makefile} ? 1 : 0);
+    $self->{button_1}->Enable($idle && ($saved || $self->{_pending_makefile}) ? 1 : 0);
+    $self->{button_2}->Enable($idle && $saved && !$self->{_scan_failed} ? 1 : 0);
 }
 
 sub _drain_worker_queue {
@@ -1195,22 +1221,31 @@ sub _drain_worker_queue {
             if (($msg->{type} // '') eq 'DONE') {
                 $self->_append_io("\n[done] exit_code=$msg->{exit_code}\n");
                 $self->{_build_in_progress} = 0;
-                $self->{_scan_failed} = $msg->{exit_code} != 0;
-                my $status = $msg->{error} || "DLL scan failed (exit $msg->{exit_code}). See build output.";
-                $self->SetStatusText($self->{_scan_failed} ? $status : 'DLL scan complete.');
-                if (!$self->{_scan_failed} && $self->{_pending_makefile}) {
-                    $self->{_scan_failed} = 1;
-                    my $run = delete $self->{_run_after_scan};
-                    $self->run_makefile_file() if $self->_save_generated_makefile() && $run;
+                my $operation = delete $self->{_scan_operation};
+                my $inputs = delete $self->{_scan_inputs};
+                if ($inputs ne $self->_makefile_inputs()) {
+                    $self->SetStatusText('Build settings changed during the scan. Scan again.');
+                } elsif ($msg->{exit_code}) {
+                    delete $self->{_dll_report};
+                    $self->SetStatusText($msg->{error} || "DLL scan failed (exit $msg->{exit_code}). See build output.");
+                } else {
+                    $self->{_dll_report} = $msg->{dlls};
+                    if ($operation eq 'find') {
+                        $self->SetStatusText('DLL scan complete. See Shared Libraries or build output.');
+                    } else {
+                        $self->{_pending_makefile} = $msg->{makefile};
+                        $self->_append_io($msg->{makefile});
+                        $self->SetStatusText('Makefile generated. Choose Save to write it to disk.');
+                        if ($operation eq 'build' && $self->_save_generated_makefile()) {
+                            $self->run_makefile_file();
+                        }
+                    }
                 }
-                delete $self->{_run_after_scan};
-                $self->{button_3}->Enable(!$self->{_build_in_progress});
                 $self->_refresh_run_makefile_button_state();
                 next;
             }
             if (($msg->{type} // '') eq 'MAKE_DONE') {
                 $self->{_build_in_progress} = 0;
-                $self->{button_3}->Enable(1);
                 my $exit = $msg->{exit_code};
                 if (!$exit && (!$msg->{exe} || !-f $msg->{exe} || $msg->{exe} ne $self->_built_exe_path()
                         || $msg->{source} ne $self->{perl_script_path}->GetValue
@@ -1221,12 +1256,6 @@ sub _drain_worker_queue {
                 $self->_append_io("\n[make done] exit_code=$exit\n");
                 $self->_mark_makefile_run_complete($exit);
                 $self->_append_io("[makefile] EXE: $msg->{exe}\n") unless $exit;
-                $self->_refresh_run_makefile_button_state();
-                next;
-            }
-            if (($msg->{type} // '') eq 'MAKEFILE') {
-                $self->{_pending_makefile} = $msg->{text} // '';
-                $self->_append_io($self->{_pending_makefile});
                 $self->_refresh_run_makefile_button_state();
                 next;
             }
@@ -1315,7 +1344,7 @@ sub select_pcdem_environment {
         my $i = $dlg->GetSelection;
         my $choice = $i > 0 ? $env[$i - 1] : undef;
         $self->{_pcdem_environment_id} = $choice ? $choice->{id} : '';
-        $self->_reset_run_exe_state();
+        $self->_invalidate_makefile();
         $self->_show_pcdem_environment();
         $self->_sync_derived_fields();
         $self->_append_io("[environment] " . ($choice ? $choice->{root} : $^X) . "\n");
@@ -2009,6 +2038,8 @@ sub _project_state_hash {
         version             => PROJECT_FORMAT_VERSION,
         makefile_stale      => $self->{_scan_failed} ? 1 : 0,
         package_choices     => [map { $package_choices[$_][0] } @{$self->{_package_choices} // []}],
+        force_modules       => $self->{_force_modules} // [],
+        resources           => $self->{_resources} // [],
         always_include      => $self->{_always_include} // [],
         installer_tab       => $self->{inno_pages}->GetSelection,
         selected_tab        => ($self->{notebook_1} ? $self->{notebook_1}->GetSelection : TAB_GENERAL),
@@ -2146,6 +2177,11 @@ sub _apply_project_state {
     $self->{_package_choices} = [grep { $choices{$package_choices[$_][0]} } 0 .. $#package_choices];
     $self->{_always_include} = ref($data->{always_include}) eq 'ARRAY'
         ? [grep { defined && !ref } @{$data->{always_include}}] : [];
+    $self->{_force_modules} = ref($data->{force_modules}) eq 'ARRAY'
+        ? [grep { defined && !ref && /\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a } @{$data->{force_modules}}] : [];
+    $self->{_resources} = ref($data->{resources}) eq 'ARRAY'
+        ? [grep { defined && !ref } @{$data->{resources}}] : [];
+    delete $self->{_dll_report};
     $self->{_pcdem_environment_id} = _trim($data->{pcdem_environment_id});
     $self->_show_pcdem_environment();
 
@@ -2321,52 +2357,178 @@ sub show_license_dialog {
 sub _package_modules {
     my ($self) = @_;
     my %seen;
-    return grep { !$seen{$_}++ } map { @{$package_choices[$_]}[1 .. $#{$package_choices[$_]}] }
+    my @presets = map { @{$package_choices[$_]}[1 .. $#{$package_choices[$_]}] }
         @{$self->{_package_choices} // []};
+    return grep { !$seen{$_}++ } @presets, @{$self->{_force_modules} // []};
 }
 
-sub edit_always_include {
-    my ($self, $event) = @_;
-    # wxGlade: MyFrame::edit_always_include <event_handler>
-    # end wxGlade
+sub _invalidate_makefile {
+    my ($self) = @_;
+    $self->{_scan_failed} = 1 if $self->{_makefile_saved_path};
+    $self->{_pending_makefile} = '';
+    delete $self->{_dll_report};
+    $self->_reset_run_exe_state();
+    $self->_refresh_run_makefile_button_state();
+}
 
-    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Always Include'));
+sub edit_force_modules {
+    my ($self) = @_;
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Force Include Modules'));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
     my @labels = map { $_->[0] } @package_choices;
-    my $modules = Wx::CheckListBox->new($dialog, wxID_ANY, wxDefaultPosition, [400, 100], \@labels);
-    $modules->Check($_, 1) for @{$self->{_package_choices} // []};
-    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY,
-        'Perl modules to package. Generate Makefile lists the resolved runtime files.'), 0, wxALL, 8);
-    $layout->Add($modules, 0, wxALL | wxEXPAND, 8);
-    my $label = Wx::StaticText->new($dialog, wxID_ANY, 'Additional DLLs (one full path per line)');
-    $layout->Add($label, 0, wxALL, 8);
-    my $paths = Wx::TextCtrl->new($dialog, wxID_ANY, join("\n", @{$self->{_always_include} // []}),
-        wxDefaultPosition, [630, 170], wxTE_MULTILINE);
-    $layout->Add($paths, 1, wxALL | wxEXPAND, 8);
-    my $browse = Wx::Button->new($dialog, wxID_ANY, 'Add DLL...');
-    $layout->Add($browse, 0, wxALL, 8);
-    Wx::Event::EVT_BUTTON($dialog, $browse->GetId, sub {
-        my $picker = _rose_window(Wx::FileDialog->new($dialog, 'Choose DLL', $self->{makefile_cbin}->GetValue,
-            '', 'DLL files (*.dll)|*.dll', wxFD_OPEN | wxFD_FILE_MUST_EXIST));
+    my $presets = Wx::CheckListBox->new($dialog, wxID_ANY, wxDefaultPosition, [400, 95], \@labels);
+    $presets->Check($_, 1) for @{$self->{_package_choices} // []};
+    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Common packaging choices'), 0, wxALL, 8);
+    $layout->Add($presets, 0, wxALL | wxEXPAND, 8);
+    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Additional Perl module names, one per line'),
+        0, wxALL, 8);
+    my $names = Wx::TextCtrl->new($dialog, wxID_ANY, join("\n", @{$self->{_force_modules} // []}),
+        wxDefaultPosition, [400, 120], wxTE_MULTILINE);
+    $layout->Add($names, 1, wxALL | wxEXPAND, 8);
+    $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
+    $dialog->SetSizerAndFit($layout);
+
+    while ($dialog->ShowModal == wxID_OK) {
+        my %seen;
+        my @names = grep { length && !$seen{$_}++ } map { _trim($_) } split /\r?\n/, $names->GetValue;
+        my ($invalid) = grep { !/\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a } @names;
+        if (defined $invalid) {
+            _message_box("Enter a Perl module name such as MyApp::Plugin.\nInvalid name: $invalid",
+                'Force Include Modules', wxOK | wxICON_ERROR, $dialog);
+            next;
+        }
+        my @presets = grep { $presets->IsChecked($_) } 0 .. $#package_choices;
+        my $changed = join("\n", @names) ne join("\n", @{$self->{_force_modules} // []})
+            || join(',', @presets) ne join(',', @{$self->{_package_choices} // []});
+        if ($changed) {
+            $self->{_force_modules} = \@names;
+            $self->{_package_choices} = \@presets;
+            $self->_invalidate_makefile();
+            $self->_append_io("[build] Forced module list updated. Use Review Dependencies to check the selected Perl.\n");
+        }
+        last;
+    }
+    $dialog->Destroy;
+}
+
+sub edit_shared_libraries {
+    my ($self) = @_;
+    $self->_edit_packaging_paths('Shared Libraries', '_always_include');
+}
+
+sub edit_resources {
+    my ($self) = @_;
+    $self->_edit_packaging_paths('Resources', '_resources');
+}
+
+sub _edit_packaging_paths {
+    my ($self, $title, $field) = @_;
+    my $dlls = $field eq '_always_include';
+    my $root = $self->_project_root_path();
+    if (!$dlls && !-d $root) {
+        _message_box('Choose a Perl source file first.', $title, wxOK | wxICON_INFORMATION, $self);
+        return;
+    }
+
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, $title));
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    if ($dlls) {
+        my $report = $self->{_dll_report};
+        my $text = $report ? join("\n", @$report)
+            : 'Use Find DLLs to see what Martha detects for this project.';
+        $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Detected by the last successful scan'), 0, wxALL, 8);
+        $layout->Add(Wx::TextCtrl->new($dialog, wxID_ANY, $text, wxDefaultPosition,
+            [600, 125], wxTE_MULTILINE | wxTE_READONLY), 1, wxALL | wxEXPAND, 8);
+    }
+    my $help = $dlls ? 'DLLs to include explicitly'
+        : "Additional project files and folders. Paths are preserved in the package.\nThe application share/ folder is included automatically.";
+    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $help), 0, wxALL, 8);
+
+    my @original = @{$self->{$field} // []};
+    my $list = Wx::ListBox->new($dialog, wxID_ANY, wxDefaultPosition, [600, 140], \@original);
+    $layout->Add($list, 1, wxALL | wxEXPAND, 8);
+    my $buttons = Wx::BoxSizer->new(wxHORIZONTAL);
+    $layout->Add($buttons, 0, wxALL, 8);
+
+    my $add_path = sub {
+        my ($path) = @_;
+        my $entry = eval {
+            if ($dlls) {
+                die "Choose an existing DLL file.\n" unless $path =~ /\.dll\z/i && -f $path;
+                _pcdem_arg($path);
+                $path =~ tr{\\}{/};
+                $path;
+            } else {
+                require App::Martha::Resources;
+                my $relative = App::Martha::Resources::project_relative_path($root, $path);
+                die "The share folder is included automatically.\n" if $relative =~ m{\Ashare(?:/|\z)}i;
+                _pcdem_arg($path);
+                $relative;
+            }
+        };
+        if (!defined $entry) {
+            _message_box($@, $title, wxOK | wxICON_ERROR, $dialog);
+            return;
+        }
+        my $key = lc $entry;
+        for my $i (0 .. $list->GetCount - 1) {
+            my $existing = lc $list->GetString($i);
+            $existing =~ tr{\\}{/};
+            return if $existing eq $key;
+        }
+        $list->Append($entry);
+    };
+    my $add = Wx::Button->new($dialog, wxID_ANY, $dlls ? 'Add DLLs...' : 'Add Files...');
+    $buttons->Add($add, 0, wxRIGHT, 6);
+    Wx::Event::EVT_BUTTON($dialog, $add->GetId, sub {
+        my $picker = _rose_window(Wx::FileDialog->new($dialog, $dlls ? 'Choose DLLs' : 'Choose Resource Files',
+            $dlls ? $self->{makefile_cbin}->GetValue : $root, '',
+            $dlls ? 'DLL files (*.dll)|*.dll' : 'All files (*.*)|*.*',
+            wxFD_OPEN | wxFD_FILE_MUST_EXIST | Wx::wxFD_MULTIPLE()));
         if ($picker->ShowModal == wxID_OK) {
-            $paths->SetInsertionPointEnd;
-            $paths->AppendText(($paths->GetValue =~ /[^\n]\z/ ? "\n" : '') . $picker->GetPath . "\n");
+            my @paths = $picker->GetPaths;
+            $add_path->($_) for @paths;
         }
         $picker->Destroy;
     });
+    unless ($dlls) {
+        my $folder = Wx::Button->new($dialog, wxID_ANY, 'Add Folder...');
+        $buttons->Add($folder, 0, wxRIGHT, 6);
+        Wx::Event::EVT_BUTTON($dialog, $folder->GetId, sub {
+            my $picker = _rose_window(Wx::DirDialog->new($dialog, 'Choose Resource Folder', $root,
+                Wx::wxDD_DIR_MUST_EXIST()));
+            $add_path->($picker->GetPath) if $picker->ShowModal == wxID_OK;
+            $picker->Destroy;
+        });
+    }
+    my $remove = Wx::Button->new($dialog, wxID_ANY, 'Remove');
+    $buttons->Add($remove, 0, wxRIGHT, 6);
+    Wx::Event::EVT_BUTTON($dialog, $remove->GetId, sub {
+        my $selection = $list->GetSelection;
+        $list->Delete($selection) if $selection >= 0;
+    });
+    my $rescan = 0;
+    if ($dlls) {
+        my $button = Wx::Button->new($dialog, wxID_ANY, 'Apply and Rescan');
+        $buttons->Add($button, 0, 0, 0);
+        Wx::Event::EVT_BUTTON($dialog, $button->GetId, sub {
+            $rescan = 1;
+            $dialog->EndModal(wxID_OK);
+        });
+    }
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);
+
     if ($dialog->ShowModal == wxID_OK) {
-        my %seen;
-        my @paths = grep { length && !$seen{lc $_}++ } map { _trim($_) } split /\r?\n/, $paths->GetValue;
-        $self->{_always_include} = \@paths;
-        $self->{_package_choices} = [grep { $modules->IsChecked($_) } 0 .. $#package_choices];
-        $self->{_scan_failed} = 1;
-        $self->{_pending_makefile} = '';
-        $self->_refresh_run_makefile_button_state();
-        $self->_append_io("[build] Always Include list updated. Run Generate Makefile to regenerate the Makefile.\n");
+        my @paths = map { $list->GetString($_) } 0 .. $list->GetCount - 1;
+        if (join("\n", @paths) ne join("\n", @original)) {
+            $self->{$field} = \@paths;
+            $self->_invalidate_makefile();
+            $self->_append_io("[build] $title updated. Use Generate to rebuild the Makefile.\n");
+        }
     }
     $dialog->Destroy;
+    $self->find_project_dlls() if $rescan;
 }
 
 sub _copy_text {
@@ -2422,9 +2584,7 @@ sub _dependency_command {
 sub _probe_project_dependencies {
     my ($env, $root, $entry, @package_modules) = @_;
     require App::Martha::Dependencies;
-    my ($requirements, $local) = App::Martha::Dependencies::requirements($root, $entry);
-    my %local = map { $_->{module} => 1 } @$local;
-    $requirements->{$_} //= '0' for grep { !$local{$_} } @package_modules;
+    my ($requirements, $local) = App::Martha::Dependencies::requirements($root, $entry, @package_modules);
     my $dir = File::Temp->newdir('martha-deps-XXXXXX', TMPDIR => 1);
     my ($probe, $input, $output) = map { File::Spec->catfile("$dir", $_) } qw(probe.pl modules.json result.json);
     for my $file ([$probe, App::Martha::Dependencies::probe_source()], [$input, JSON::PP::encode_json($requirements)]) {
@@ -3002,7 +3162,7 @@ sub _choose_perl_script {
 
 sub _use_perl_script {
     my ($self, $path) = @_;
-    $self->_reset_run_exe_state();
+    $self->_invalidate_makefile();
     $self->{perl_script_path}->ChangeValue($path);
     $self->_append_io("Selected: $path\n");
     $self->_compute_project_layout_from_script($path);
@@ -3219,18 +3379,19 @@ sub load_makefile_file {
 
             $self->{_pending_makefile} = '';
             $self->{_scan_failed} = 0;
+            delete $self->{_dll_report};
             $self->{_generated_makefile}  = $text;
             $self->{_makefile_saved_path} = $path;
 
             # A loaded Makefile updates the canonical Package Application values.
             my $vars = $self->_parse_makefile_vars($text);
-            $self->{makefile_cbin}->SetValue($vars->{CBIN})
+            $self->{makefile_cbin}->ChangeValue($vars->{CBIN})
                 if defined $vars->{CBIN};
-            $self->{makefile_dist}->SetValue($vars->{DIST})
+            $self->{makefile_dist}->ChangeValue($vars->{DIST})
                 if defined $vars->{DIST};
-            $self->{makefile_release}->SetValue($vars->{RELEASE})
+            $self->{makefile_release}->ChangeValue($vars->{RELEASE})
                 if defined $vars->{RELEASE};
-            $self->{makefile_exe}->SetValue($vars->{EXE})
+            $self->{makefile_exe}->ChangeValue($vars->{EXE})
                 if defined $vars->{EXE};
 
             $self->_normalize_exe_configuration();
@@ -3264,18 +3425,24 @@ sub edit_makefile_file {
     # end wxGlade
 
     my $path = $self->{_makefile_saved_path};
-    unless ($path && -f $path) {
+    if ($self->{_pending_makefile} || !$path || !-f $path) {
         return unless $self->_save_generated_makefile();
         $path = $self->{_makefile_saved_path};
     }
     $self->_open_preferred_editor($path, 'Edit Makefile');
 }
 
+sub save_project_makefile {
+    my ($self) = @_;
+    $self->_save_generated_makefile();
+}
+
 sub _save_generated_makefile {
     my ($self) = @_;
     my $makefile = $self->{_pending_makefile} or return;
     my $default_dir  = $self->_project_root_path() || '';
-    my $default_name = 'Makefile';
+    my $default_name = ($self->{_source_root} || -f File::Spec->catfile($default_dir, 'Makefile'))
+        ? 'Martha.mk' : 'Makefile';
 
     if ($self->{_makefile_saved_path}) {
         $default_dir  = File::Basename::dirname($self->{_makefile_saved_path});
@@ -3315,7 +3482,7 @@ sub run_makefile_file {
     # end wxGlade
 
     if ($self->{_scan_failed}) {
-        _message_box('Complete a successful dependency scan before using the Makefile.',
+        _message_box('Generate and save the Makefile for the current settings before running it.',
             'Makefile', wxOK | wxICON_WARNING, $self);
         return;
     }
@@ -3384,7 +3551,7 @@ sub run_makefile_file {
     $self->{button_2}->Enable(0) if $self->{button_2};
     $self->_reset_run_exe_state();
     $self->{_build_in_progress} = 1;
-    $self->{button_3}->Enable(0);
+    $self->_refresh_run_makefile_button_state();
     $self->_append_io("\n=== Running Makefile ===\n");
     $self->_append_io("[makefile] Saved path: $makefile_path\n");
     $self->_append_io("[makefile] cd $make_dir\n");
@@ -3417,10 +3584,31 @@ sub run_makefile_file {
         $self->{perl_script_path}->GetValue, $self->{_pcdem_environment_id} // '')->detach();
 }
 
-sub run_pp_autolink {
-    my ($self, $event) = @_;
-    # wxGlade: MyFrame::run_pp_autolink <event_handler>
-    # end wxGlade
+sub find_project_dlls {
+    my ($self) = @_;
+    $self->_scan_project('find');
+}
+
+sub generate_project_makefile {
+    my ($self) = @_;
+    $self->_scan_project('generate');
+}
+
+sub _makefile_inputs {
+    my ($self) = @_;
+    return join "\n", map { $_ // '' } (
+        $self->{_pcdem_environment_id}, $self->_project_root_path(),
+        map { $self->{$_}->GetValue } qw(
+            perl_script_path makefile_cbin makefile_dist makefile_release makefile_exe art_app_icon
+        )
+    );
+}
+
+sub _scan_project {
+    my ($self, $operation) = @_;
+    return if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
+    my $find_only = $operation eq 'find';
+    my $title = $find_only ? 'Find DLLs' : 'Generate Makefile';
 
     my $script = _trim($self->{perl_script_path}->GetValue // '');
 
@@ -3442,9 +3630,7 @@ sub run_pp_autolink {
     delete $self->{_standalone_environment};
     unless ($self->_check_project_dependencies(0)) {
         $self->_append_io("[build] Resolve project dependencies before scanning.\n");
-        $self->{_scan_failed} = 1;
-        $self->{_pending_makefile} = '';
-        $self->_refresh_run_makefile_button_state();
+        $self->_invalidate_makefile() unless $find_only;
         return;
     }
 
@@ -3465,10 +3651,20 @@ sub run_pp_autolink {
         my $lib = File::Spec->catdir($root, 'lib');
         my $share = File::Spec->catdir($root, 'share');
         push @source_options, '-I', $lib if -d $lib;
-        push @source_options, '--addfile', $share . ';share' if -d $share;
-        eval { _pcdem_arg($_) for $root, $script, @source_options };
+        push @source_options, '--addfile', $share . ';share' if !$find_only && -d $share;
+        eval {
+            require App::Martha::Resources;
+            unless ($find_only) {
+                for my $resource (App::Martha::Resources::packaging_paths(
+                        $self->_project_root_path(), @{$self->{_resources} // []})) {
+                    my ($path, $destination) = @$resource;
+                    push @source_options, '--addfile', "$path;$destination";
+                }
+            }
+            _pcdem_arg($_) for $root, $script, @source_options;
+        };
         if ($@) {
-            _message_box("$@", 'Generate Makefile', wxOK | wxICON_ERROR, $self);
+            _message_box("$@", $title, wxOK | wxICON_ERROR, $self);
             return;
         }
     }
@@ -3490,21 +3686,21 @@ sub run_pp_autolink {
             return;
         }
     }
-    $self->_append_io("[build] Always Include modules: " . join(', ', @modules) . "\n") if @modules;
+    $self->_append_io("[build] Forced modules: " . join(', ', @modules) . "\n") if @modules;
     $self->_append_io("[build] Module DLL: $_\n") for @module_dlls;
     push @source_options, map { ('-M', $_) } @modules;
-    my @always_include = (@{$self->{_always_include} // []}, @module_dlls);
-    for my $dll (@always_include) {
+    my @always_include = @{$self->{_always_include} // []};
+    for my $dll (@always_include, @module_dlls) {
         unless ($dll =~ /\.dll\z/i && File::Spec->file_name_is_absolute($dll) && -f $dll && eval { _pcdem_arg($dll) }) {
-            $self->_append_io("[build] Always Include DLL missing or invalid: $dll\n");
-            $self->{_scan_failed} = 1;
-            $self->_refresh_run_makefile_button_state();
+            $self->_append_io("[build] Explicit DLL missing or invalid: $dll\n");
+            $self->_invalidate_makefile() unless $find_only;
+            $self->SetStatusText('An explicit DLL is missing or invalid. See build output.');
             return;
         }
     }
     my $app_icon = $self->_branding_asset('app_icon');
     my $icon_command = '';
-    if ($app_icon) {
+    if ($app_icon && !$find_only) {
         my $command = eval {
             die "Select an existing application .ico file.\n" unless $app_icon =~ /\.ico\z/i && -f $app_icon;
             die "Set MARTHA_RCEDIT to the full path to rcedit-x64.exe and reopen Martha.\n"
@@ -3522,11 +3718,9 @@ sub run_pp_autolink {
         }
         $icon_command = "\t$command\n";
     }
-    $self->{button_3}->Enable(0);
+    $self->_invalidate_makefile() unless $find_only;
     $self->{_build_in_progress} = 1;
-    $self->{_pending_makefile} = '';
-    $self->{_scan_failed} = 1;
-    $self->_reset_run_exe_state();
+    $self->{_scan_operation} = $operation;
     $self->_refresh_run_makefile_button_state();
     $self->_append_io("\n=== Starting pp_autolink scan ===\n\n");
 
@@ -3539,9 +3733,10 @@ sub run_pp_autolink {
     $self->{makefile_exe}->ChangeValue($exe);
     $self->_sync_derived_fields();
 
+    $self->{_scan_inputs} = $self->_makefile_inputs();
     my $q = $self->{_q};
     threads->create(sub {
-        my ($script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, @source_options) = @_;
+        my ($find_only, $script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, $module_dlls, @source_options) = @_;
 
         $qref->enqueue("[worker] thread started\n\n");
 
@@ -3572,7 +3767,7 @@ sub run_pp_autolink {
         my $scan_exe = $scan_dir ? File::Spec->catfile("$scan_dir", 'scan.exe') : 'tmp.exe';
         my @cmd = ('-c', '-o', $scan_exe);
         push @cmd, @source_options;
-        push @cmd, map { ('--link', $_) } @$always_include;
+        push @cmd, map { ('--link', $_) } @$always_include, @$module_dlls;
         require App::Martha::WxRuntime;
         my ($paths, $missing) = App::Martha::WxRuntime::resolve($env, $ui_cbin, \&_pcdem_inside);
         if (@$missing) {
@@ -3598,7 +3793,7 @@ sub run_pp_autolink {
 
         $pretty = 'cd /d ' . _pcdem_arg($root) . ' && ' . $pretty if $root;
         my $cmdline = $pretty . ' 2>&1';
-        $qref->enqueue("\n=== Finding DLLs and generating Makefile ===\n");
+        $qref->enqueue("\n=== Finding DLLs ===\n");
 
         my $exit = 0;
         if (open(my $fh, "$cmdline |")) {
@@ -3642,13 +3837,36 @@ sub run_pp_autolink {
             } else {
                 @filtered_libs = grep { index(lc($_), lc($filter)) >= 0 } split /\s+/, $cmd_line;
             }
-            push @filtered_libs, @explicit_wx_paths, @$always_include;
+            push @filtered_libs, @explicit_wx_paths, @$module_dlls;
+            my @discovered = @filtered_libs;
+            push @filtered_libs, @$always_include;
 
             my %seen;
-            @filtered_libs = grep {
-                my $key = lc($_ // '');
-                !$seen{$key}++;
-            } @filtered_libs;
+            for my $path (@filtered_libs, @discovered) {
+                $path =~ s/^["']|["']$//g;
+                $path = Cwd::abs_path($path) // $path;
+                $path =~ tr{\\}{/};
+            }
+            @discovered = grep { length && !$seen{lc $_}++ } @discovered;
+            %seen = ();
+            @filtered_libs = grep { length && !$seen{lc $_}++ } @filtered_libs;
+
+            my %basename;
+            for my $path (@filtered_libs) {
+                my $name = lc File::Basename::basename($path);
+                if (exists $basename{$name}) {
+                    my $error = "Conflicting DLLs share the name $name:\n$basename{$name}\n$path";
+                    $qref->enqueue("[build] $error\n");
+                    $qref->enqueue({ type => 'DONE', exit_code => 1, error => "Conflicting DLL: $name. See build output." });
+                    return;
+                }
+                $basename{$name} = $path;
+            }
+            if ($find_only) {
+                $qref->enqueue("\n=== DLLs to include ===\n" . join("\n", @filtered_libs) . "\n");
+                $qref->enqueue({ type => 'DONE', exit_code => 0, dlls => \@discovered });
+                return;
+            }
 
             $qref->enqueue("\n=== Perl/Wx DLLs to include ===\n\n");
 
@@ -3730,16 +3948,15 @@ prepdirs:
 # -- END MAKEFILE --
 
 EOF
-            $qref->enqueue({ type => 'MAKEFILE', text => $makefile });
-        }
-        else {
-            $qref->enqueue("[worker][error] failed to run command pipe: $!\n");
-            $exit = 127;
+            $qref->enqueue({ type => 'DONE', exit_code => 0, dlls => \@discovered, makefile => $makefile });
+            return;
         }
 
-        $qref->enqueue({ type => 'DONE', exit_code => $exit });
+        $qref->enqueue("[worker][error] failed to run command pipe: $!\n");
+        $qref->enqueue({ type => 'DONE', exit_code => 127 });
         return;
-    }, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command, $root, \@always_include, @source_options)->detach();
+    }, $find_only, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command,
+        $root, \@always_include, \@module_dlls, @source_options)->detach();
 }
 
 sub generate_iss_appid_guid {
@@ -4542,6 +4759,9 @@ sub _reset_project {
     $self->{_scan_failed}              = 0;
     $self->{_pending_makefile}          = '';
     $self->{_always_include}           = [];
+    $self->{_force_modules}            = [];
+    $self->{_resources}                = [];
+    delete $self->{_dll_report};
     $self->{_package_choices}          = [];
     $self->SetStatusText('');
     $self->{_installer_dir}            = '';
