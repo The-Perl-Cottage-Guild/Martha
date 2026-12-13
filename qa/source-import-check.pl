@@ -122,6 +122,7 @@ sub wait_for_build {
 my $ok = eval {
     no warnings 'redefine';
     local *MyFrame::_message_box = sub { die "Martha dialog: $_[0]\n" };
+    local *Wx::FileDialog::ShowModal = sub { die "Unexpected file dialog: " . $_[0]->GetTitle . "\n" };
     die 'Wrong selected environment' unless $standalone || ($window->{_pcdem_environment_id} // '') eq $environment{id};
     $window->_apply_project_state({
         version => 4, source_root => $root, source_origin => { sha256 => $result->{sha256} },
@@ -133,7 +134,9 @@ my $ok = eval {
         iss_fields => { app_version => '1.0.0' },
     }, $project);
     die 'Could not save project' unless $window->_save_project_to_path($project);
-    $window->start_new_project;
+    $window->_reset_project;
+    die 'Reset kept old packaging selections' if $window->_package_modules
+        || @{$window->{_always_include}} || @{$window->{_resources}};
     $window->_apply_project_state(decode_json($window->_read_text_file($project)), $project);
     die 'Lost extracted root or source edit' unless $window->_project_root_path eq $root
         && $window->_read_text_file($module) =~ /sub edited/;
