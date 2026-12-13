@@ -84,15 +84,6 @@
             <object class="wxBoxSizer" name="sizer_1" base="EditBoxSizer">
                 <orient>wxVERTICAL</orient>
                 <object class="sizeritem">
-                    <option>0</option>
-                    <border>8</border>
-                    <flag>wxALL|wxALIGN_RIGHT</flag>
-                    <object class="wxStaticText" name="environment_summary" base="EditStaticText">
-                        <attribute>1</attribute>
-                        <label>Build environment</label>
-                    </object>
-                </object>
-                <object class="sizeritem">
                     <option>1</option>
                     <border>0</border>
                     <flag>wxEXPAND</flag>

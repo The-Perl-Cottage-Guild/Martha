@@ -28,7 +28,7 @@ sub check_package_layout {
     my %names = map { $frame->{$_}->GetId => $_ } qw(
         package_version package_test_source package_build package_test_exe
         package_zip package_installer package_output_folder package_output
-        perl_script_path project_root_path project_new project_open project_save project_play test_from_empty_folder
+        perl_script_path project_root_path project_new project_open project_save project_play
     );
     for my $child ($tab->GetChildren) {
         my $name = $names{$child->GetId} // $child->GetLabel;
@@ -91,6 +91,16 @@ if ($^O eq 'MSWin32') {
     ok(!$frame->{project_play}->IsEnabled, 'Removing the EXE disables Play');
     $frame->_reset_project;
 }
+
+my (undef, $notebook_top) = $frame->{notebook_1}->GetPositionXY;
+is($notebook_top, 0, 'Notebook starts at the top of the content panel');
+my $status = $frame->GetStatusBar;
+my $environment = $status->GetStatusText(1);
+like($environment, qr/Perl/, 'Environment appears in the right status field');
+$frame->SetStatusText('Build status check');
+is($status->GetStatusText(0), 'Build status check', 'Left status field still receives messages');
+is($status->GetStatusText(1), $environment, 'Build status preserves the environment field');
+$frame->SetStatusText('');
 
 my $startup_log_height = check_package_layout('First paint');
 if (my $path = $ENV{MARTHA_LAYOUT_SCREENSHOT}) {

@@ -44,7 +44,7 @@ sub canonical {
 }
 my $root = canonical($ENV{MARTHA_TEST_ROOT});
 die "Wrong perl: $^X" unless canonical($^X) eq "$root/perl/bin/perl.exe";
-die "Wrong Martha: $App::Martha::VERSION" unless $App::Martha::VERSION eq '0.005_19';
+die "Wrong Martha: $App::Martha::VERSION" unless $App::Martha::VERSION eq '0.005_20';
 die "Wrong Wx: $Wx::VERSION" unless $Wx::VERSION eq '3.011';
 my $loaded = canonical($INC{'App/Martha.pm'});
 die "Wrong module: $loaded" unless index($loaded, "$root/perl/site/lib/") == 0;

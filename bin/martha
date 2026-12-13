@@ -121,9 +121,6 @@ sub new {
 
     $self->{sizer_1} = Wx::BoxSizer->new(wxVERTICAL);
 
-    $self->{environment_summary} = Wx::StaticText->new($self->{panel_1}, wxID_ANY, "Build environment");
-    $self->{sizer_1}->Add($self->{environment_summary}, 0, wxALIGN_RIGHT|wxALL, 8);
-
     $self->{notebook_1} = Wx::Notebook->new($self->{panel_1}, wxID_ANY);
     $self->{sizer_1}->Add($self->{notebook_1}, 1, wxEXPAND, 0);
 
@@ -713,7 +710,7 @@ sub new {
     $self->{_timer} = Wx::Timer->new($self, wxID_ANY);
     Wx::Event::EVT_TIMER($self, $self->{_timer}, sub { $self->_drain_worker_queue });
 
-    $self->CreateStatusBar(1);
+    $self->CreateStatusBar(2)->SetStatusWidths(-2, -1);
     $self->_apply_safe_default_paths();
     $self->_use_current_pcdem();
     $self->_bind_canonical_field_events();
@@ -880,11 +877,6 @@ sub _bind_package_actions {
         $toolbar->Add($button, 0, wxRIGHT, 6);
         Wx::Event::EVT_BUTTON($self, $button->GetId, $run);
     }
-    $self->{test_from_empty_folder} = Wx::CheckBox->new(
-        $self->{general_config_tab}, wxID_ANY, 'Test from an empty folder');
-    $self->{test_from_empty_folder}->SetToolTip(
-        'Check that the application finds its resources independently of the working directory.');
-    $toolbar->Add($self->{test_from_empty_folder}, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8);
     $self->_refresh_play_button();
     $self->{project_play}->SetToolTip('Run the executable shown in Built EXE Path.');
     $self->{general_config_tab}->Layout();
@@ -985,15 +977,11 @@ sub _test_project_source {
     my $root = App::Martha::Dependencies::application_root($self->_project_root_path(), $script);
     my ($env) = $self->_dependency_environment();
     my $lib = File::Spec->catdir($root, 'lib');
-    my $isolated = $self->{test_from_empty_folder}->GetValue;
-    my $temp = $isolated ? File::Temp->newdir('martha-test-XXXXXX', TMPDIR => 1) : undef;
-    my $cwd = $temp ? "$temp" : $root;
-    my $command = _dependency_command($env, $cwd, (-d $lib ? ('-I', $lib) : ()), $script);
+    my $command = _dependency_command($env, $root, (-d $lib ? ('-I', $lib) : ()), $script);
     my $queue = $self->{_q};
-    $self->_append_io("[source] $env->{perl}\n[source] $script\n[source] Working directory: $cwd\n");
-    $temp->unlink_on_destroy(0) if $temp;
-    my $worker = eval { threads->create(sub {
-        my ($cmd, $output, $directory) = @_;
+    $self->_append_io("[source] $env->{perl}\n[source] $script\n[source] Working directory: $root\n");
+    threads->create(sub {
+        my ($cmd, $output) = @_;
         local @ENV{qw(PERLLIB PERL_LOCAL_LIB_ROOT)};
         delete @ENV{qw(PERLLIB PERL_LOCAL_LIB_ROOT)};
         if (open my $pipe, "$cmd 2>&1 |") {
@@ -1003,17 +991,7 @@ sub _test_project_source {
         } else {
             $output->enqueue("[source] Could not start Perl: $!\n");
         }
-        if (defined $directory) {
-            require File::Path;
-            File::Path::remove_tree($directory, { safe => 1 });
-        }
-    }, $command, $queue, $temp ? $cwd : undef) };
-    if (!$worker) {
-        my $error = $@;
-        rmdir $cwd if $temp;
-        die $error;
-    }
-    $worker->detach();
+    }, $command, $queue)->detach();
 }
 
 sub _build_project_exe {
@@ -1613,9 +1591,7 @@ sub _show_pcdem_environment {
             $entry->{name}, $entry->{perlVersion} ? "Perl $entry->{perlVersion}" : '', $wx ? "wxPerl $wx" : '');
         $self->{makefile_cbin}->ChangeValue($entry->{toolchainBin} // '');
     }
-    $self->{environment_summary}->SetLabel($description);
-    $self->{environment_summary}->SetToolTip($description);
-    $self->{panel_1}->Layout();
+    $self->SetStatusText($description, 1);
 }
 
 sub _pcdem_arg {
@@ -3428,21 +3404,10 @@ sub _launch_project_exe {
     $self->_append_io("[exe] Built EXE=$exe_path\n\n");
 
     my $q = $self->{_q};
-    my $isolated = $self->{test_from_empty_folder}->GetValue;
 
     threads->create(sub {
-        my ($path, $dir, $qref, $use_empty_folder) = @_;
+        my ($path, $dir, $qref) = @_;
         my $exit = 0;
-        my $temp;
-        if ($use_empty_folder) {
-            $temp = eval { File::Temp->newdir('martha-test-XXXXXX', TMPDIR => 1) };
-            unless ($temp) {
-                $qref->enqueue("[exe] Could not create a temporary working directory: $@\n");
-                $qref->enqueue("[exe done] exit_code=1\n");
-                return;
-            }
-            $dir = "$temp";
-        }
         $qref->enqueue("[worker] current directory: $dir\n");
         $qref->enqueue("[worker] starting: $path\n");
 
@@ -3468,7 +3433,7 @@ sub _launch_project_exe {
 
         $qref->enqueue("[exe done] exit_code=$exit\n");
         return;
-    }, File::Spec->rel2abs($exe_path), $run_dir, $q, $isolated)->detach();
+    }, File::Spec->rel2abs($exe_path), $run_dir, $q)->detach();
 }
 
 sub load_makefile_file {

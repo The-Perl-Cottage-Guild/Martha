@@ -13,7 +13,7 @@ and **Edit Script** across projects. Save in the editor before building.
 ## Package an application for Windows
 
 On **Package Application**, choose the entry script and check the selected
-Strawberry Perl shown above the tabs. Use **Test Source**, then **Build EXE**.
+Strawberry Perl shown in the bottom status bar. Use **Test Source**, then **Build EXE**.
 Martha runs the saved Makefile or generates one and asks where to save it.
 After the EXE builds, test it, export a portable ZIP, or build the installer
 from the same screen. The portable ZIP contains the packed EXE. Use
@@ -25,9 +25,7 @@ filename on the Inno Setup tab before compiling a previously saved script.
 
 The large **New Project**, **Open Project**, and **Save Project** buttons use
 the same actions as the File menu. **Play** runs an existing Windows executable
-at **Built EXE Path**, including after reopening a project. Check **Test from
-an empty folder** to test whether source or the executable can find resources
-independently of the working directory.
+at **Built EXE Path**, including after reopening a project.
 
 For a wxPerl export with a generated frame, handwritten handler, and PNG, see
 the [export example](share/export-example/README.md).
