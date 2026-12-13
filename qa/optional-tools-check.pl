@@ -3,6 +3,7 @@ use warnings;
 use Wx;
 use Test::More;
 use File::Spec;
+use File::HomeDir;
 use Time::HiRes qw(sleep);
 
 my ($script, $work) = @ARGV;
@@ -49,6 +50,17 @@ until ($window || time > $deadline) {
     sleep 0.2 unless $window;
 }
 ok($window, 'Kephra opened the specified file');
+unless ($window) {
+    my $log = File::Spec->catfile(File::HomeDir->my_home, '.config', 'kephra', 'martha-launch.log');
+    if (open my $input, '<', $log) {
+        diag(do { local $/; <$input> });
+    } else {
+        diag("Kephra did not write $log: $!");
+    }
+    my $powershell = File::Spec->catfile($ENV{SystemRoot}, qw(System32 WindowsPowerShell v1.0 powershell.exe));
+    system {$powershell} $powershell, '-NoProfile', '-Command',
+        'Get-Process perl* | Format-Table -AutoSize Id,MainWindowTitle';
+}
 if ($window) {
     $close->Call($window, 0x0010, 0, 0);
     $deadline = time + 10;
