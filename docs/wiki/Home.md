@@ -1,5 +1,15 @@
 # App::Martha
 
+## Edit project files
+
+Open **Config → Optional Tools** to install or open Kephra in the Strawberry
+Perl running Martha. **Refresh** detects copies installed with `cpanm Kephra`.
+App::Pvim is installed with Martha. It opens in a console window.
+
+Choose an editor in **Config → Preferences → Default text editor**. Use
+**Edit Source** on Package Application, **Edit Makefile** on Makefile,
+or **Edit Script** on Inno Setup. Save in the editor before building.
+
 Martha packages wxPerl applications on Windows. Start with [PGDEM](https://github.com/The-Perl-Cottage-Guild/pcdem) to select Strawberry Perl with wxPerl and the packaging tools.
 
 This preview includes the rose icon, project save protection, module choices in Always Include, and the Generate, Edit, and Run Makefile workflow. User testing on native Windows produced an NHC Advisory Explorer EXE. Inno Setup testing is pending.

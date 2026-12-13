@@ -46,6 +46,11 @@
                 </menu>
                 <menu label="Config" name="">
                     <item>
+                        <label>Optional Tools...</label>
+                        <name>menu_optional_tools</name>
+                        <handler>show_optional_tools</handler>
+                    </item>
+                    <item>
                         <label>Preferences...</label>
                         <name>menu_preferences</name>
                         <handler>show_preferences</handler>
@@ -184,6 +189,15 @@
                                                         <label>Browse…</label>
                                                     </object>
                                                 </object>
+                                                <object class="sizeritem">
+                                                    <option>0</option>
+                                                    <border>6</border>
+                                                    <flag>wxLEFT|wxEXPAND</flag>
+                                                    <object class="wxButton" name="edit_source" base="EditButton">
+                                                        <events><handler event="EVT_BUTTON">edit_source</handler></events>
+                                                        <label>Edit Source</label>
+                                                    </object>
+                                            </object>
                                             </object>
                                         </object>
                                         <object class="sizeritem">
@@ -1036,6 +1050,15 @@
                                                                         <label>Test Installer</label>
                                                                     </object>
                                                                 </object>
+                                                            </object>
+                                                        </object>
+                                                        <object class="sizeritem">
+                                                            <option>0</option>
+                                                            <border>6</border>
+                                                            <flag>wxTOP</flag>
+                                                            <object class="wxButton" name="edit_iss" base="EditButton">
+                                                                <events><handler event="EVT_BUTTON">edit_iss</handler></events>
+                                                                <label>Edit Script</label>
                                                             </object>
                                                         </object>
                                                         <object class="sizeritem">

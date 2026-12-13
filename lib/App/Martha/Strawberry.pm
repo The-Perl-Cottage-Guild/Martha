@@ -25,7 +25,7 @@ sub layout {
     for my $name (qw(gmake objdump)) {
         $tools{$name} = $find->("$name.exe", $bins[2]);
     }
-    for my $name (qw(pp pp_autolink wxpar cpanm)) {
+    for my $name (qw(pp pp_autolink wxpar cpanm pvim kephra)) {
         $tools{$name} = $find->($name, @bins[0, 1]) // $find->("$name.pl", @bins[0, 1]);
     }
     my $activation = $find->('portableshell.bat', $root);

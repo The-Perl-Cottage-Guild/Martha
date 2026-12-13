@@ -4,6 +4,12 @@ Run `martha` in a wxPerl-enabled Strawberry Perl environment to open the Windows
 
 Martha installs App::Pvim 0.1.18 or newer as a dependency. Run `pvim file.pl` in the same Strawberry Perl shell to edit a source file.
 
+Under **Config → Optional Tools**, install Kephra into Martha's Strawberry
+Perl. Use **Refresh** if you installed it with `cpanm Kephra` yourself.
+Choose Notepad, PVim, Kephra, or an executable under **Config → Preferences →
+Default text editor**. That choice applies to **Edit Source**, **Edit Makefile**,
+and **Edit Script** across projects. Save in the editor before building.
+
 ## Package an application for Windows
 
 On **Package Application**, choose the entry script and check the selected
@@ -145,8 +151,8 @@ Use **Copy All Output** to copy the diagnostic log.
 
 **Generate Makefile** reviews the dependencies, scans for DLLs, and prompts
 for a filename. New projects suggest `Makefile`. **Edit Makefile** opens the
-saved file in Notepad. **Run Makefile** runs the file as saved on disk and
-prints the recipes it executes. Save in Notepad before running the build.
+saved file in your preferred editor. **Run Makefile** runs the file as saved
+on disk and prints the recipes it executes.
 
 **Always Include** accepts Perl module choices and additional DLL paths.
 The module choices are resolved with the selected Perl. The scan output

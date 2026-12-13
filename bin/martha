@@ -103,6 +103,7 @@ sub new {
     $self->{Exit} = $wxglade_tmp_menu->Append(wxID_ANY, "Exit", "");
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "File");
     $wxglade_tmp_menu = Wx::Menu->new();
+    $self->{menu_optional_tools} = $wxglade_tmp_menu->Append(wxID_ANY, "Optional Tools...", "");
     $self->{menu_preferences} = $wxglade_tmp_menu->Append(wxID_ANY, "Preferences...", "");
     $self->{menu_environment} = $wxglade_tmp_menu->Append(wxID_ANY, "Select Perl Environment\N{U+2026}", "");
     $self->{menu_environment_details} = $wxglade_tmp_menu->Append(wxID_ANY, "Environment Details...", "");
@@ -157,6 +158,9 @@ sub new {
 
     $self->{button_browse_pl} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Browse\N{U+2026}");
     $self->{sizer_4}->Add($self->{button_browse_pl}, 0, wxEXPAND|wxLEFT, 6);
+    $self->{edit_source} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Edit Source");
+    $self->{sizer_4}->Add($self->{edit_source}, 0, wxEXPAND|wxLEFT, 6);
+
 
     my $general_lbl_project_root = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Project Root");
     $self->{makefile_source_grid}->Add($general_lbl_project_root, 0, wxALIGN_CENTER_VERTICAL, 0);
@@ -468,6 +472,9 @@ sub new {
     $self->{button_7} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Test Installer");
     $self->{iss_btn_row}->Add($self->{button_7}, 0, wxEXPAND|wxLEFT, 6);
 
+    $self->{edit_iss} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Edit Script");
+    $self->{iss_left_sizer}->Add($self->{edit_iss}, 0, wxTOP, 6);
+
     $self->{iss_left_sizer}->Add(10, 10, 1, wxEXPAND, 0);
 
     $self->{iss_right_sizer} = Wx::BoxSizer->new(wxVERTICAL);
@@ -609,6 +616,9 @@ sub new {
     Wx::Event::EVT_MENU($self, $self->{menu_save_project_as}->GetId, $self->can('save_project_file_as'));
     Wx::Event::EVT_MENU($self, $self->{menu_import_source}->GetId, $self->can('import_project_source'));
     Wx::Event::EVT_MENU($self, $self->{Exit}->GetId, $self->can('DoQuit'));
+    Wx::Event::EVT_MENU($self, $self->{menu_optional_tools}->GetId, $self->can('show_optional_tools'));
+    Wx::Event::EVT_BUTTON($self, $self->{edit_source}->GetId, $self->can('edit_source'));
+    Wx::Event::EVT_BUTTON($self, $self->{edit_iss}->GetId, $self->can('edit_iss'));
     Wx::Event::EVT_MENU($self, $self->{menu_preferences}->GetId, $self->can('show_preferences'));
     Wx::Event::EVT_MENU($self, $self->{menu_environment}->GetId, $self->can('select_pcdem_environment'));
     Wx::Event::EVT_MENU($self, $self->{menu_environment_details}->GetId, $self->can('show_environment_details'));
@@ -2538,6 +2548,7 @@ sub _check_project_dependencies {
 sub _install_project_dependencies {
     require App::Martha::Dependencies;
     my ($self, $env, $options, @checks) = @_;
+    my $optional = delete $options->{optional_tool};
     my @modules = map { $_->{module} } @checks;
     my $script = ($env->{tools} || {})->{cpanm} // File::Spec->catfile(File::Basename::dirname($env->{perl}), 'cpanm');
     if (!-f $script && $env->{root}) {
@@ -2554,7 +2565,7 @@ sub _install_project_dependencies {
     my $root = $self->_project_root_path;
     my $entry = $self->{perl_script_path}->GetValue;
     my $worker = threads->create(sub {
-        my ($queue, $target, $cpanm, $root, $entry, $package_modules, $options, $stop_file, $pid_file, @packages) = @_;
+        my ($queue, $target, $cpanm, $root, $entry, $package_modules, $options, $stop_file, $pid_file, $optional, @packages) = @_;
         my $exit;
         my $ok = eval {
             my $dir = File::Basename::dirname($stop_file);
@@ -2600,6 +2611,7 @@ sub _install_project_dependencies {
             return;
         }
         return if -e $stop_file;
+        return { exit => $exit } if $optional;
         my $after = eval { _probe_project_dependencies($target, $root, $entry, @$package_modules) };
         if (!$after) {
             $queue->enqueue("\nCould not recheck project dependencies.\n$@");
@@ -2623,7 +2635,8 @@ sub _install_project_dependencies {
                 : "[PGDEM] $@Use Config > Environment Details to retry the refresh.\n");
         }
         return $after;
-    }, $queue, $env, $script, $root, $entry, [$self->_package_modules()], $options, $stop_file, $pid_file, @checks);
+    }, $queue, $env, $script, $root, $entry, [$optional ? () : $self->_package_modules()],
+        $options, $stop_file, $pid_file, $optional, @checks);
 
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Dependency Install Output',
         wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
@@ -2639,7 +2652,8 @@ sub _install_project_dependencies {
     $layout->Add($buttons, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
     $dialog->SetSizerAndFit($layout);
     my $write = sub { $output->AppendText($_[0]); };
-    $write->("\n=== Installing Project Dependencies ===\n$env->{name}\n$env->{perl}\n"
+    my $heading = $optional ? 'Installing Optional Tools' : 'Installing Project Dependencies';
+    $write->("\n=== $heading ===\n$env->{name}\n$env->{perl}\n"
         . "Selected modules: " . join(', ', @modules) . "\n");
     Wx::Event::EVT_BUTTON($dialog, $copy, sub { $self->_copy_text($output->GetValue); });
     my ($after, $finished, $close_after_stop, $stop_requested, $stop_worker, $stop_sent);
@@ -2695,7 +2709,8 @@ sub _install_project_dependencies {
         $after = $worker->join;
         if ($stop_requested || -e $stop_file) {
             undef $after;
-            $write->("[cpanm] Build stopped. Review Dependencies to check what was installed.\n");
+            my $refresh = $optional ? 'Optional Tools' : 'Review Dependencies';
+            $write->("[cpanm] Build stopped. Open $refresh to check what was installed.\n");
         }
         require File::Path;
         File::Path::remove_tree($control, {error => \my $cleanup_errors});
@@ -2712,7 +2727,7 @@ sub _install_project_dependencies {
     $timer->Start(80);
     $dialog->ShowModal;
     $dialog->Destroy;
-    if ($env->{standalone}) {
+    if ($env->{standalone} && !$optional) {
         delete $self->{_standalone_environment};
         $self->_show_pcdem_environment();
     }
@@ -3253,9 +3268,7 @@ sub edit_makefile_file {
         return unless $self->_save_generated_makefile();
         $path = $self->{_makefile_saved_path};
     }
-    require App::Martha::Platform;
-    my $error = App::Martha::Platform::launch_editor($path);
-    _message_box($error, 'Edit Makefile', wxOK | wxICON_ERROR, $self) if $error;
+    $self->_open_preferred_editor($path, 'Edit Makefile');
 }
 
 sub _save_generated_makefile {
@@ -4113,6 +4126,17 @@ sub compile_iss_file {
     return if $self->{_installer_build_in_progress};
     $self->generate_iss_preview(undef) unless _trim($self->_iss_preview_text());
 
+    if (my $edit = $self->{_external_iss_edit}) {
+        my ($path, $original) = @$edit;
+        if ($path eq ($self->{_iss_saved_path} // '') && -f $path) {
+            my $saved = $self->_read_text_file($path);
+            if (defined($saved) && $saved ne ($original // '')) {
+                $self->{iss_preview}->ChangeValue($saved);
+                $edit->[1] = $saved;
+            }
+        }
+    }
+
     my $text = $self->_iss_preview_text();
     if (!$text) {
         _message_box(
@@ -4677,6 +4701,149 @@ sub button_browse_pl {
 
 
 
+sub _editor_inventory {
+    require App::Martha::Strawberry;
+    my $env = App::Martha::Strawberry::layout($^X)
+        or die "Launch Martha from Strawberry Perl.\n";
+    my %versions;
+    my $dir = File::Temp->newdir('martha-tools-XXXXXX', TMPDIR => 1);
+    for my $tool (qw(pvim kephra)) {
+        next unless $env->{tools}{$tool};
+        my ($module, $code) = $tool eq 'pvim'
+            ? ('App::Pvim', 'print $App::Pvim::VERSION')
+            : ('Kephra', 'print $Kephra::VERSION');
+        my $command = _dependency_command($env, "$dir", "-M$module", '-e', $code);
+        my $version = qx{$command 2>NUL};
+        $versions{$tool} = _trim($version) if !$? && _trim($version) =~ /\Av?[\d.]+\z/;
+    }
+    return { env => $env, versions => \%versions };
+}
+
+sub show_optional_tools {
+    my ($self) = @_;
+    require App::Martha::Platform;
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Optional Tools'));
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, "Martha's Perl: $^X"), 0, wxALL, 8);
+    my (%status, %launch, $inventory);
+    for my $spec (['pvim', 'PVim'], ['kephra', 'Kephra']) {
+        my ($tool, $name) = @$spec;
+        my $row = Wx::BoxSizer->new(wxHORIZONTAL);
+        $status{$tool} = Wx::StaticText->new($dialog, wxID_ANY, $name);
+        $row->Add($status{$tool}, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+        $launch{$tool} = Wx::Button->new($dialog, wxID_ANY, "Open $name");
+        $row->Add($launch{$tool});
+        Wx::Event::EVT_BUTTON($dialog, $launch{$tool}, sub {
+            my $error = App::Martha::Platform::launch_tool($inventory->{env}, $tool);
+            _message_box($error, 'Optional Tools', wxOK | wxICON_ERROR, $dialog) if $error;
+        });
+        $layout->Add($row, 0, wxALL | wxEXPAND, 8);
+    }
+    my $buttons = Wx::BoxSizer->new(wxHORIZONTAL);
+    my $install = Wx::Button->new($dialog, wxID_ANY, 'Install Kephra');
+    my $updates = Wx::Button->new($dialog, wxID_ANY, 'Check for Updates');
+    my $refresh = Wx::Button->new($dialog, wxID_ANY, 'Refresh');
+    my $close = Wx::Button->new($dialog, wxID_CANCEL, 'Close');
+    $buttons->Add($_, 0, wxRIGHT, 6) for ($install, $updates, $refresh, $close);
+    $layout->Add($buttons, 0, wxALL, 8);
+    $dialog->SetSizer($layout);
+
+    my $refresh_tools = sub {
+        $inventory = $self->_run_dependency_task('Checking Optional Tools', \&_editor_inventory);
+        my $versions = $inventory->{versions} // {};
+        for my $spec (['pvim', 'PVim'], ['kephra', 'Kephra']) {
+            my ($tool, $name) = @$spec;
+            my $state = $versions->{$tool} ? "Installed ($versions->{$tool})"
+                : $inventory->{env}{tools}{$tool} ? 'Could not load' : 'Not installed';
+            $status{$tool}->SetLabel("$name: $state");
+            $launch{$tool}->Enable(!!$versions->{$tool});
+        }
+        $install->Enable(!!$inventory->{env}{perl} && !$versions->{kephra});
+        $updates->Enable(!!$inventory->{env}{tools}{cpanm} && !!$versions->{kephra});
+        $dialog->Fit;
+    };
+    Wx::Event::EVT_BUTTON($dialog, $refresh, $refresh_tools);
+    Wx::Event::EVT_BUTTON($dialog, $updates, sub {
+        my $result = $self->_run_dependency_task('Checking Kephra on CPAN', sub {
+            my ($env) = @_;
+            my $dir = File::Temp->newdir('martha-cpan-XXXXXX', TMPDIR => 1);
+            local $ENV{PERL_CPANM_OPT};
+            my $command = _dependency_command($env, "$dir", $env->{tools}{cpanm}, '--info', 'Kephra');
+            my $output = qx{$command <NUL 2>NUL};
+            my ($latest) = $output =~ m{(?:^|/)Kephra-(v?[\d.]+)\.tar\.gz\s*$}m;
+            return { version => $latest } if !$? && $latest;
+            return { error => 'Could not check the Kephra version on CPAN.' };
+        }, $inventory->{env});
+        my $message = $result->{error};
+        if ($result->{version}) {
+            my $installed = $inventory->{versions}{kephra};
+            $message = "Kephra $installed installed. CPAN has Kephra $result->{version}.";
+        }
+        _message_box($message, 'Kephra Updates', wxOK, $dialog);
+    });
+    Wx::Event::EVT_BUTTON($dialog, $install, sub {
+        my $installed = $self->_install_project_dependencies($inventory->{env},
+            {optional_tool => 1, verbose => 1}, {module => 'Kephra', required => '0.406',
+                state => $inventory->{env}{tools}{kephra} ? 'Ready' : 'Missing'});
+        $refresh_tools->();
+        return unless $installed && !$installed->{exit};
+        if (!$inventory->{versions}{kephra}) {
+            _message_box('Kephra could not load. Verify Wx::STC in this Perl.',
+                'Optional Tools', wxOK | wxICON_ERROR, $dialog);
+        } elsif (_message_box('Use Kephra as the default text editor?', 'Optional Tools',
+                wxYES_NO | wxNO_DEFAULT, $dialog) == wxYES) {
+            my $config = _preferences_config();
+            $config->Write('TextEditor', 'kephra');
+            $config->Flush or _message_box('Could not save the editor preference.',
+                'Optional Tools', wxOK | wxICON_ERROR, $dialog);
+        }
+    });
+    $refresh_tools->();
+    $dialog->ShowModal;
+    $dialog->Destroy;
+}
+
+sub _open_preferred_editor {
+    my ($self, $path, $title) = @_;
+    unless ($path && -f $path) {
+        _message_box('Choose an existing file to edit.', $title, wxOK, $self);
+        return;
+    }
+    require App::Martha::Platform;
+    my $config = _preferences_config();
+    my $editor = $config->Read('TextEditor', 'notepad');
+    my $error = '';
+    if ($editor eq 'custom') {
+        $error = App::Martha::Platform::launch_custom_editor($config->Read('TextEditorPath', ''), $path);
+    } elsif ($editor eq 'pvim' || $editor eq 'kephra') {
+        my $inventory = $self->_run_dependency_task('Checking Editor', \&_editor_inventory);
+        $error = $inventory->{versions}{$editor}
+            ? App::Martha::Platform::launch_tool($inventory->{env}, $editor, $path)
+            : "The preferred editor $editor is unavailable.";
+    }
+    if ($error) {
+        _message_box("$error\nOpening Notepad.", $title, wxOK | wxICON_WARNING, $self);
+    }
+    if ($error || $editor !~ /\A(?:custom|pvim|kephra)\z/) {
+        $error = App::Martha::Platform::launch_editor($path);
+        _message_box($error, $title, wxOK | wxICON_ERROR, $self) if $error;
+    }
+}
+
+sub edit_source {
+    my ($self) = @_;
+    $self->_open_preferred_editor($self->{perl_script_path}->GetValue, 'Edit Source');
+}
+
+sub edit_iss {
+    my ($self) = @_;
+    $self->save_iss_file unless $self->{_iss_saved_path} && -f $self->{_iss_saved_path};
+    my $path = $self->{_iss_saved_path};
+    return unless $path && -f $path;
+    $self->{_external_iss_edit} = [$path, $self->_read_text_file($path)];
+    $self->_open_preferred_editor($path, 'Edit Script');
+}
+
 sub show_preferences {
     my ($self, $event) = @_;
     # wxGlade: MyFrame::show_preferences <event_handler>
@@ -4693,6 +4860,18 @@ sub show_preferences {
         push @controls, $control;
         $layout->Add($control, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
     }
+    my @editors = (['notepad', 'Notepad'], ['pvim', 'PVim'], ['kephra', 'Kephra'], ['custom', 'Custom executable...']);
+    my $inventory = $self->_run_dependency_task('Checking Editors', \&_editor_inventory);
+    my $current = $config->Read('TextEditor', 'notepad');
+    @editors = grep { $_->[0] =~ /\A(?:notepad|custom)\z/
+        || $inventory->{versions}{$_->[0]} || $_->[0] eq $current } @editors;
+    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Default text editor'), 0, wxALL, 8);
+    my $editor = Wx::Choice->new($dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize, [map { $_->[1] } @editors]);
+    $editor->SetSelection(0);
+    for my $index (0..$#editors) {
+        $editor->SetSelection($index) if $editors[$index][0] eq $current;
+    }
+    $layout->Add($editor, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);
     while ($dialog->ShowModal == wxID_OK) {
@@ -4705,6 +4884,19 @@ sub show_preferences {
             _message_box('Choose an existing ISCC.exe path.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
             next;
         }
+        my $selected = $editors[$editor->GetSelection][0];
+        my $editor_path = $config->Read('TextEditorPath', '');
+        if ($selected eq 'custom') {
+            my $picker = _rose_window(Wx::FileDialog->new($dialog, 'Choose Text Editor',
+                $editor_path ? File::Basename::dirname($editor_path) : '',
+                $editor_path ? File::Basename::basename($editor_path) : '',
+                'Applications (*.exe)|*.exe', wxFD_OPEN | wxFD_FILE_MUST_EXIST));
+            my $chosen = $picker->ShowModal == wxID_OK ? $picker->GetPath : '';
+            $picker->Destroy;
+            next unless $chosen;
+            $config->Write('TextEditorPath', $chosen);
+        }
+        $config->Write('TextEditor', $selected);
         $config->Write('ProjectsFolder', $projects);
         $config->Write('ISCC', $compiler);
         $config->Write('Publisher', $publisher);
