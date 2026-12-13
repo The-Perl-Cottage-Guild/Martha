@@ -56,6 +56,9 @@ sub check_package_layout {
 for my $name (qw(project_new project_open project_save project_play)) {
     my $button = $frame->{$name};
     ok($button->GetBitmap->IsOk, "$name shows an icon");
+    is($button->GetLabel, '', "$name has no visible label");
+    my $action = $button->GetName;
+    like($button->GetToolTip->GetTip, qr/^\Q$action\E: .+/, "$name explains the action in its tooltip");
     cmp_ok($button->GetSize->GetHeight, '>=', 40, "$name has a large click target");
 }
 ok(!$frame->{project_play}->IsEnabled, 'Play starts disabled');

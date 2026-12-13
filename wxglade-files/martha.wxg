@@ -102,29 +102,6 @@
                                     <option>0</option>
                                     <border>8</border>
                                     <flag>wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND</flag>
-                                    <object class="wxStaticText" name="general_config_help" base="EditStaticText">
-                                        <font>
-                                            <size>9</size>
-                                            <family>default</family>
-                                            <style>normal</style>
-                                            <weight>bold</weight>
-                                            <underlined>0</underlined>
-                                            <face/>
-                                        </font>
-                                        <label>Package a wxPerl application for Windows.</label>
-                                    </object>
-                                </object>
-                                <object class="sizeritem">
-                                    <option>0</option>
-                                    <border>8</border>
-                                    <flag>wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND</flag>
-                                    <object class="wxStaticLine" name="general_config_line_1" base="EditStaticLine">
-                                    </object>
-                                </object>
-                                <object class="sizeritem">
-                                    <option>0</option>
-                                    <border>8</border>
-                                    <flag>wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND</flag>
                                     <object class="wxStaticText" name="general_source_title" base="EditStaticText">
                                         <font>
                                             <size>9</size>

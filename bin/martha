@@ -129,13 +129,6 @@ sub new {
 
     $self->{general_config_sizer} = Wx::BoxSizer->new(wxVERTICAL);
 
-    my $general_config_help = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Package a wxPerl application for Windows.");
-    $general_config_help->SetFont(Wx::Font->new(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, 0, ""));
-    $self->{general_config_sizer}->Add($general_config_help, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
-
-    my $general_config_line_1 = Wx::StaticLine->new($self->{general_config_tab}, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0);
-    $self->{general_config_sizer}->Add($general_config_line_1, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
-
     my $general_source_title = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Project Source");
     $general_source_title->SetFont(Wx::Font->new(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, 0, ""));
     $self->{general_config_sizer}->Add($general_source_title, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
@@ -859,15 +852,25 @@ sub _bind_package_actions {
     my ($self) = @_;
     # Keep this toolbar in the handwritten setup so wxGlade regeneration preserves it.
     my $toolbar = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{general_config_sizer}->Insert(2, $toolbar, 0, wxBOTTOM | wxLEFT | wxRIGHT, 8);
+    $self->{general_config_sizer}->Insert(0, $toolbar, 0, wxALL, 8);
     for my $action (
-        ['project_new',  'New Project',  'wxART_NEW',       sub { $self->start_new_project() }],
-        ['project_open', 'Open Project', 'wxART_FILE_OPEN', sub { $self->load_project_file() }],
-        ['project_save', 'Save Project', 'wxART_FILE_SAVE', sub { $self->save_project_file() }],
-        ['project_play', 'Play',         undef,             sub { $self->_play_project_exe() }],
+        ['project_new', 'New Project', 'wxART_NEW',
+            'New Project: Choose a Perl entry script and start a packaging project.',
+            sub { $self->start_new_project() }],
+        ['project_open', 'Open Project', 'wxART_FILE_OPEN',
+            'Open Project: Load a saved Martha project (.wxp) and its packaging settings.',
+            sub { $self->load_project_file() }],
+        ['project_save', 'Save Project', 'wxART_FILE_SAVE',
+            'Save Project: Save the current packaging settings to a Martha project (.wxp).',
+            sub { $self->save_project_file() }],
+        ['project_play', 'Play', undef,
+            'Play: Run the Windows executable shown in Built EXE Path.',
+            sub { $self->_play_project_exe() }],
     ) {
-        my ($key, $label, $art, $run) = @$action;
-        my $button = Wx::Button->new($self->{general_config_tab}, wxID_ANY, $label);
+        my ($key, $name, $art, $tooltip, $run) = @$action;
+        my $button = Wx::Button->new($self->{general_config_tab}, wxID_ANY, '');
+        $button->SetName($name);
+        $button->SetToolTip($tooltip);
         $self->{$key} = $button;
         my $scale = $button->can('GetDPIScaleFactor') ? $button->GetDPIScaleFactor : 1;
         my $size = Wx::Size->new(int(24 * $scale), int(24 * $scale));
@@ -876,14 +879,13 @@ sub _bind_package_actions {
             : _play_bitmap($size->GetWidth);
         $button->SetBitmap($bitmap) if $bitmap->IsOk;
         my $best = $button->GetBestSize;
-        my $width = $best->GetWidth > 110 * $scale ? $best->GetWidth : int(110 * $scale);
+        my $width = $best->GetWidth > 44 * $scale ? $best->GetWidth : int(44 * $scale);
         my $height = $best->GetHeight > 40 * $scale ? $best->GetHeight : int(40 * $scale);
         $button->SetMinSize(Wx::Size->new($width, $height));
         $toolbar->Add($button, 0, wxRIGHT, 6);
         Wx::Event::EVT_BUTTON($self, $button->GetId, $run);
     }
     $self->_refresh_play_button();
-    $self->{project_play}->SetToolTip('Run the executable shown in Built EXE Path.');
     $self->{general_config_tab}->Layout();
 
     my $version = $self->{package_version};
