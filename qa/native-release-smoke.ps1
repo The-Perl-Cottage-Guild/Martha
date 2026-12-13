@@ -44,7 +44,7 @@ sub canonical {
 }
 my $root = canonical($ENV{MARTHA_TEST_ROOT});
 die "Wrong perl: $^X" unless canonical($^X) eq "$root/perl/bin/perl.exe";
-die "Wrong Martha: $App::Martha::VERSION" unless $App::Martha::VERSION eq '0.005_18';
+die "Wrong Martha: $App::Martha::VERSION" unless $App::Martha::VERSION eq '0.005_19';
 die "Wrong Wx: $Wx::VERSION" unless $Wx::VERSION eq '3.011';
 my $loaded = canonical($INC{'App/Martha.pm'});
 die "Wrong module: $loaded" unless index($loaded, "$root/perl/site/lib/") == 0;
@@ -92,6 +92,7 @@ set "MARTHA=%MARTHA_TEST_ROOT%\perl\site\bin\martha"
 "%PERL%" "%MARTHA_CHECKOUT%\qa\optional-tools-check.pl" "%MARTHA%" "%MARTHA_TEST_DIR%" || exit /b 1
 "%PERL%" -S cpanm --notest PAR::Packer App::PP::Autolink Wx::Perl::Packager || exit /b 1
 "%PERL%" "%MARTHA_CHECKOUT%\qa\source-import-check.pl" "%MARTHA%" || exit /b 1
+"%PERL%" "%MARTHA_CHECKOUT%\qa\export-handoff-check.pl" "%MARTHA%" "%MARTHA_CHECKOUT%\share\export-example" || exit /b 1
 "%PERL%" "%MARTHA%" --example "%MARTHA_TEST_DIR%\Example project" || exit /b 1
 for %%F in (app.pl DemoFrame.pm demo.wxg) do if not exist "%MARTHA_TEST_DIR%\Example project\%%F" exit /b 1
 "%PERL%" "-I%MARTHA_TEST_DIR%" -MMarthaSmokeClick "%MARTHA_TEST_DIR%\Example project\app.pl"

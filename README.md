@@ -23,6 +23,15 @@ For a new release, reopen the saved project, change the version, and rebuild.
 Keep the existing installer AppId and scope. Check the version and output
 filename on the Inno Setup tab before compiling a previously saved script.
 
+The large **New Project**, **Open Project**, and **Save Project** buttons use
+the same actions as the File menu. **Play** runs an existing Windows executable
+at **Built EXE Path**, including after reopening a project. Check **Test from
+an empty folder** to test whether source or the executable can find resources
+independently of the working directory.
+
+For a wxPerl export with a generated frame, handwritten handler, and PNG, see
+the [export example](share/export-example/README.md).
+
 ## Try a wxGlade round trip
 
 In the selected Strawberry Perl command prompt, install the release and create a working copy in a new directory:

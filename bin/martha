@@ -84,7 +84,7 @@ sub new {
         unless defined $style;
 
     $self = $self->SUPER::new( $parent, $id, $title, $pos, $size, $style, $name );
-    $self->SetSize(Wx::Size->new(1050, 700));
+    $self->SetSize(Wx::Size->new(1050, 755));
     $self->SetTitle("Martha \N{U+2014} a wxPerl GUI Helper for Windows");
 
 
@@ -719,6 +719,9 @@ sub new {
     $self->_bind_canonical_field_events();
     $self->_sync_derived_fields();
     $self->{_timer}->Start(100); # 100 ms poll
+    $self->{_play_timer} = Wx::Timer->new($self, wxID_ANY);
+    Wx::Event::EVT_TIMER($self, $self->{_play_timer}, sub { $self->_refresh_play_button() });
+    $self->{_play_timer}->Start(1000);
 
     # A source may be typed or pasted as well as selected with Browse.
     Wx::Event::EVT_TEXT($self, $self->{perl_script_path}, sub {
@@ -852,6 +855,40 @@ sub _message_box {
 # The packaging controls share the generated tabs' state and handlers.
 sub _bind_package_actions {
     my ($self) = @_;
+    # Keep this toolbar in the handwritten setup so wxGlade regeneration preserves it.
+    my $toolbar = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{general_config_sizer}->Insert(2, $toolbar, 0, wxBOTTOM | wxLEFT | wxRIGHT, 8);
+    for my $action (
+        ['project_new',  'New Project',  'wxART_NEW',       sub { $self->start_new_project() }],
+        ['project_open', 'Open Project', 'wxART_FILE_OPEN', sub { $self->load_project_file() }],
+        ['project_save', 'Save Project', 'wxART_FILE_SAVE', sub { $self->save_project_file() }],
+        ['project_play', 'Play',         undef,             sub { $self->_play_project_exe() }],
+    ) {
+        my ($key, $label, $art, $run) = @$action;
+        my $button = Wx::Button->new($self->{general_config_tab}, wxID_ANY, $label);
+        $self->{$key} = $button;
+        my $scale = $button->can('GetDPIScaleFactor') ? $button->GetDPIScaleFactor : 1;
+        my $size = Wx::Size->new(int(24 * $scale), int(24 * $scale));
+        my $bitmap = defined $art
+            ? Wx::ArtProvider::GetBitmap($art, 'wxART_BUTTON', $size)
+            : _play_bitmap($size->GetWidth);
+        $button->SetBitmap($bitmap) if $bitmap->IsOk;
+        my $best = $button->GetBestSize;
+        my $width = $best->GetWidth > 110 * $scale ? $best->GetWidth : int(110 * $scale);
+        my $height = $best->GetHeight > 40 * $scale ? $best->GetHeight : int(40 * $scale);
+        $button->SetMinSize(Wx::Size->new($width, $height));
+        $toolbar->Add($button, 0, wxRIGHT, 6);
+        Wx::Event::EVT_BUTTON($self, $button->GetId, $run);
+    }
+    $self->{test_from_empty_folder} = Wx::CheckBox->new(
+        $self->{general_config_tab}, wxID_ANY, 'Test from an empty folder');
+    $self->{test_from_empty_folder}->SetToolTip(
+        'Check that the application finds its resources independently of the working directory.');
+    $toolbar->Add($self->{test_from_empty_folder}, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8);
+    $self->_refresh_play_button();
+    $self->{project_play}->SetToolTip('Run the executable shown in Built EXE Path.');
+    $self->{general_config_tab}->Layout();
+
     my $version = $self->{package_version};
     $version->ChangeValue($self->{iss_app_version}->GetValue);
     Wx::Event::EVT_TEXT($self, $version, sub {
@@ -892,6 +929,54 @@ sub _bind_package_actions {
     $self->_set_run_exe_button_state(0);
 }
 
+sub _play_bitmap {
+    my ($size) = @_;
+    my $image = Wx::Image->new($size, $size);
+    my @alpha;
+    for my $y (0 .. $size - 1) {
+        for my $x (0 .. $size - 1) {
+            my $inside = $x >= $size / 4 && $x + 2 * abs($y - ($size - 1) / 2) < $size * 7 / 8;
+            $image->SetRGB($x, $y, 0, 135, 75);
+            push @alpha, $inside ? 255 : 0;
+        }
+    }
+    $image->SetAlpha(pack('C*', @alpha));
+    return Wx::Bitmap->new($image);
+}
+
+sub _playable_project_exe {
+    my ($self) = @_;
+    return if $self->{_build_in_progress};
+    my $path = $self->_built_exe_path();
+    return unless $path =~ /[.]exe\z/i && -f $path;
+    open my $exe, '<:raw', $path or return;
+    my ($header, $signature);
+    return unless (read($exe, $header, 64) // 0) == 64 && substr($header, 0, 2) eq 'MZ';
+    my $offset = unpack('V', substr($header, 60, 4));
+    return unless $offset >= 64 && seek($exe, $offset, 0);
+    return unless (read($exe, $signature, 4) // 0) == 4 && $signature eq "PE\0\0";
+    return File::Spec->rel2abs($path);
+}
+
+sub _refresh_play_button {
+    my ($self) = @_;
+    my $button = $self->{project_play} or return;
+    my $enabled = $self->_playable_project_exe() ? 1 : 0;
+    $button->Enable($enabled) if $button->IsEnabled != $enabled;
+}
+
+sub _play_project_exe {
+    my ($self) = @_;
+    my $exe = $self->_playable_project_exe();
+    unless ($exe) {
+        $self->_refresh_play_button();
+        _message_box('The configured Windows executable is unavailable.', 'Play',
+            wxOK | wxICON_INFORMATION, $self);
+        return;
+    }
+    $self->_launch_project_exe($exe);
+}
+
 sub _test_project_source {
     my ($self) = @_;
     my $script = Cwd::abs_path($self->{perl_script_path}->GetValue // '');
@@ -900,11 +985,15 @@ sub _test_project_source {
     my $root = App::Martha::Dependencies::application_root($self->_project_root_path(), $script);
     my ($env) = $self->_dependency_environment();
     my $lib = File::Spec->catdir($root, 'lib');
-    my $command = _dependency_command($env, $root, (-d $lib ? ('-I', $lib) : ()), $script);
+    my $isolated = $self->{test_from_empty_folder}->GetValue;
+    my $temp = $isolated ? File::Temp->newdir('martha-test-XXXXXX', TMPDIR => 1) : undef;
+    my $cwd = $temp ? "$temp" : $root;
+    my $command = _dependency_command($env, $cwd, (-d $lib ? ('-I', $lib) : ()), $script);
     my $queue = $self->{_q};
-    $self->_append_io("[source] $env->{perl}\n[source] $script\n");
-    threads->create(sub {
-        my ($cmd, $output) = @_;
+    $self->_append_io("[source] $env->{perl}\n[source] $script\n[source] Working directory: $cwd\n");
+    $temp->unlink_on_destroy(0) if $temp;
+    my $worker = eval { threads->create(sub {
+        my ($cmd, $output, $directory) = @_;
         local @ENV{qw(PERLLIB PERL_LOCAL_LIB_ROOT)};
         delete @ENV{qw(PERLLIB PERL_LOCAL_LIB_ROOT)};
         if (open my $pipe, "$cmd 2>&1 |") {
@@ -914,7 +1003,17 @@ sub _test_project_source {
         } else {
             $output->enqueue("[source] Could not start Perl: $!\n");
         }
-    }, $command, $queue)->detach();
+        if (defined $directory) {
+            require File::Path;
+            File::Path::remove_tree($directory, { safe => 1 });
+        }
+    }, $command, $queue, $temp ? $cwd : undef) };
+    if (!$worker) {
+        my $error = $@;
+        rmdir $cwd if $temp;
+        die $error;
+    }
+    $worker->detach();
 }
 
 sub _build_project_exe {
@@ -926,6 +1025,15 @@ sub _build_project_exe {
         return;
     }
     if ($self->{_makefile_saved_path} && !$self->{_scan_failed}) {
+        my $text = $self->_current_makefile_text();
+        my ($snapshot) = $text =~ /^# Martha source digest: ([a-f0-9]{64})\r?$/m;
+        if (defined $snapshot && $snapshot ne _packaging_source_digest(
+                $self->_project_root_path(), $self->{perl_script_path}->GetValue)) {
+            return unless _message_box(
+                'The application source changed. Rescan dependencies and generate a fresh Makefile?',
+                'Refresh packaging inputs', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self) == wxYES;
+            return $self->_scan_project('build');
+        }
         return $self->run_makefile_file();
     }
     $self->_scan_project('build');
@@ -1143,6 +1251,7 @@ sub _sync_derived_fields {
     $self->_change_control_value('iss_dist_exe_path',          $built_exe);
     $self->_change_control_value('iss_output_dir',             $release);
     $self->_change_control_value('iss_installer_exe_path',     $installer);
+    $self->_refresh_play_button();
 }
 
 sub _bind_canonical_field_events {
@@ -1214,6 +1323,7 @@ sub _refresh_run_makefile_button_state {
     $self->{save_makefile_button}->Enable($idle && $self->{_pending_makefile} ? 1 : 0);
     $self->{button_1}->Enable($idle && ($saved || $self->{_pending_makefile}) ? 1 : 0);
     $self->{button_2}->Enable($idle && $saved && !$self->{_scan_failed} ? 1 : 0);
+    $self->_refresh_play_button();
 }
 
 sub _drain_worker_queue {
@@ -2577,7 +2687,8 @@ sub _run_dependency_task {
 sub _dependency_command {
     my ($env, $cwd, @args) = @_;
     if ($^O ne 'MSWin32') {
-        return join ' ', map { my $v = $_; $v =~ s/'/'"'"'/g; "'$v'" } ($env->{perl}, @args);
+        my @quoted = map { my $v = $_; $v =~ s/'/'"'"'/g; "'$v'" } ($cwd, $env->{perl}, @args);
+        return 'cd ' . shift(@quoted) . ' && ' . join(' ', @quoted);
     }
     my %target = (%$env, tools => { perl => $env->{perl} });
     my $run = ($env->{activation} || $env->{standalone}) ? _pcdem_command(\%target, 'perl', @args)
@@ -3306,31 +3417,44 @@ sub run_exe_file {
         return;
     }
 
+    $self->_launch_project_exe($exe_path);
+}
+
+sub _launch_project_exe {
+    my ($self, $exe_path) = @_;
     my $run_dir = File::Basename::dirname($exe_path);
 
     $self->_append_io("\n=== Testing EXE ===\n");
     $self->_append_io("[exe] Built EXE=$exe_path\n\n");
 
     my $q = $self->{_q};
+    my $isolated = $self->{test_from_empty_folder}->GetValue;
 
     threads->create(sub {
-        my ($path, $dir, $qref) = @_;
-
-        my $orig = eval { Cwd::getcwd() } || '';
+        my ($path, $dir, $qref, $use_empty_folder) = @_;
         my $exit = 0;
-
-        if (!chdir $dir) {
-            $qref->enqueue("[worker][error] failed to chdir to '$dir': $!\n");
-            $qref->enqueue("[exe done] exit_code=1\n");
-            return;
+        my $temp;
+        if ($use_empty_folder) {
+            $temp = eval { File::Temp->newdir('martha-test-XXXXXX', TMPDIR => 1) };
+            unless ($temp) {
+                $qref->enqueue("[exe] Could not create a temporary working directory: $@\n");
+                $qref->enqueue("[exe done] exit_code=1\n");
+                return;
+            }
+            $dir = "$temp";
         }
-
         $qref->enqueue("[worker] current directory: $dir\n");
         $qref->enqueue("[worker] starting: $path\n");
 
-        my $cmd = qq{"$path" 2>&1};
+        # The wrapper passes the executable directly to the OS and combines
+        # both streams for the existing output pane.
+        my $wrapper = 'open STDERR, ">&", STDOUT or die $!; '
+                    . 'my ($path, $dir) = @ARGV; chdir($dir) or die "$dir: $!"; '
+                    . 'system { $path } $path; '
+                    . 'if ($? == -1) { warn "$path: $!"; exit 127 } '
+                    . 'exit($? & 127 ? 128 + ($? & 127) : $? >> 8);';
 
-        if (open(my $fh, "$cmd |")) {
+        if (open(my $fh, '-|', $^X, '-e', $wrapper, '--', $path, $dir)) {
             while (my $line = <$fh>) {
                 $qref->enqueue($line);
             }
@@ -3342,10 +3466,9 @@ sub run_exe_file {
             $exit = 127;
         }
 
-        chdir $orig if $orig;
         $qref->enqueue("[exe done] exit_code=$exit\n");
         return;
-    }, $exe_path, $run_dir, $q)->detach();
+    }, File::Spec->rel2abs($exe_path), $run_dir, $q, $isolated)->detach();
 }
 
 sub load_makefile_file {
@@ -3598,6 +3721,31 @@ sub generate_project_makefile {
     $self->_scan_project('generate');
 }
 
+sub _packaging_source_digest {
+    my ($root, $entry) = @_;
+    require App::Martha::Dependencies;
+    require Digest::SHA;
+    require File::Find;
+    $root = App::Martha::Dependencies::application_root($root, $entry);
+    my @files = (Cwd::abs_path($entry) // $entry);
+    push @files, grep { -f $_ } map { File::Spec->catfile($root, $_) } qw(META.json META.yml);
+    my $lib = File::Spec->catdir($root, 'lib');
+    if (-d $lib) {
+        File::Find::find({ no_chdir => 1, wanted => sub {
+            push @files, $_ if -f $_ && /[.]pm\z/i;
+        } }, $lib);
+    }
+    my $digest = Digest::SHA->new(256);
+    $digest->add(-d File::Spec->catdir($root, 'share') ? 'share-present' : 'no-share');
+    @files = map { Cwd::abs_path($_) // $_ } @files;
+    for my $file (sort @files) {
+        open my $fh, '<:raw', $file or die "Cannot read packaging input $file: $!\n";
+        my $bytes_digest = Digest::SHA->new(256)->addfile($fh)->hexdigest;
+        $digest->add($file, "\0", $bytes_digest, "\0");
+    }
+    return $digest->hexdigest;
+}
+
 sub _makefile_inputs {
     my ($self) = @_;
     return join "\n", map { $_ // '' } (
@@ -3683,6 +3831,11 @@ sub _scan_project {
 
     require App::Martha::Dependencies;
     my $root = App::Martha::Dependencies::application_root($self->_project_root_path, $script);
+    my $source_digest = $find_only ? '' : eval { _packaging_source_digest($root, $script) };
+    unless (defined $source_digest) {
+        _message_box($@, $title, wxOK | wxICON_ERROR, $self);
+        return;
+    }
     my @source_options;
     if ($root) {
         my $lib = File::Spec->catdir($root, 'lib');
@@ -3721,6 +3874,12 @@ sub _scan_project {
             _message_box("A selected module loads a DLL from outside the selected environment:\n" .
                 join("\n", @outside), 'Generate Makefile', wxOK | wxICON_ERROR, $self);
             return;
+        }
+    }
+    if (!$find_only) {
+        for my $index (0 .. $#source_options - 1) {
+            next unless $source_options[$index] eq '--addfile';
+            $self->_append_io("[build] Embedding resource: $source_options[$index + 1]\n");
         }
     }
     $self->_append_io("[build] Forced modules: " . join(', ', @modules) . "\n") if @modules;
@@ -3773,7 +3932,7 @@ sub _scan_project {
     $self->{_scan_inputs} = $self->_makefile_inputs();
     my $q = $self->{_q};
     threads->create(sub {
-        my ($find_only, $script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, $module_dlls, @source_options) = @_;
+        my ($find_only, $script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, $module_dlls, $source_digest, @source_options) = @_;
 
         $qref->enqueue("[worker] thread started\n\n");
 
@@ -3966,6 +4125,7 @@ sub _scan_project {
             my $makefile = <<EOF;
 # -- BEGIN MAKEFILE --
 $origin# Martha Source: $build_source
+# Martha source digest: $source_digest
 SHELL   := cmd.exe
 .SHELLFLAGS := /D /C
 CBIN    := $cbin
@@ -4002,7 +4162,7 @@ EOF
         $qref->enqueue({ type => 'DONE', exit_code => 127 });
         return;
     }, $find_only, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command,
-        $root, \@always_include, \@module_dlls, @source_options)->detach();
+        $root, \@always_include, \@module_dlls, $source_digest, @source_options)->detach();
 }
 
 sub generate_iss_appid_guid {
@@ -4419,6 +4579,17 @@ sub compile_iss_file {
             _message_box("The script version is $preview_version. The project version is $version.\nCompile the script as written?",
                 'Review installer version', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) != wxYES) {
         return;
+    }
+
+    my ($preview_id) = $text =~ /^\s*AppId\s*=\s*([^\r\n]+)/mi;
+    my ($preview_scope) = $text =~ /^\s*PrivilegesRequired\s*=\s*(lowest|admin)\s*$/mi;
+    my $project_id = _trim($self->{iss_appid}->GetValue);
+    my $project_scope = $self->{iss_install_scope}->GetSelection == 0 ? 'lowest' : 'admin';
+    if ((defined($preview_id) && length($project_id) && lc(_trim($preview_id)) ne lc($project_id))
+            || (defined($preview_scope) && lc($preview_scope) ne $project_scope)) {
+        return unless _message_box(
+            'The installer preview uses a different AppId or install scope. Compile the script as written?',
+            'Review installer identity', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) == wxYES;
     }
 
     if ($text =~ /taskkill[^\r\n]*\/F\b/i &&

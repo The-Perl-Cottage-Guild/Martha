@@ -7,7 +7,7 @@ use File::Copy qw(copy);
 use File::ShareDir qw(dist_dir);
 use File::Spec;
 
-our $VERSION = '0.005_18';
+our $VERSION = '0.005_19';
 
 sub create_example {
     my ($directory) = @_;

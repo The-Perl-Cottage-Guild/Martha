@@ -28,7 +28,7 @@ sub check_package_layout {
     my %names = map { $frame->{$_}->GetId => $_ } qw(
         package_version package_test_source package_build package_test_exe
         package_zip package_installer package_output_folder package_output
-        perl_script_path project_root_path
+        perl_script_path project_root_path project_new project_open project_save project_play test_from_empty_folder
     );
     for my $child ($tab->GetChildren) {
         my $name = $names{$child->GetId} // $child->GetLabel;
@@ -51,6 +51,45 @@ sub check_package_layout {
     cmp_ok($log_height, '>=', $frame->{package_output}->GetCharHeight * 2,
         "$stage leaves room for multiple lines of output");
     return $log_height;
+}
+
+for my $name (qw(project_new project_open project_save project_play)) {
+    my $button = $frame->{$name};
+    ok($button->GetBitmap->IsOk, "$name shows an icon");
+    cmp_ok($button->GetSize->GetHeight, '>=', 40, "$name has a large click target");
+}
+ok(!$frame->{project_play}->IsEnabled, 'Play starts disabled');
+if ($^O eq 'MSWin32') {
+    require File::Copy;
+    my $exe = File::Spec->catfile($dir, 'play.exe');
+    like($^X, qr/[.]exe$/i, 'The selected test Perl is an EXE');
+    $frame->{makefile_dist}->ChangeValue($dir);
+    $frame->{makefile_exe}->ChangeValue('play.exe');
+    $frame->_sync_derived_fields;
+    ok(!$frame->{project_play}->IsEnabled, 'Missing EXE keeps Play disabled');
+    open my $fake, '>', $exe or die $!;
+    print {$fake} 'A renamed text file';
+    close $fake;
+    $frame->_refresh_play_button;
+    ok(!$frame->{project_play}->IsEnabled, 'Renamed text file keeps Play disabled');
+    File::Copy::copy($^X, $exe) or die $!;
+    $frame->_refresh_play_button;
+    ok($frame->{project_play}->IsEnabled, 'Existing EXE activates Play before a build');
+    ok(!$frame->{package_test_exe}->IsEnabled, 'Test EXE still requires a build');
+    ok(!$frame->{package_zip}->IsEnabled, 'Play does not unlock release actions');
+    {
+        no warnings 'redefine';
+        my $launched;
+        local *MyFrame::_launch_project_exe = sub { $launched = $_[1] };
+        my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $frame->{project_play}->GetId);
+        $click->SetEventObject($frame->{project_play});
+        $frame->{project_play}->GetEventHandler->ProcessEvent($click);
+        ok($launched && -f $launched, 'Play sends the configured EXE to the shared launcher');
+    }
+    unlink $exe or die $!;
+    $frame->_refresh_play_button;
+    ok(!$frame->{project_play}->IsEnabled, 'Removing the EXE disables Play');
+    $frame->_reset_project;
 }
 
 my $startup_log_height = check_package_layout('First paint');

@@ -1,4 +1,4 @@
-#define MarthaVersion "0.005_18"
+#define MarthaVersion "0.005_19"
 #define MarthaArchive "App-Martha-" + MarthaVersion + ".tar.gz"
 #define RepoRoot "..\..\"
 
