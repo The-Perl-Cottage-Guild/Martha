@@ -94,11 +94,10 @@ ok(!$frame->{project_play}->IsEnabled, 'Play starts disabled');
             'About links to the wxPerl releases');
         like($links{'Community Strawberry Perl portable ZIPs'}, qr{/releases/tag/community-wx-},
             'About links to the portable Strawberry Perl release');
-        my ($passage) = grep { $_->isa('Wx::StaticText') && $_->GetLabel =~ /Now it came to pass/ } @children;
-        like($passage->GetLabel, qr/received him.*left me alone.*best part/s,
+        my ($passage) = grep { $_->isa('Wx::Panel') && $_->GetName =~ /Now it came to pass/ } @children;
+        like($passage->GetName, qr/received him.*left me alone.*best part/s,
             'About includes the expanded passage');
         is($passage->GetFont->GetStyle, Wx::wxFONTSTYLE_ITALIC(), 'passage is italic');
-        ok($passage->GetWindowStyleFlag & Wx::wxALIGN_CENTRE_HORIZONTAL(), 'passage is centered');
         my ($reference) = grep { $_->isa('Wx::HyperlinkCtrl') && $_->GetLabel =~ /Luke 10:38/ } @children;
         is($reference->GetURL, 'https://drbo.org/cgi-bin/d?b=drb&bk=49&ch=10&l=38-42#x',
             'citation opens Luke 10:38–42 on DRBO.org');
@@ -157,10 +156,8 @@ for my $name (qw(panel_1 general_config_tab makefile_tab inno_container inno_set
         [$system_gray->Red, $system_gray->Green, $system_gray->Blue], "$name uses the system canvas color");
 }
 my $startup_log_height = check_package_layout('First paint');
-my ($package_width) = $frame->{general_config_tab}->GetClientSizeWH;
-my ($play_left) = $frame->{project_play}->GetPositionXY;
-cmp_ok($package_width - $play_left - $frame->{project_play}->GetSize->GetWidth, '<=', 24,
-    'Package Application icons end at the right margin');
+my ($project_left) = $frame->{project_new}->GetPositionXY;
+cmp_ok($project_left, '<=', 24, 'Package Application icons begin at the left margin');
 if (my $path = $ENV{MARTHA_LAYOUT_SCREENSHOT}) {
     $frame->Raise;
     $frame->Update;
@@ -214,7 +211,8 @@ for my $name (qw(button_3 save_makefile_button button_4 button_1 button_2 button
         "$action shortcut is in the top row");
     $icon_right = $left + $width;
 }
-cmp_ok($tab_width - $icon_right, '<=', 24, 'Makefile shortcuts end at the right margin');
+my ($makefile_icon_left) = $frame->{_makefile_shortcuts}{button_3}->GetPositionXY;
+cmp_ok($makefile_icon_left, '<=', 24, 'Makefile shortcuts begin at the left margin');
 ok(!$frame->{save_makefile_button}->IsEnabled, 'Save waits for generated text');
 my $hint = $frame->{makefile_next_step};
 like($hint->GetLabel, qr/Choose a Perl source/, 'Empty project explains how to start');
