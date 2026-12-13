@@ -104,6 +104,7 @@ $frame->SetStatusText('');
 
 my $system_gray = Wx::SystemSettings::GetColour(Wx::wxSYS_COLOUR_BTNFACE());
 for my $name (qw(panel_1 general_config_tab makefile_tab inno_container inno_setup_tab branding_tab inno_about_tab)) {
+    next if $name eq 'inno_about_tab' && !$frame->{$name};
     my $colour = $frame->{$name}->GetBackgroundColour;
     is_deeply([$colour->Red, $colour->Green, $colour->Blue],
         [$system_gray->Red, $system_gray->Green, $system_gray->Blue], "$name uses the system canvas color");

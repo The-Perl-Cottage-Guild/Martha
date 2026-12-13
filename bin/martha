@@ -1528,6 +1528,7 @@ sub _init_inno_about {
     my $bundle = _inno_bundle();
     if (!$bundle) {
         $self->{inno_pages}->DeletePage($self->{inno_pages}->GetPageCount - 1);
+        delete $self->{inno_about_tab};
         return;
     }
 
