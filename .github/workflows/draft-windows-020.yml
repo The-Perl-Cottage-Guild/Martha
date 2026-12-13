@@ -95,7 +95,7 @@ jobs:
           tag=v0.005_20
           name='Martha 0.005_20 for Windows'
           sha256sum App-Martha-0.005_20.tar.gz App-Martha-0.005_20.zip Martha-Setup-0.005_20-x64.exe > SHA256SUMS
-          notes='Moves the Perl and wxPerl environment into the bottom status bar and gives the tabs more room. Removes the empty-folder test checkbox.'
+          notes='Moves the Perl and wxPerl environment into the bottom status bar and gives the tabs more room. Uses the Windows system gray for the canvas. Removes the empty-folder test checkbox.'
           if gh release view "$tag" >/dev/null 2>&1; then
             test "$(gh release view "$tag" --json isDraft,targetCommitish --jq '[.isDraft,.targetCommitish] | @tsv')" = "$(printf 'true\t%s' "$GITHUB_SHA")"
           else

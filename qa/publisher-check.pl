@@ -102,6 +102,12 @@ is($status->GetStatusText(0), 'Build status check', 'Left status field still rec
 is($status->GetStatusText(1), $environment, 'Build status preserves the environment field');
 $frame->SetStatusText('');
 
+my $system_gray = Wx::SystemSettings::GetColour(Wx::wxSYS_COLOUR_BTNFACE());
+for my $name (qw(panel_1 general_config_tab makefile_tab inno_container inno_setup_tab branding_tab inno_about_tab)) {
+    my $colour = $frame->{$name}->GetBackgroundColour;
+    is_deeply([$colour->Red, $colour->Green, $colour->Blue],
+        [$system_gray->Red, $system_gray->Green, $system_gray->Blue], "$name uses the system canvas color");
+}
 my $startup_log_height = check_package_layout('First paint');
 if (my $path = $ENV{MARTHA_LAYOUT_SCREENSHOT}) {
     $frame->Raise;

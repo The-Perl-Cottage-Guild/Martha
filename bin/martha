@@ -770,6 +770,11 @@ sub new {
     # END custom code
     # -------------------------
 
+    my $canvas_colour = Wx::SystemSettings::GetColour(wxSYS_COLOUR_BTNFACE);
+    $_->SetBackgroundColour($canvas_colour) for @{$self}{qw(
+        panel_1 general_config_tab makefile_tab inno_container
+        inno_setup_tab branding_tab inno_about_tab
+    )};
     $self->_bind_package_actions();
     _rose_window($self);
     $self->_init_inno_about();
