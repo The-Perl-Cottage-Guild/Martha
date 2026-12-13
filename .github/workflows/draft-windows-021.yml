@@ -95,7 +95,7 @@ jobs:
           tag=v0.005_21
           name='Martha 0.005_21 for Windows'
           sha256sum App-Martha-0.005_21.tar.gz App-Martha-0.005_21.zip Martha-Setup-0.005_21-x64.exe > SHA256SUMS
-          notes='Compacts the Package Application tab with icon-only project buttons and explanatory tooltips.'
+          notes='Compacts the Package Application tab and Makefile tabs with icon-only action buttons and explanatory tooltips.'
           if gh release view "$tag" >/dev/null 2>&1; then
             test "$(gh release view "$tag" --json isDraft,targetCommitish --jq '[.isDraft,.targetCommitish] | @tsv')" = "$(printf 'true\t%s' "$GITHUB_SHA")"
           else

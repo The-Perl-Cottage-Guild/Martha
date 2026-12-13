@@ -262,15 +262,8 @@ sub new {
 
     $self->{makefile_main_sizer} = Wx::BoxSizer->new(wxVERTICAL);
 
-    my $makefile_tab_help = Wx::StaticText->new($self->{makefile_tab}, wxID_ANY, "Generate, load, save, and run the Makefile using Package Application as the single source of build paths and executable naming.");
-    $makefile_tab_help->SetFont(Wx::Font->new(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, 0, ""));
-    $self->{makefile_main_sizer}->Add($makefile_tab_help, 0, wxALL|wxEXPAND, 8);
-
-    my $makefile_tab_line_1 = Wx::StaticLine->new($self->{makefile_tab}, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0);
-    $self->{makefile_main_sizer}->Add($makefile_tab_line_1, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
-
     $self->{makefile_target_grid} = Wx::FlexGridSizer->new(0, 2, 6, 8);
-    $self->{makefile_main_sizer}->Add($self->{makefile_target_grid}, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
+    $self->{makefile_main_sizer}->Add($self->{makefile_target_grid}, 0, wxALL|wxEXPAND, 8);
 
     my $makefile_summary_lbl_source = Wx::StaticText->new($self->{makefile_tab}, wxID_ANY, "Perl Source");
     $self->{makefile_target_grid}->Add($makefile_summary_lbl_source, 0, wxALIGN_CENTER_VERTICAL, 0);
@@ -769,6 +762,7 @@ sub new {
         inno_setup_tab branding_tab inno_about_tab
     )};
     $self->_bind_package_actions();
+    $self->_style_makefile_buttons();
     _rose_window($self);
     $self->_init_inno_about();
     $self->{iss_app_publisher}->SetToolTip(
@@ -869,19 +863,8 @@ sub _bind_package_actions {
     ) {
         my ($key, $name, $art, $tooltip, $run) = @$action;
         my $button = Wx::Button->new($self->{general_config_tab}, wxID_ANY, '');
-        $button->SetName($name);
-        $button->SetToolTip($tooltip);
+        _style_icon_button($button, $name, $art, $tooltip);
         $self->{$key} = $button;
-        my $scale = $button->can('GetDPIScaleFactor') ? $button->GetDPIScaleFactor : 1;
-        my $size = Wx::Size->new(int(24 * $scale), int(24 * $scale));
-        my $bitmap = defined $art
-            ? Wx::ArtProvider::GetBitmap($art, 'wxART_BUTTON', $size)
-            : _play_bitmap($size->GetWidth);
-        $button->SetBitmap($bitmap) if $bitmap->IsOk;
-        my $best = $button->GetBestSize;
-        my $width = $best->GetWidth > 44 * $scale ? $best->GetWidth : int(44 * $scale);
-        my $height = $best->GetHeight > 40 * $scale ? $best->GetHeight : int(40 * $scale);
-        $button->SetMinSize(Wx::Size->new($width, $height));
         $toolbar->Add($button, 0, wxRIGHT, 6);
         Wx::Event::EVT_BUTTON($self, $button->GetId, $run);
     }
@@ -926,6 +909,49 @@ sub _bind_package_actions {
         });
     }
     $self->_set_run_exe_button_state(0);
+}
+
+sub _style_icon_button {
+    my ($button, $name, $art, $tooltip) = @_;
+    my $scale = $button->can('GetDPIScaleFactor') ? $button->GetDPIScaleFactor : 1;
+    my $size = Wx::Size->new(int(24 * $scale), int(24 * $scale));
+    my $bitmap = defined $art
+        ? Wx::ArtProvider::GetBitmap($art, 'wxART_BUTTON', $size)
+        : _play_bitmap($size->GetWidth);
+    $button->SetName($name);
+    $button->SetToolTip($tooltip);
+    if ($bitmap->IsOk) {
+        $button->SetLabel('');
+        $button->SetBitmap($bitmap);
+    } else {
+        $button->SetLabel($name);
+    }
+    my $best = $button->GetBestSize;
+    my $width = $best->GetWidth > 44 * $scale ? $best->GetWidth : int(44 * $scale);
+    my $height = $best->GetHeight > 40 * $scale ? $best->GetHeight : int(40 * $scale);
+    $button->SetMinSize(Wx::Size->new($width, $height));
+}
+
+sub _style_makefile_buttons {
+    my ($self) = @_;
+    for my $action (
+        ['button_3', 'Generate Makefile', 'wxART_NEW',
+            'Generate Makefile: Scan for DLLs and prepare the Makefile for review.'],
+        ['save_makefile_button', 'Save Makefile', 'wxART_FILE_SAVE',
+            'Save Makefile: Write the generated Makefile to disk.'],
+        ['button_4', 'Load Makefile', 'wxART_FILE_OPEN',
+            'Load Makefile: Open an existing Makefile and read its build settings.'],
+        ['button_1', 'Edit Makefile', 'wxART_EDIT',
+            'Edit Makefile: Open the Makefile in your configured text editor.'],
+        ['button_2', 'Run Makefile', 'wxART_EXECUTABLE_FILE',
+            'Run Makefile: Run the saved Makefile to build the Windows executable.'],
+        ['button_5', 'Test EXE', undef,
+            'Test EXE: Launch the executable after a successful build.'],
+    ) {
+        my ($key, @style) = @$action;
+        _style_icon_button($self->{$key}, @style);
+    }
+    $self->{makefile_tab}->Layout();
 }
 
 sub _play_bitmap {

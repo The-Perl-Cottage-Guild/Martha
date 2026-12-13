@@ -144,10 +144,18 @@ for my $row ([qw(review_dependencies_button force_modules_button)],
         my ($width, $height) = $button->GetSizeWH;
         ok($button->IsShown && $left >= $previous_right && $top >= $tab_top
             && $left + $width <= $tab_left + $tab_width && $top + $height <= $tab_top + $tab_height,
-            "Makefile shows " . $button->GetLabel . " in toolbar order and within the tab");
+            "Makefile shows " . ($button->GetLabel || $button->GetName) . " in toolbar order and within the tab");
         $previous_right = $left + $width;
     }
     $dependency_right = $previous_right if $row->[0] eq 'review_dependencies_button';
+}
+for my $name (qw(button_3 save_makefile_button button_4 button_1 button_2 button_5)) {
+    my $button = $frame->{$name};
+    my $action = $button->GetName;
+    ok($button->GetBitmap->IsOk, "$action displays an icon");
+    is($button->GetLabel, '', "$action has no visible label");
+    like($button->GetToolTip->GetTip, qr/^\Q$action\E: .+/, "$action explains the action in its tooltip");
+    cmp_ok($button->GetSize->GetHeight, '>=', 40, "$action has a large click target");
 }
 ok(!$frame->{save_makefile_button}->IsEnabled, 'Save waits for generated text');
 $frame->{notebook_1}->SetSelection(0);

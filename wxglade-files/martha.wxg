@@ -461,29 +461,6 @@
                                     <option>0</option>
                                     <border>8</border>
                                     <flag>wxALL|wxEXPAND</flag>
-                                    <object class="wxStaticText" name="makefile_tab_help" base="EditStaticText">
-                                        <font>
-                                            <size>9</size>
-                                            <family>default</family>
-                                            <style>normal</style>
-                                            <weight>bold</weight>
-                                            <underlined>0</underlined>
-                                            <face/>
-                                        </font>
-                                        <label>Generate, load, save, and run the Makefile using Package Application as the single source of build paths and executable naming.</label>
-                                    </object>
-                                </object>
-                                <object class="sizeritem">
-                                    <option>0</option>
-                                    <border>8</border>
-                                    <flag>wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND</flag>
-                                    <object class="wxStaticLine" name="makefile_tab_line_1" base="EditStaticLine">
-                                    </object>
-                                </object>
-                                <object class="sizeritem">
-                                    <option>0</option>
-                                    <border>8</border>
-                                    <flag>wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND</flag>
                                     <object class="wxFlexGridSizer" name="makefile_target_grid" base="EditFlexGridSizer">
                                         <rows>0</rows>
                                         <cols>2</cols>
