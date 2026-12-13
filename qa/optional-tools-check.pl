@@ -3,8 +3,6 @@ use warnings;
 use Wx;
 use Test::More;
 use File::Spec;
-use File::HomeDir;
-use Time::HiRes qw(sleep);
 
 my ($script, $work) = @ARGV;
 open my $file, '<', $script or die $!;
@@ -33,39 +31,36 @@ my $after = MyFrame::_editor_inventory();
 ok($after->{versions}{kephra}, 'Kephra is loadable by the Strawberry host');
 BAIL_OUT('Kephra did not install') unless $after->{versions}{kephra};
 
-require Win32::API;
 require App::Martha::Platform;
-my $find = Win32::API->new('user32', 'HWND FindWindowA(LPCSTR lpClassName, LPCSTR lpWindowName)')
-    or die 'FindWindowA unavailable';
-my $close = Win32::API->new('user32', 'BOOL PostMessageA(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)')
-    or die 'PostMessageA unavailable';
 my $path = File::Spec->catfile($work, 'Editor proof Makefile');
 my $recipe = "all:\n\t\@echo ok\n";
 ok($frame->_write_text_file($path, $recipe), 'Create a spaced path with a Makefile recipe');
 is(App::Martha::Platform::launch_tool($after->{env}, 'kephra', $path), '', 'Launch Kephra with the path');
-my $window;
-my $deadline = time + 25;
-until ($window || time > $deadline) {
-    $window = $find->Call(0, "$path - Kephra");
-    sleep 0.2 unless $window;
+my $powershell = File::Spec->catfile($ENV{SystemRoot}, qw(System32 WindowsPowerShell v1.0 powershell.exe));
+local $ENV{MARTHA_EXPECTED_EDITOR_TITLE} = "$path - Kephra";
+my $check = <<'POWERSHELL';
+$deadline = (Get-Date).AddSeconds(25)
+do {
+    $editor = Get-Process perl -ErrorAction SilentlyContinue |
+        Where-Object MainWindowTitle -eq $env:MARTHA_EXPECTED_EDITOR_TITLE |
+        Select-Object -First 1
+    if (!$editor) { Start-Sleep -Milliseconds 250 }
+} until ($editor -or (Get-Date) -ge $deadline)
+if (!$editor) {
+    Get-Process perl | Format-Table -AutoSize Id, MainWindowTitle
+    exit 1
 }
-ok($window, 'Kephra opened the specified file');
-unless ($window) {
+if (!$editor.CloseMainWindow() -or !$editor.WaitForExit(10000)) { exit 2 }
+exit 0
+POWERSHELL
+my $status = system {$powershell} $powershell, '-NoProfile', '-Command', $check;
+is($status, 0, 'Kephra opened the requested file and closed');
+if ($status) {
+    require File::HomeDir;
     my $log = File::Spec->catfile(File::HomeDir->my_home, '.config', 'kephra', 'martha-launch.log');
     if (open my $input, '<', $log) {
         diag(do { local $/; <$input> });
-    } else {
-        diag("Kephra did not write $log: $!");
     }
-    my $powershell = File::Spec->catfile($ENV{SystemRoot}, qw(System32 WindowsPowerShell v1.0 powershell.exe));
-    system {$powershell} $powershell, '-NoProfile', '-Command',
-        'Get-Process perl* | Format-Table -AutoSize Id,MainWindowTitle';
-}
-if ($window) {
-    $close->Call($window, 0x0010, 0, 0);
-    $deadline = time + 10;
-    while ($find->Call(0, "$path - Kephra") && time <= $deadline) { sleep 0.2 }
-    ok(!$find->Call(0, "$path - Kephra"), 'Kephra closed');
 }
 $frame->Destroy;
 done_testing;
