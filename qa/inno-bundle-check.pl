@@ -67,6 +67,9 @@ my $license_item = $frame->{menu_inno_license} or die 'Missing Inno license menu
     ok($frame->GetEventHandler->ProcessEvent($event), 'Help license item is wired');
 }
 
+$frame->{notebook_1}->SetSelection(2);
+$tabs->SetSelection(0);
+
 my $work = tempdir('Martha Compile XXXXXXXX', TMPDIR => 1, CLEANUP => 1);
 my $source = File::Spec->catfile($work, 'example.pl');
 open my $example, '>', $source or die $!;
