@@ -183,11 +183,17 @@ my $ok = eval {
     local $ENV{PATH} = "$ENV{SystemRoot}\\System32;$ENV{SystemRoot}";
     local @ENV{qw(PERL5LIB PERLLIB PERL5OPT PERL_LOCAL_LIB_ROOT)};
     delete @ENV{qw(PERL5LIB PERLLIB PERL5OPT PERL_LOCAL_LIB_ROOT)};
-    my $previous = Cwd::getcwd();
-    chdir $workspace or die $!;
-    my $launch = system { $relocated } $relocated, $marker;
-    chdir $previous or die $!;
-    die "Relocated EXE failed with exit status $launch: " . $window->_read_text_file("$marker.error")
+    require Win32::Process;
+    print "Launching the relocated EXE with the development Perl off PATH\n";
+    Win32::Process::Create(my $process, $relocated, qq{"$relocated" "$marker"}, 0,
+        Win32::Process::NORMAL_PRIORITY_CLASS(), $workspace)
+        or die "Could not start the relocated EXE: $^E\n";
+    unless ($process->Wait(60_000)) {
+        $process->Kill(1);
+        die "Relocated EXE did not exit within 60 seconds\n";
+    }
+    $process->GetExitCode(my $launch);
+    die "Relocated EXE failed with exit code $launch: " . $window->_read_text_file("$marker.error")
         if $launch || -e "$marker.error";
     die 'Relocated EXE could not load its DLL, forced module or bundled resources'
         unless $window->_read_text_file($marker)
