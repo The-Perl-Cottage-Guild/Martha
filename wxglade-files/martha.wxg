@@ -597,75 +597,89 @@
                                             <border>8</border>
                                             <flag>wxLEFT</flag>
                                             <object class="wxStaticBoxSizer" name="makefile_group" base="EditStaticBoxSizer">
-                                                <orient>wxHORIZONTAL</orient>
+                                                <orient>wxVERTICAL</orient>
                                                 <label>Makefile</label>
                                                 <object class="sizeritem">
                                                     <option>0</option>
                                                     <border>0</border>
-                                                    <object class="wxButton" name="find_dlls_button" base="EditButton">
-                                                        <label>Find DLLs</label>
-                                                        <tooltip>Scan for DLLs using the selected Strawberry Perl.</tooltip>
-                                                        <events>
-                                                            <handler event="EVT_BUTTON">find_project_dlls</handler>
-                                                        </events>
+                                                    <object class="wxBoxSizer" name="scan_tools" base="EditBoxSizer">
+                                                        <orient>wxHORIZONTAL</orient>
+                                                        <object class="sizeritem">
+                                                            <option>0</option>
+                                                            <border>0</border>
+                                                            <object class="wxButton" name="find_dlls_button" base="EditButton">
+                                                                <label>Find DLLs</label>
+                                                                <tooltip>Scan for DLLs using the selected Strawberry Perl.</tooltip>
+                                                                <events>
+                                                                    <handler event="EVT_BUTTON">find_project_dlls</handler>
+                                                                </events>
+                                                            </object>
+                                                        </object>
+                                                        <object class="sizeritem">
+                                                            <option>0</option>
+                                                            <border>6</border>
+                                                            <flag>wxLEFT</flag>
+                                                            <object class="wxButton" name="shared_libraries_button" base="EditButton">
+                                                                <label>Shared Libraries...</label>
+                                                                <events>
+                                                                    <handler event="EVT_BUTTON">edit_shared_libraries</handler>
+                                                                </events>
+                                                            </object>
+                                                        </object>
+                                                        <object class="sizeritem">
+                                                            <option>0</option>
+                                                            <border>6</border>
+                                                            <flag>wxLEFT</flag>
+                                                            <object class="wxButton" name="resources_button" base="EditButton">
+                                                                <label>Resources...</label>
+                                                                <events>
+                                                                    <handler event="EVT_BUTTON">edit_resources</handler>
+                                                                </events>
+                                                            </object>
+                                                        </object>
                                                     </object>
                                                 </object>
                                                 <object class="sizeritem">
                                                     <option>0</option>
                                                     <border>6</border>
-                                                    <flag>wxLEFT</flag>
-                                                    <object class="wxButton" name="shared_libraries_button" base="EditButton">
-                                                        <label>Shared Libraries...</label>
-                                                        <events>
-                                                            <handler event="EVT_BUTTON">edit_shared_libraries</handler>
-                                                        </events>
-                                                    </object>
-                                                </object>
-                                                <object class="sizeritem">
-                                                    <option>0</option>
-                                                    <border>6</border>
-                                                    <flag>wxLEFT</flag>
-                                                    <object class="wxButton" name="resources_button" base="EditButton">
-                                                        <label>Resources...</label>
-                                                        <events>
-                                                            <handler event="EVT_BUTTON">edit_resources</handler>
-                                                        </events>
-                                                    </object>
-                                                </object>
-                                                <object class="sizeritem">
-                                                    <option>0</option>
-                                                    <border>6</border>
-                                                    <flag>wxLEFT</flag>
-                                                    <object class="wxButton" name="button_3" base="EditButton">
-                                                        <label>Generate</label>
-                                                        <tooltip>Scan for DLLs and prepare the Makefile.</tooltip>
-                                                        <events>
-                                                            <handler event="EVT_BUTTON">generate_project_makefile</handler>
-                                                        </events>
-                                                    </object>
-                                                </object>
-                                                <object class="sizeritem">
-                                                    <option>0</option>
-                                                    <border>6</border>
-                                                    <flag>wxLEFT</flag>
-                                                    <object class="wxButton" name="save_makefile_button" base="EditButton">
-                                                        <label>Save</label>
-                                                        <tooltip>Save the generated Makefile to disk.</tooltip>
-                                                        <events>
-                                                            <handler event="EVT_BUTTON">save_project_makefile</handler>
-                                                        </events>
-                                                    </object>
-                                                </object>
-                                                <object class="sizeritem">
-                                                    <option>0</option>
-                                                    <border>6</border>
-                                                    <flag>wxLEFT</flag>
-                                                    <object class="wxButton" name="button_4" base="EditButton">
-                                                        <label>Load</label>
-                                                        <tooltip>Load a Makefile from disk.</tooltip>
-                                                        <events>
-                                                            <handler event="EVT_BUTTON">load_makefile_file</handler>
-                                                        </events>
+                                                    <flag>wxTOP</flag>
+                                                    <object class="wxBoxSizer" name="file_tools" base="EditBoxSizer">
+                                                        <orient>wxHORIZONTAL</orient>
+                                                        <object class="sizeritem">
+                                                            <option>0</option>
+                                                            <border>0</border>
+                                                            <object class="wxButton" name="button_3" base="EditButton">
+                                                                <label>Generate</label>
+                                                                <tooltip>Scan for DLLs and prepare the Makefile.</tooltip>
+                                                                <events>
+                                                                    <handler event="EVT_BUTTON">generate_project_makefile</handler>
+                                                                </events>
+                                                            </object>
+                                                        </object>
+                                                        <object class="sizeritem">
+                                                            <option>0</option>
+                                                            <border>6</border>
+                                                            <flag>wxLEFT</flag>
+                                                            <object class="wxButton" name="save_makefile_button" base="EditButton">
+                                                                <label>Save</label>
+                                                                <tooltip>Save the generated Makefile to disk.</tooltip>
+                                                                <events>
+                                                                    <handler event="EVT_BUTTON">save_project_makefile</handler>
+                                                                </events>
+                                                            </object>
+                                                        </object>
+                                                        <object class="sizeritem">
+                                                            <option>0</option>
+                                                            <border>6</border>
+                                                            <flag>wxLEFT</flag>
+                                                            <object class="wxButton" name="button_4" base="EditButton">
+                                                                <label>Load</label>
+                                                                <tooltip>Load a Makefile from disk.</tooltip>
+                                                                <events>
+                                                                    <handler event="EVT_BUTTON">load_makefile_file</handler>
+                                                                </events>
+                                                            </object>
+                                                        </object>
                                                     </object>
                                                 </object>
                                             </object>

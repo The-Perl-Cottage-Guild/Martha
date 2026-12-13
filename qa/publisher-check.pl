@@ -74,16 +74,21 @@ $app->Yield;
 my $makefile_tab = $frame->{makefile_tab};
 my ($tab_left, $tab_top) = $makefile_tab->GetScreenPositionXY;
 my ($tab_width, $tab_height) = $makefile_tab->GetClientSizeWH;
-my $previous_right = $tab_left;
-for my $name (qw(review_dependencies_button force_modules_button find_dlls_button
-        shared_libraries_button resources_button button_3 save_makefile_button button_4)) {
-    my $button = $frame->{$name};
-    my ($left, $top) = $button->GetScreenPositionXY;
-    my ($width, $height) = $button->GetSizeWH;
-    ok($button->IsShown && $left >= $previous_right && $top >= $tab_top
-        && $left + $width <= $tab_left + $tab_width && $top + $height <= $tab_top + $tab_height,
-        "Makefile shows " . $button->GetLabel . " in toolbar order and within the tab");
-    $previous_right = $left + $width;
+my $dependency_right = $tab_left;
+for my $row ([qw(review_dependencies_button force_modules_button)],
+        [qw(find_dlls_button shared_libraries_button resources_button)],
+        [qw(button_3 save_makefile_button button_4)]) {
+    my $previous_right = $dependency_right;
+    for my $name (@$row) {
+        my $button = $frame->{$name};
+        my ($left, $top) = $button->GetScreenPositionXY;
+        my ($width, $height) = $button->GetSizeWH;
+        ok($button->IsShown && $left >= $previous_right && $top >= $tab_top
+            && $left + $width <= $tab_left + $tab_width && $top + $height <= $tab_top + $tab_height,
+            "Makefile shows " . $button->GetLabel . " in toolbar order and within the tab");
+        $previous_right = $left + $width;
+    }
+    $dependency_right = $previous_right if $row->[0] eq 'review_dependencies_button';
 }
 ok(!$frame->{save_makefile_button}->IsEnabled, 'Save waits for generated text');
 $frame->{notebook_1}->SetSelection(0);
