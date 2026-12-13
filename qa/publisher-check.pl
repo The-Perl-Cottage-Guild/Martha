@@ -61,6 +61,25 @@ for my $name (qw(project_new project_open project_save project_play)) {
     like($button->GetToolTip->GetTip, qr/^\Q$action\E: .+/, "$name explains the action in its tooltip");
     cmp_ok($button->GetSize->GetHeight, '>=', 40, "$name has a large click target");
 }
+my $save_item = $frame->{menu_save_project};
+like($save_item->GetItemLabel, qr/\tCtrl\+S$/i, 'Save Project has the Ctrl+S accelerator');
+{
+    no warnings 'redefine';
+    my $message;
+    local *MyFrame::_message_box = sub { $message = $_[0]; return Wx::wxOK() };
+    my $save = sub {
+        my $event = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_MENU_SELECTED(), $save_item->GetId);
+        $event->SetEventObject($frame->GetMenuBar);
+        $frame->GetEventHandler->ProcessEvent($event);
+    };
+    $save->();
+    like($message, qr/No project is loaded/, 'Save Project warns when there is no active project');
+    my $project_path = File::Spec->catfile($dir, 'accelerator.wxp');
+    local $frame->{_project_saved_path} = $project_path;
+    $save->();
+    ok(-s $project_path, 'Save Project writes the active project');
+    like($message, qr/^Saved:/, 'Save Project reports success');
+}
 ok(!$frame->{project_play}->IsEnabled, 'Play starts disabled');
 {
     no warnings 'redefine';

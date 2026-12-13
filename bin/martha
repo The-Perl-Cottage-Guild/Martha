@@ -759,6 +759,7 @@ sub new {
         panel_1 general_config_tab makefile_tab inno_container
         inno_setup_tab branding_tab
     )};
+    $self->{menu_save_project}->SetItemLabel("Save Project\tCtrl+S");
     $self->_bind_package_actions();
     $self->_add_makefile_shortcuts();
     _rose_window($self);
@@ -4919,6 +4920,12 @@ sub save_project_file {
     # end wxGlade
 
     my $path = _trim($self->{_project_saved_path});
+    if (!$path && !-d ($self->{_source_root} // '')
+            && !-f _trim($self->{perl_script_path}->GetValue)) {
+        _message_box('No project is loaded. Open a project or choose a Perl source file first.',
+            'Save Project', wxOK | wxICON_WARNING, $self);
+        return 0;
+    }
     if (!$path) {
         return $self->save_project_file_as($event);
     }
