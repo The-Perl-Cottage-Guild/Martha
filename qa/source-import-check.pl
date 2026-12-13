@@ -28,15 +28,25 @@ use Wx;
 use ImportProof;
 use PAR;
 require DynaLoader;
-my $module_name = join '', 'Runtime', 'Proof.pm';
-require $module_name;
-DynaLoader::dl_load_file("$ENV{PAR_TEMP}/martha-fixture.dll", 0)
-    or die DynaLoader::dl_error();
-my $asset = PAR::read_file('assets/sub/message.txt') // die 'Missing additional asset';
-my $data = PAR::read_file('share/message.txt') // die 'Missing packaged resource';
-open my $marker, '>', $ARGV[0] or die $!;
-print {$marker} ImportProof::text(), " edited=", ImportProof::edited(), "\n", $data, RuntimeProof::text(), "\n", $asset;
-close $marker or die $!;
+my $success = eval {
+    my $module_name = join '', 'Runtime', 'Proof.pm';
+    require $module_name;
+    DynaLoader::dl_load_file("$ENV{PAR_TEMP}/martha-fixture.dll", 0)
+        or die DynaLoader::dl_error();
+    my $asset = PAR::read_file('assets/sub/message.txt') // die 'Missing additional asset';
+    my $data = PAR::read_file('share/message.txt') // die 'Missing packaged resource';
+    open my $marker, '>', $ARGV[0] or die $!;
+    print {$marker} ImportProof::text(), " edited=", ImportProof::edited(), "\n", $data, RuntimeProof::text(), "\n", $asset;
+    close $marker or die $!;
+    1;
+};
+if (!$success) {
+    my $error = $@;
+    open my $error_file, '>', "$ARGV[0].error" or die $error;
+    print {$error_file} $error;
+    close $error_file;
+    die $error;
+}
 APP
 die 'Cannot build ZIP fixture' unless $zip->writeToFileNamed($archive) == Archive::Zip::AZ_OK();
 my $result = App::Martha::SourceImport::stage($archive, tempdir(DIR => $workspace));
@@ -92,7 +102,7 @@ my $main_loop = \&Wx::App::MainLoop;
         my $timer = Wx::Timer->new($window);
         my $phase = 'open';
         my $deadline = time + 600;
-        Wx::Event::EVT_TIMER($window, $timer->GetId, sub {
+        my $check = sub {
             die 'Timed out waiting for ' . $phase . "\n" . $window->{txt_cmd_io}->GetValue if time > $deadline;
             if ($phase eq 'open') {
                 die 'Wrong selected environment' unless $standalone || ($window->{_pcdem_environment_id} // '') eq $environment{id};
@@ -161,7 +171,8 @@ my $main_loop = \&Wx::App::MainLoop;
                 chdir $workspace or die $!;
                 my $launch = system { $relocated } $relocated, $marker;
                 chdir $previous or die $!;
-                die "Relocated EXE failed with exit status $launch" if $launch;
+                die "Relocated EXE failed with exit status $launch: " . $window->_read_text_file("$marker.error")
+                    if $launch || -e "$marker.error";
                 die 'Relocated EXE could not load its DLL, forced module or bundled resources'
                     unless $window->_read_text_file($marker)
                         =~ /\Alocal module loaded edited=1\r?\nbundled resource\r?\nforced module loaded\r?\nadditional asset\r?\n\z/;
@@ -170,6 +181,13 @@ my $main_loop = \&Wx::App::MainLoop;
                 $timer->Stop;
                 $window->Close(1);
             }
+        };
+        Wx::Event::EVT_TIMER($window, $timer->GetId, sub {
+            return if eval { $check->(); 1 };
+            my $error = $@;
+            warn "Packaging check failed in phase $phase: $error", $window->{package_output}->GetValue;
+            $timer->Stop;
+            $window->Close(1);
         });
         $timer->Start(100);
         $main_loop->($app);
