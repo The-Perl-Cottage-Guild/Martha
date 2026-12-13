@@ -168,7 +168,7 @@ my $main_loop = \&Wx::App::MainLoop;
                 print "Separate scan, generation and save passed. The relocated portable EXE loaded the DLL, forced module and resources.\n";
                 $exit = 0;
                 $timer->Stop;
-                $window->Close;
+                $window->Close(1);
             }
         });
         $timer->Start(100);
