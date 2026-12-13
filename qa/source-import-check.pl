@@ -168,7 +168,11 @@ my $ok = eval {
     die 'Save failed' unless -f $makefile && !$window->{_pending_makefile};
 
     print "Saved Makefile\n";
-    $window->run_makefile_file;
+    {
+        # A developer may start Martha from a shell that exports SHELL.
+        local $ENV{SHELL} = 'bash.exe';
+        $window->run_makefile_file;
+    }
     wait_for_build('Run Makefile', qr/\[make done\] exit_code=(\d+)/);
     my ($exe) = $window->_resolve_exe_from_makefile($window->_current_makefile_text);
     die 'Build did not produce EXE' unless -f $exe;

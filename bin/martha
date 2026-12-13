@@ -3926,6 +3926,8 @@ sub _scan_project {
             my $makefile = <<EOF;
 # -- BEGIN MAKEFILE --
 $origin# Martha Source: $build_source
+SHELL   := cmd.exe
+.SHELLFLAGS := /D /C
 CBIN    := $cbin
 DIST    := $dist
 RELEASE := $release
