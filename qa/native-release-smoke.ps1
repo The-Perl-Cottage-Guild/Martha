@@ -155,7 +155,7 @@ try {
 } finally {
     Remove-NetFirewallRule -Group $group -ErrorAction SilentlyContinue
 }
-Write-Host 'Verified About, local license and compiler selection after relocation with outbound networking blocked.'
+Write-Host 'Verified the Help license dialog and compiler selection after relocation with outbound networking blocked.'
 
 foreach ($file in Get-ChildItem -LiteralPath $work -Filter 'child-*.pid') {
     $pidValue = [int](Get-Content -LiteralPath $file.FullName)

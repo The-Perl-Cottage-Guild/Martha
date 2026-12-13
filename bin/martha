@@ -586,8 +586,6 @@ sub new {
     $self->{preview_header} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
     $self->{row_header}->Add($self->{preview_header}, 0, wxLEFT, 6);
 
-    $self->{inno_about_tab} = Wx::Panel->new($self->{inno_pages}, wxID_ANY);
-    $self->{inno_pages}->AddPage($self->{inno_about_tab}, "About");
 
     $self->{branding_tab}->SetSizer($self->{branding_sizer});
 
@@ -759,12 +757,12 @@ sub new {
     my $canvas_colour = Wx::SystemSettings::GetColour(wxSYS_COLOUR_BTNFACE);
     $_->SetBackgroundColour($canvas_colour) for @{$self}{qw(
         panel_1 general_config_tab makefile_tab inno_container
-        inno_setup_tab branding_tab inno_about_tab
+        inno_setup_tab branding_tab
     )};
     $self->_bind_package_actions();
     $self->_style_makefile_buttons();
     _rose_window($self);
-    $self->_init_inno_about();
+    $self->_install_inno_license_menu();
     $self->{iss_app_publisher}->SetToolTip(
         'Leave blank to use the default publisher from Config > Preferences.'
     );
@@ -1551,33 +1549,19 @@ sub _selected_inno_compiler {
     return $compiler ? ($compiler, 'detected Windows installation') : ();
 }
 
-sub _init_inno_about {
+sub _install_inno_license_menu {
     my ($self) = @_;
-    my $bundle = _inno_bundle();
-    if (!$bundle) {
-        $self->{inno_pages}->DeletePage($self->{inno_pages}->GetPageCount - 1);
-        delete $self->{inno_about_tab};
-        return;
-    }
-
-    my $tab = $self->{inno_about_tab};
-    my $layout = Wx::BoxSizer->new(wxVERTICAL);
-    my $title = Wx::StaticText->new($tab, wxID_ANY, "Bundled Inno Setup $bundle->{version}");
-    $layout->Add($title, 0, wxALL, 12);
-    my $text = $self->_read_text_file($bundle->{license});
-    for my $line (grep { /Copyright .* (?:Jordan Russell|Martijn Laan)\./ } split /\r?\n/, $text) {
-        $layout->Add(Wx::StaticText->new($tab, wxID_ANY, $line), 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
-    }
-    $layout->Add(Wx::HyperlinkCtrl->new($tab, wxID_ANY, 'Inno Setup website',
-        'https://jrsoftware.org/inno-setup/'), 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
-    my $button = Wx::Button->new($tab, wxID_ANY, 'View License');
-    $layout->Add($button, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
-    Wx::Event::EVT_BUTTON($tab, $button->GetId, sub { $self->_show_inno_license($bundle->{license}); });
-    $tab->SetSizer($layout);
+    my $bundle = _inno_bundle() or return;
+    my $bar = $self->GetMenuBar;
+    my $help = $bar->GetMenu($bar->FindMenu('Help'));
+    my $item = $help->Append(wxID_ANY, "Inno Setup License\N{U+2026}", '');
+    $self->{menu_inno_license} = $item;
+    Wx::Event::EVT_MENU($self, $item->GetId, sub { $self->_show_inno_license($bundle); });
 }
 
 sub _show_inno_license {
-    my ($self, $path) = @_;
+    my ($self, $bundle) = @_;
+    my $path = $bundle->{license};
     my $text = $self->_read_text_file($path);
     if (!length $text) {
         _message_box("Could not read $path.", 'Inno Setup license', wxOK | wxICON_ERROR, $self);
@@ -1586,6 +1570,10 @@ sub _show_inno_license {
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Inno Setup License',
         wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, "Bundled Inno Setup $bundle->{version}"),
+        0, wxLEFT | wxRIGHT | wxTOP, 10);
+    $layout->Add(Wx::HyperlinkCtrl->new($dialog, wxID_ANY, 'Inno Setup website',
+        'https://jrsoftware.org/inno-setup/'), 0, wxLEFT | wxRIGHT | wxTOP, 10);
     my $license = Wx::TextCtrl->new($dialog, wxID_ANY, $text, wxDefaultPosition, [700, 390],
         wxTE_MULTILINE | wxTE_READONLY);
     $layout->Add($license, 1, wxALL | wxEXPAND, 10);

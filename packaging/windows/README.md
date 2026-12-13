@@ -52,8 +52,8 @@ signing certificate supplies the publisher that Windows verifies.
 
 The Windows release packages the unmodified Inno Setup 6.5.4 compiler and
 matching support files in the installed App-Martha share directory. In
-**Inno Setup → About**, the compiler version comes from `bundle.json`.
-**View License** reads `LICENSE.TXT` from that directory. Both work offline
+**Help → Inno Setup License**, Martha shows the compiler version from `bundle.json`
+and the full local `LICENSE.TXT`. The dialog works offline
 after moving the installed portable Strawberry Perl folder.
 
 Set an optional absolute path to an external `ISCC.exe` in **Config →

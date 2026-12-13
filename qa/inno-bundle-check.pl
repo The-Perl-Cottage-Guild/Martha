@@ -34,39 +34,37 @@ prefs('');
 
 my $tabs = $frame->{inno_pages};
 is_deeply([map { $tabs->GetPageText($_) } 0 .. $tabs->GetPageCount - 1],
-    ['Installer', 'Branding', 'About'], 'About sits beside Branding');
-$frame->{notebook_1}->SetSelection(2);
-$tabs->SetSelection(2);
+    ['Installer', 'Branding'], 'Inno Setup shows only its working tabs');
 
 my $bundle = MyFrame::_inno_bundle();
 my ($actual, $new_root) = map { lc abs_path($_) } ($bundle->{compiler}, $relocated);
 tr{\\}{/} for ($actual, $new_root);
 like($actual, qr/^\Q$new_root\E\//,
     'bundled compiler resolved from the relocated folder');
-my @items = $frame->{inno_about_tab}->GetChildren;
-my @labels = map { $_->GetLabel } grep { $_->can('GetLabel') } @items;
-ok(scalar grep($_ eq "Bundled Inno Setup $bundle->{version}", @labels), 'About shows the metadata version');
-ok(scalar grep(/Copyright .* Jordan Russell/, @labels), 'Jordan Russell copyright');
-ok(scalar grep(/Copyright .* Martijn Laan/, @labels), 'Martijn Laan copyright');
-my ($url) = map { $_->GetURL } grep { $_->isa('Wx::HyperlinkCtrl') } @items;
-is($url, 'https://jrsoftware.org/inno-setup/', 'official website');
-
-my ($button) = grep { $_->isa('Wx::Button') && $_->GetLabel eq 'View License' } @items;
+my $license_item = $frame->{menu_inno_license} or die 'Missing Inno license menu entry';
 {
     no warnings 'redefine';
     local *Wx::Dialog::ShowModal = sub {
         my ($dialog) = @_;
-        is($dialog->GetTitle, 'Inno Setup License', 'View License opens its viewer');
+        is($dialog->GetTitle, 'Inno Setup License', 'Help opens the Inno license viewer');
+        my @children = $dialog->GetChildren;
+        my ($version) = grep { $_->isa('Wx::StaticText') } @children;
+        is($version->GetLabel, "Bundled Inno Setup $bundle->{version}", 'license dialog shows the bundle version');
+        my ($link) = grep { $_->isa('Wx::HyperlinkCtrl') } @children;
+        is($link->GetURL, 'https://jrsoftware.org/inno-setup/', 'official website');
+
         my ($text) = grep { $_->isa('Wx::TextCtrl') } $dialog->GetChildren;
         my $shown = $text->GetValue;
         my $expected = $frame->_read_text_file($bundle->{license});
         $_ =~ s/\r\n/\n/g for $shown, $expected;
         is($shown, $expected, 'viewer contains the complete local license');
+        like($shown, qr/Copyright .* Jordan Russell/, 'Jordan Russell copyright');
+        like($shown, qr/Copyright .* Martijn Laan/, 'Martijn Laan copyright');
         return Wx::wxID_OK();
     };
-    my $event = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $button->GetId);
-    $event->SetEventObject($button);
-    ok($button->GetEventHandler->ProcessEvent($event), 'View License button is wired');
+    my $event = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_MENU_SELECTED(), $license_item->GetId);
+    $event->SetEventObject($frame->GetMenuBar);
+    ok($frame->GetEventHandler->ProcessEvent($event), 'Help license item is wired');
 }
 
 my $work = tempdir('Martha Compile XXXXXXXX', TMPDIR => 1, CLEANUP => 1);

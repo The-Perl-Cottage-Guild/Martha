@@ -729,7 +729,6 @@
                                         <tabs>
                                             <tab window="inno_setup_tab">Installer</tab>
                                             <tab window="branding_tab">Branding</tab>
-                                            <tab window="inno_about_tab">About</tab>
                                         </tabs>
                                         <object class="wxPanel" name="inno_setup_tab" base="EditPanel">
                                             <style>wxTAB_TRAVERSAL</style>
@@ -1410,9 +1409,6 @@
                                                     </object>
                                                 </object>
                                             </object>
-                                        </object>
-                                        <object class="wxPanel" name="inno_about_tab" base="EditPanel">
-                                            <style>wxTAB_TRAVERSAL</style>
                                         </object>
                                     </object>
                                 </object>
