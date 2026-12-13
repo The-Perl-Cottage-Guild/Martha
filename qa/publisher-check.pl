@@ -62,6 +62,32 @@ for my $name (qw(project_new project_open project_save project_play)) {
     cmp_ok($button->GetSize->GetHeight, '>=', 40, "$name has a large click target");
 }
 ok(!$frame->{project_play}->IsEnabled, 'Play starts disabled');
+{
+    no warnings 'redefine';
+    local *Wx::Dialog::ShowModal = sub {
+        my ($dialog) = @_;
+        is($dialog->GetTitle, 'About Martha', 'opens About Martha');
+        my @children = $dialog->GetChildren;
+        my %links = map { $_->GetLabel => $_->GetURL }
+            grep { $_->isa('Wx::HyperlinkCtrl') } @children;
+        ok(!exists $links{PGDEM}, 'PGDEM attribution is absent from About');
+        is($links{"Johan Vromans's wxPerl releases"}, 'https://github.com/sciurius/wxPerl/releases',
+            'About links to the wxPerl releases');
+        like($links{'Community Strawberry Perl portable ZIPs'}, qr{/releases/tag/community-wx-},
+            'About links to the portable Strawberry Perl release');
+        my ($passage) = grep { $_->isa('Wx::StaticText') && $_->GetLabel =~ /Now it came to pass/ } @children;
+        like($passage->GetLabel, qr/received him.*left me alone.*best part/s,
+            'About includes the expanded passage');
+        is($passage->GetFont->GetStyle, Wx::wxFONTSTYLE_ITALIC(), 'passage is italic');
+        ok($passage->GetWindowStyleFlag & Wx::wxALIGN_CENTRE_HORIZONTAL(), 'passage is centered');
+        my ($reference) = grep { $_->isa('Wx::HyperlinkCtrl') && $_->GetLabel =~ /Luke 10:38/ } @children;
+        is($reference->GetURL, 'https://drbo.org/cgi-bin/d?b=drb&bk=49&ch=10&l=38-42#x',
+            'citation opens Luke 10:38–42 on DRBO.org');
+        return Wx::wxID_OK();
+    };
+    $frame->show_license_dialog;
+}
+
 if ($^O eq 'MSWin32') {
     require File::Copy;
     my $exe = File::Spec->catfile($dir, 'play.exe');
@@ -112,6 +138,10 @@ for my $name (qw(panel_1 general_config_tab makefile_tab inno_container inno_set
         [$system_gray->Red, $system_gray->Green, $system_gray->Blue], "$name uses the system canvas color");
 }
 my $startup_log_height = check_package_layout('First paint');
+my ($package_width) = $frame->{general_config_tab}->GetClientSizeWH;
+my ($play_left) = $frame->{project_play}->GetPositionXY;
+cmp_ok($package_width - $play_left - $frame->{project_play}->GetSize->GetWidth, '<=', 24,
+    'Package Application icons end at the right margin');
 if (my $path = $ENV{MARTHA_LAYOUT_SCREENSHOT}) {
     $frame->Raise;
     $frame->Update;
@@ -155,6 +185,12 @@ for my $name (qw(button_3 save_makefile_button button_4 button_1 button_2 button
     is($button->GetLabel, '', "$action has no visible label");
     like($button->GetToolTip->GetTip, qr/^\Q$action\E: .+/, "$action explains the action in its tooltip");
     cmp_ok($button->GetSize->GetHeight, '>=', 40, "$action has a large click target");
+}
+for my $name (qw(button_4 button_5)) {
+    my $button = $frame->{$name};
+    my ($left) = $button->GetPositionXY;
+    cmp_ok($tab_width - $left - $button->GetSize->GetWidth, '<=', 28,
+        $button->GetName . ' ends at the right margin');
 }
 ok(!$frame->{save_makefile_button}->IsEnabled, 'Save waits for generated text');
 $frame->{notebook_1}->SetSelection(0);

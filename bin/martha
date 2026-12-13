@@ -279,7 +279,7 @@ sub new {
     $self->{makefile_target_grid}->Add($self->{makefile_target_summary}, 1, wxEXPAND, 0);
 
     my $makefile_toolbar = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{makefile_main_sizer}->Add($makefile_toolbar, 0, wxLEFT|wxRIGHT|wxBOTTOM, 8);
+    $self->{makefile_main_sizer}->Add($makefile_toolbar, 0, wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND, 8);
 
     my $perl_dependency_group_box = Wx::StaticBox->new($self->{makefile_tab}, wxID_ANY, "Perl Dependencies");
     my $perl_dependency_group = Wx::StaticBoxSizer->new($perl_dependency_group_box, wxHORIZONTAL);
@@ -289,6 +289,7 @@ sub new {
     $self->{force_modules_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Force Include Modules...");
     $perl_dependency_group->Add($self->{force_modules_button}, 0, wxLEFT, 6);
 
+    $makefile_toolbar->AddStretchSpacer(1);
     my $makefile_group_box = Wx::StaticBox->new($self->{makefile_tab}, wxID_ANY, "Makefile");
     my $makefile_group = Wx::StaticBoxSizer->new($makefile_group_box, wxVERTICAL);
     $makefile_toolbar->Add($makefile_group, 0, wxLEFT, 8);
@@ -302,7 +303,7 @@ sub new {
     $self->{resources_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Resources...");
     $scan_tools->Add($self->{resources_button}, 0, wxLEFT, 6);
     my $file_tools = Wx::BoxSizer->new(wxHORIZONTAL);
-    $makefile_group->Add($file_tools, 0, wxTOP, 6);
+    $makefile_group->Add($file_tools, 0, wxTOP|wxALIGN_RIGHT, 6);
     $self->{button_3} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Generate");
     $self->{button_3}->SetToolTip("Scan for DLLs and prepare the Makefile.");
     $file_tools->Add($self->{button_3}, 0, 0, 0);
@@ -314,7 +315,7 @@ sub new {
     $file_tools->Add($self->{button_4}, 0, wxLEFT, 6);
 
     $self->{makefile_action_row} = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{makefile_main_sizer}->Add($self->{makefile_action_row}, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
+    $self->{makefile_main_sizer}->Add($self->{makefile_action_row}, 0, wxBOTTOM|wxALIGN_RIGHT|wxLEFT|wxRIGHT, 8);
     $self->{button_1} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Edit Makefile");
     $self->{makefile_action_row}->Add($self->{button_1}, 0, 0, 0);
     $self->{button_2} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Run Makefile");
@@ -844,7 +845,7 @@ sub _bind_package_actions {
     my ($self) = @_;
     # Keep this toolbar in the handwritten setup so wxGlade regeneration preserves it.
     my $toolbar = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{general_config_sizer}->Insert(0, $toolbar, 0, wxALL, 8);
+    $self->{general_config_sizer}->Insert(0, $toolbar, 0, wxALL | wxALIGN_RIGHT, 8);
     for my $action (
         ['project_new', 'New Project', 'wxART_NEW',
             'New Project: Choose a Perl entry script and start a packaging project.',
@@ -863,7 +864,7 @@ sub _bind_package_actions {
         my $button = Wx::Button->new($self->{general_config_tab}, wxID_ANY, '');
         _style_icon_button($button, $name, $art, $tooltip);
         $self->{$key} = $button;
-        $toolbar->Add($button, 0, wxRIGHT, 6);
+        $toolbar->Add($button, 0, wxLEFT, 6);
         Wx::Event::EVT_BUTTON($self, $button->GetId, $run);
     }
     $self->_refresh_play_button();
@@ -2439,7 +2440,9 @@ sub show_license_dialog {
     );
     my $wiki = 'https://wiki.perl-guilds.net/index.php?title=';
     $add_links->($community, 'Projects and acknowledgments',
-        ['PGDEM', 'https://github.com/The-Perl-Cottage-Guild/pcdem'],
+        ["Johan Vromans's wxPerl releases", 'https://github.com/sciurius/wxPerl/releases'],
+        ['Community Strawberry Perl portable ZIPs',
+            'https://github.com/oodler577/Perl-Dist-Strawberry/releases/tag/community-wx-5.42.3.1-2'],
         ['Strawberry Perl', 'https://strawberryperl.com/support.html'],
         ['Perl Data Language (PDL)', 'https://pdl.perl.org/'],
         ['Perl Lazarus Project', $wiki . 'The_Perl_Craftsman_Returns_to_the_Windows_Desktop'],
@@ -2452,11 +2455,31 @@ sub show_license_dialog {
     $layout->Add($columns, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 16);
 
     my $credits = Wx::StaticText->new($dialog, wxID_ANY,
-        "Copyright 2026 Brett Estrade and PerlCommunity.org\n\n"
-        . "Martha, Martha, thou art careful, and art troubled about many things. "
-        . "But one thing is necessary. Mary hath chosen the best part, which shall not be taken away from her. Luke 10:41-42");
-    $credits->Wrap(560);
+        'Copyright 2026 Brett Estrade and PerlCommunity.org');
     $layout->Add($credits, 0, wxLEFT | wxRIGHT | wxBOTTOM, 16);
+
+    # Public-domain Douay–Rheims text, Luke 10:38–42.
+    my $passage = <<'PASSAGE';
+Now it came to pass as they went, that he entered into a certain town: and a certain woman named Martha, received him into her house.
+And she had a sister called Mary, who sitting also at the Lord's feet, heard his word.
+But Martha was busy about much serving. Who stood and said: Lord, hast thou no care that my sister hath left me alone to serve? speak to her therefore, that she help me.
+And the Lord answering, said to her: Martha, Martha, thou art careful, and art troubled about many things:
+But one thing is necessary. Mary hath chosen the best part, which shall not be taken away from her.
+PASSAGE
+    chomp $passage;
+    my $scripture = Wx::StaticText->new($dialog, wxID_ANY, $passage,
+        wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE_HORIZONTAL);
+    my $italic = $scripture->GetFont;
+    $italic->SetStyle(wxFONTSTYLE_ITALIC);
+    $scripture->SetFont($italic);
+    my $scale = $dialog->can('GetDPIScaleFactor') ? $dialog->GetDPIScaleFactor : 1;
+    $scripture->Wrap(int(560 * $scale));
+    $layout->Add($scripture, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 16);
+
+    my $citation = Wx::HyperlinkCtrl->new($dialog, wxID_ANY, "Luke 10:38\N{U+2013}42 (DRBO.org)",
+        'https://drbo.org/cgi-bin/d?b=drb&bk=49&ch=10&l=38-42#x');
+    $citation->SetFont($italic);
+    $layout->Add($citation, 0, wxALIGN_CENTER_HORIZONTAL | wxBOTTOM, 8);
     my $buttons = $dialog->CreateButtonSizer(wxOK);
     $dialog->FindWindow(wxID_OK)->SetLabel('Close');
     $layout->Add($buttons, 0, wxALL | wxEXPAND, 12);
