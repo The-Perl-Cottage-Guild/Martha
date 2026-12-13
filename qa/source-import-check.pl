@@ -150,9 +150,9 @@ my $ok = eval {
     $window->generate_project_makefile;
     wait_for_build('Generate', qr/\[done\] exit_code=(\d+)/);
     my $text = $window->{_pending_makefile} // '';
-    die "Missing packaging inputs: $text" unless $text =~ /-I "[^"]+\/lib"/
-        && $text =~ /--addfile "[^"]+share;share"/ && $text =~ /--addfile "[^"]+assets;assets"/
-        && $text =~ /-M "RuntimeProof"/ && $text =~ /--link "[^"]+martha-fixture[.]dll"/;
+    die "Missing packaging inputs: $text" unless $text =~ /"?-I"? "[^"]+\/lib"/
+        && $text =~ /"?--addfile"? "[^"]+share;share"/ && $text =~ /"?--addfile"? "[^"]+assets;assets"/
+        && $text =~ /"?-M"? "RuntimeProof"/ && $text =~ /"?--link"? "[^"]+martha-fixture[.]dll"/;
     die 'Generate wrote without Save' if -e $makefile;
     {
         local *Wx::FileDialog::ShowModal = sub {
