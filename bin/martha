@@ -279,7 +279,7 @@ sub new {
     $self->{makefile_target_grid}->Add($self->{makefile_target_summary}, 1, wxEXPAND, 0);
 
     my $makefile_toolbar = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{makefile_main_sizer}->Add($makefile_toolbar, 0, wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND, 8);
+    $self->{makefile_main_sizer}->Add($makefile_toolbar, 0, wxLEFT|wxRIGHT|wxBOTTOM, 8);
 
     my $perl_dependency_group_box = Wx::StaticBox->new($self->{makefile_tab}, wxID_ANY, "Perl Dependencies");
     my $perl_dependency_group = Wx::StaticBoxSizer->new($perl_dependency_group_box, wxHORIZONTAL);
@@ -289,7 +289,6 @@ sub new {
     $self->{force_modules_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Force Include Modules...");
     $perl_dependency_group->Add($self->{force_modules_button}, 0, wxLEFT, 6);
 
-    $makefile_toolbar->AddStretchSpacer(1);
     my $makefile_group_box = Wx::StaticBox->new($self->{makefile_tab}, wxID_ANY, "Makefile");
     my $makefile_group = Wx::StaticBoxSizer->new($makefile_group_box, wxVERTICAL);
     $makefile_toolbar->Add($makefile_group, 0, wxLEFT, 8);
@@ -303,7 +302,7 @@ sub new {
     $self->{resources_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Resources...");
     $scan_tools->Add($self->{resources_button}, 0, wxLEFT, 6);
     my $file_tools = Wx::BoxSizer->new(wxHORIZONTAL);
-    $makefile_group->Add($file_tools, 0, wxTOP|wxALIGN_RIGHT, 6);
+    $makefile_group->Add($file_tools, 0, wxTOP, 6);
     $self->{button_3} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Generate");
     $self->{button_3}->SetToolTip("Scan for DLLs and prepare the Makefile.");
     $file_tools->Add($self->{button_3}, 0, 0, 0);
@@ -315,7 +314,7 @@ sub new {
     $file_tools->Add($self->{button_4}, 0, wxLEFT, 6);
 
     $self->{makefile_action_row} = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{makefile_main_sizer}->Add($self->{makefile_action_row}, 0, wxBOTTOM|wxALIGN_RIGHT|wxLEFT|wxRIGHT, 8);
+    $self->{makefile_main_sizer}->Add($self->{makefile_action_row}, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
     $self->{button_1} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Edit Makefile");
     $self->{makefile_action_row}->Add($self->{button_1}, 0, 0, 0);
     $self->{button_2} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Run Makefile");
@@ -687,7 +686,7 @@ sub new {
 
     $self->{_project_saved_path} = '';
 
-    $self->{button_2}->Enable(0) if $self->{button_2};
+    $self->_set_makefile_button_enabled('button_2', 0);
     $self->{button_5}->Enable(0) if $self->{button_5};
 
     # Background worker communications.
@@ -761,7 +760,7 @@ sub new {
         inno_setup_tab branding_tab
     )};
     $self->_bind_package_actions();
-    $self->_style_makefile_buttons();
+    $self->_add_makefile_shortcuts();
     _rose_window($self);
     $self->_install_inno_license_menu();
     $self->{iss_app_publisher}->SetToolTip(
@@ -931,26 +930,46 @@ sub _style_icon_button {
     $button->SetMinSize(Wx::Size->new($width, $height));
 }
 
-sub _style_makefile_buttons {
+sub _add_makefile_shortcuts {
     my ($self) = @_;
+    my $toolbar = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{makefile_main_sizer}->Insert(0, $toolbar, 0, wxTOP | wxLEFT | wxRIGHT | wxALIGN_RIGHT, 8);
     for my $action (
-        ['button_3', 'Generate Makefile', 'wxART_NEW',
+        ['button_3', 'Generate Makefile', 'wxART_LIST_VIEW',
             'Generate Makefile: Scan for DLLs and prepare the Makefile for review.'],
-        ['save_makefile_button', 'Save Makefile', 'wxART_FILE_SAVE',
+        ['save_makefile_button', 'Save Makefile', 'wxART_GO_DOWN',
             'Save Makefile: Write the generated Makefile to disk.'],
-        ['button_4', 'Load Makefile', 'wxART_FILE_OPEN',
+        ['button_4', 'Load Makefile', 'wxART_GO_UP',
             'Load Makefile: Open an existing Makefile and read its build settings.'],
         ['button_1', 'Edit Makefile', 'wxART_EDIT',
             'Edit Makefile: Open the Makefile in your configured text editor.'],
         ['button_2', 'Run Makefile', 'wxART_EXECUTABLE_FILE',
             'Run Makefile: Run the saved Makefile to build the Windows executable.'],
-        ['button_5', 'Test EXE', undef,
+        ['button_5', 'Test EXE', 'wxART_GO_FORWARD',
             'Test EXE: Launch the executable after a successful build.'],
     ) {
         my ($key, @style) = @$action;
-        _style_icon_button($self->{$key}, @style);
+        my $original = $self->{$key};
+        my $button = Wx::Button->new($self->{makefile_tab}, wxID_ANY, '');
+        _style_icon_button($button, @style);
+        $button->Enable($original->IsEnabled);
+        $self->{_makefile_shortcuts}{$key} = $button;
+        $toolbar->Add($button, 0, wxLEFT, 6);
+        Wx::Event::EVT_BUTTON($self, $button->GetId, sub {
+            return unless $original->IsEnabled;
+            my $click = Wx::CommandEvent->new(wxEVT_COMMAND_BUTTON_CLICKED, $original->GetId);
+            $click->SetEventObject($original);
+            $original->GetEventHandler->ProcessEvent($click);
+        });
     }
     $self->{makefile_tab}->Layout();
+}
+
+sub _set_makefile_button_enabled {
+    my ($self, $key, $enabled) = @_;
+    $self->{$key}->Enable($enabled);
+    my $shortcut = $self->{_makefile_shortcuts}{$key};
+    $shortcut->Enable($enabled) if $shortcut;
 }
 
 sub _play_bitmap {
@@ -1295,7 +1314,7 @@ sub _set_run_exe_button_state {
     return unless $self->{button_5};
 
     $enabled = $enabled ? 1 : 0;
-    $self->{button_5}->Enable($enabled);
+    $self->_set_makefile_button_enabled('button_5', $enabled);
     $_->Enable($enabled) for grep { defined } @{$self}{qw(package_test_exe package_zip package_installer)};
 }
 
@@ -1326,13 +1345,13 @@ sub _refresh_run_makefile_button_state {
 
     my $saved = -f ($self->{_makefile_saved_path} // '');
     my $idle = !$self->{_build_in_progress};
-    $_->Enable($idle) for @{$self}{qw(
+    $self->_set_makefile_button_enabled($_, $idle) for qw(
         find_dlls_button shared_libraries_button resources_button review_dependencies_button
         force_modules_button button_3 button_4
-    )};
-    $self->{save_makefile_button}->Enable($idle && $self->{_pending_makefile} ? 1 : 0);
-    $self->{button_1}->Enable($idle && ($saved || $self->{_pending_makefile}) ? 1 : 0);
-    $self->{button_2}->Enable($idle && $saved && !$self->{_scan_failed} ? 1 : 0);
+    );
+    $self->_set_makefile_button_enabled('save_makefile_button', $idle && $self->{_pending_makefile} ? 1 : 0);
+    $self->_set_makefile_button_enabled('button_1', $idle && ($saved || $self->{_pending_makefile}) ? 1 : 0);
+    $self->_set_makefile_button_enabled('button_2', $idle && $saved && !$self->{_scan_failed} ? 1 : 0);
     $self->_refresh_play_button();
 }
 
@@ -3685,7 +3704,7 @@ sub run_makefile_file {
         return;
     }
 
-    $self->{button_2}->Enable(0) if $self->{button_2};
+    $self->_set_makefile_button_enabled('button_2', 0);
     $self->_reset_run_exe_state();
     $self->{_build_in_progress} = 1;
     $self->_refresh_run_makefile_button_state();

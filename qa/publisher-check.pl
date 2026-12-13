@@ -178,20 +178,24 @@ for my $row ([qw(review_dependencies_button force_modules_button)],
     }
     $dependency_right = $previous_right if $row->[0] eq 'review_dependencies_button';
 }
+my (undef, $source_top) = $frame->{makefile_source_summary}->GetPositionXY;
+my $icon_right = 0;
 for my $name (qw(button_3 save_makefile_button button_4 button_1 button_2 button_5)) {
-    my $button = $frame->{$name};
+    my $text = $frame->{$name};
+    my $button = $frame->{_makefile_shortcuts}{$name};
     my $action = $button->GetName;
-    ok($button->GetBitmap->IsOk, "$action displays an icon");
-    is($button->GetLabel, '', "$action has no visible label");
+    ok(length($text->GetLabel), "$action retains its text button");
+    ok($button->GetBitmap->IsOk, "$action shortcut displays an icon");
+    is($button->GetLabel, '', "$action shortcut has no visible label");
     like($button->GetToolTip->GetTip, qr/^\Q$action\E: .+/, "$action explains the action in its tooltip");
-    cmp_ok($button->GetSize->GetHeight, '>=', 40, "$action has a large click target");
+    is($button->IsEnabled, $text->IsEnabled, "$action shortcut mirrors enabled state");
+    my ($left, $top) = $button->GetPositionXY;
+    my ($width, $height) = $button->GetSizeWH;
+    ok($height >= 40 && $top + $height <= $source_top && $left >= $icon_right,
+        "$action shortcut is in the top row");
+    $icon_right = $left + $width;
 }
-for my $name (qw(button_4 button_5)) {
-    my $button = $frame->{$name};
-    my ($left) = $button->GetPositionXY;
-    cmp_ok($tab_width - $left - $button->GetSize->GetWidth, '<=', 28,
-        $button->GetName . ' ends at the right margin');
-}
+cmp_ok($tab_width - $icon_right, '<=', 24, 'Makefile shortcuts end at the right margin');
 ok(!$frame->{save_makefile_button}->IsEnabled, 'Save waits for generated text');
 $frame->{notebook_1}->SetSelection(0);
 check_package_layout('After switching tabs');

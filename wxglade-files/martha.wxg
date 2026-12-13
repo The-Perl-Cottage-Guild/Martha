@@ -505,7 +505,7 @@
                                 <object class="sizeritem">
                                     <option>0</option>
                                     <border>8</border>
-                                    <flag>wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND</flag>
+                                    <flag>wxLEFT|wxRIGHT|wxBOTTOM</flag>
                                     <object class="wxBoxSizer" name="makefile_toolbar" base="EditBoxSizer">
                                         <orient>wxHORIZONTAL</orient>
                                         <object class="sizeritem">
@@ -535,15 +535,6 @@
                                                         </events>
                                                     </object>
                                                 </object>
-                                            </object>
-                                        </object>
-                                        <object class="sizeritem">
-                                            <option>1</option>
-                                            <border>0</border>
-                                            <flag>wxEXPAND</flag>
-                                            <object class="spacer" name="makefile_toolbar_gap" base="EditSpacer">
-                                                <width>0</width>
-                                                <height>0</height>
                                             </object>
                                         </object>
                                         <object class="sizeritem">
@@ -596,7 +587,7 @@
                                                 <object class="sizeritem">
                                                     <option>0</option>
                                                     <border>6</border>
-                                                    <flag>wxTOP|wxALIGN_RIGHT</flag>
+                                                    <flag>wxTOP</flag>
                                                     <object class="wxBoxSizer" name="file_tools" base="EditBoxSizer">
                                                         <orient>wxHORIZONTAL</orient>
                                                         <object class="sizeritem">
@@ -643,7 +634,7 @@
                                 <object class="sizeritem">
                                     <option>0</option>
                                     <border>8</border>
-                                    <flag>wxLEFT|wxRIGHT|wxBOTTOM|wxALIGN_RIGHT</flag>
+                                    <flag>wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND</flag>
                                     <object class="wxBoxSizer" name="makefile_action_row" base="EditBoxSizer">
                                         <orient>wxHORIZONTAL</orient>
                                         <object class="sizeritem">
