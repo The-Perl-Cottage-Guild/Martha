@@ -963,6 +963,10 @@ sub _add_makefile_shortcuts {
             $original->GetEventHandler->ProcessEvent($click);
         });
     }
+    $self->{makefile_next_step} = Wx::StaticText->new($self->{makefile_tab}, wxID_ANY, '');
+    # Place the hint after the labeled actions and before the output header.
+    $self->{makefile_main_sizer}->Insert(4, $self->{makefile_next_step}, 0,
+        wxBOTTOM | wxLEFT | wxRIGHT | wxEXPAND, 8);
     $self->{makefile_tab}->Layout();
 }
 
@@ -1341,6 +1345,33 @@ sub _mark_iss_compile_complete {
     $self->{_iss_has_compiled}      = ($exit_code // 1) == 0 ? 1 : 0;
 }
 
+sub _show_makefile_next_step {
+    my ($self, $saved, $idle) = @_;
+    my $hint = $self->{makefile_next_step} or return;
+    my $text;
+    if (!$idle) {
+        $text = 'Wait for the current scan or build to finish.';
+    } elsif ($self->{_pending_makefile}) {
+        $text = 'Edit or save the generated Makefile. Run it after saving to enable Test EXE.';
+    } elsif ($self->{_scan_failed} && $saved) {
+        $text = 'Generate and save a fresh Makefile after changing the build settings.';
+    } elsif (!$saved) {
+        $text = -f _trim($self->{perl_script_path}->GetValue)
+            ? 'Generate or load a Makefile to edit it. Generate first to enable Save.'
+            : 'Choose a Perl source on Package Application, then generate or load a Makefile.';
+    } elsif ($self->{_makefile_has_run}) {
+        $text = 'Build succeeded. Test EXE is ready. Generate a new Makefile to enable Save again.';
+    } elsif (defined($self->{_last_make_exit_code}) && $self->{_last_make_exit_code}) {
+        $text = 'Build failed. Check the output and run the Makefile again to enable Test EXE.';
+    } else {
+        $text = 'Run the saved Makefile to enable Test EXE. Generate a new Makefile to enable Save.';
+    }
+    if ($text ne $hint->GetLabel) {
+        $hint->SetLabel($text);
+        $self->{makefile_tab}->Layout();
+    }
+}
+
 sub _refresh_run_makefile_button_state {
     my ($self) = @_;
 
@@ -1353,6 +1384,7 @@ sub _refresh_run_makefile_button_state {
     $self->_set_makefile_button_enabled('save_makefile_button', $idle && $self->{_pending_makefile} ? 1 : 0);
     $self->_set_makefile_button_enabled('button_1', $idle && ($saved || $self->{_pending_makefile}) ? 1 : 0);
     $self->_set_makefile_button_enabled('button_2', $idle && $saved && !$self->{_scan_failed} ? 1 : 0);
+    $self->_show_makefile_next_step($saved, $idle);
     $self->_refresh_play_button();
 }
 

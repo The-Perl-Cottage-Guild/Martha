@@ -216,6 +216,23 @@ for my $name (qw(button_3 save_makefile_button button_4 button_1 button_2 button
 }
 cmp_ok($tab_width - $icon_right, '<=', 24, 'Makefile shortcuts end at the right margin');
 ok(!$frame->{save_makefile_button}->IsEnabled, 'Save waits for generated text');
+my $hint = $frame->{makefile_next_step};
+like($hint->GetLabel, qr/Choose a Perl source/, 'Empty project explains how to start');
+{
+    local $frame->{_pending_makefile} = 'generated text';
+    $frame->_refresh_run_makefile_button_state;
+    like($hint->GetLabel, qr/Edit or save/, 'Generated Makefile explains how to enable Run');
+    ok($frame->{_makefile_shortcuts}{save_makefile_button}->IsEnabled, 'Generate enables the Save shortcut');
+}
+{
+    local $frame->{_makefile_saved_path} = $project;
+    ok($frame->_write_text_file($project, 'saved text'), 'Create a saved Makefile fixture');
+    $frame->_refresh_run_makefile_button_state;
+    like($hint->GetLabel, qr/Run the saved Makefile/, 'Saved Makefile explains how to enable Test EXE');
+    ok($frame->{_makefile_shortcuts}{button_2}->IsEnabled, 'Saved Makefile enables the Run shortcut');
+    unlink $project;
+}
+$frame->_refresh_run_makefile_button_state;
 $frame->{notebook_1}->SetSelection(0);
 check_package_layout('After switching tabs');
 my ($original_w, $original_h) = $frame->GetSizeWH;
