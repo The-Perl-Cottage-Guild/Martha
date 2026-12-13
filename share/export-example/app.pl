@@ -1,16 +1,21 @@
 use strict;
+BEGIN {
+    if (@ARGV == 2 && $ARGV[0] eq '--smoke-test') {
+        open STDERR, '>', "$ARGV[1].error" or die "Cannot open startup log: $!\n";
+    }
+}
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/lib";
 use File::Temp ();
-BEGIN { require Wx::Perl::Packager if $^O eq "MSWin32" && $ENV{PAR_TEMP} }
+use PAR;
+use if $^O eq "MSWin32", "Wx::Perl::Packager";
 use Wx qw(wxEVT_COMMAND_BUTTON_CLICKED);
 use Demo::Frame;
 
 my $image = "$FindBin::Bin/share/images/logo.png";
 my $temp;
 if ($ENV{PAR_TEMP}) {
-    require PAR;
     $temp = File::Temp->newdir(CLEANUP => 1);
     $image = "$temp/logo.png";
     my $bytes = PAR::read_file('share/images/logo.png') // die "Missing embedded logo.png\n";
@@ -33,6 +38,7 @@ if (@ARGV == 2 && $ARGV[0] eq '--smoke-test') {
     print {$proof} $frame->GetTitle, "\n";
     close $proof or die "Cannot close test result: $!\n";
     $frame->Destroy;
+    exit 0;
 } else {
     $app->MainLoop;
 }

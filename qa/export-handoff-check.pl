@@ -75,9 +75,13 @@ sub wait_for {
 sub check_app {
     my ($version, $program, @args) = @_;
     my $marker = "$workspace/proof.txt";
-    unlink $marker if -f $marker;
+    unlink grep { -f $_ } ($marker, "$marker.error");
     local $ENV{PATH} = "$ENV{SystemRoot}\\System32;$ENV{SystemRoot}" if $program ne $^X;
-    run($program, @args, '--smoke-test', $marker);
+    eval { run($program, @args, '--smoke-test', $marker); 1 } or do {
+        my $error = $@;
+        die $error . (-f "$marker.error" ? read_file("$marker.error") : "No startup log\n")
+            . (-f $marker ? 'The click and bitmap checks completed before the process failed.' : '');
+    };
     die "Wrong layout in $program" unless read_file($marker) =~ /\AExport demo \Q$version\E\r?\n\z/;
 }
 
@@ -92,6 +96,7 @@ my $ok = eval {
     };
     $frame->_apply_project_state({
         version => 6, source_root => $root, perl_script_path => "$root/app.pl",
+        force_modules => ['Wx::Perl::Packager'],
         iss_fields => { app_name => 'Martha Export Acceptance', app_version => '1.0.0', install_scope => 0 },
     }, $project);
     for my $version ('1.0.0', '1.1.0') {
