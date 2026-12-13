@@ -165,6 +165,8 @@ them.
   in your preferred editor, and **Run Makefile** runs the saved recipes.
   **Build EXE** on Package Application can generate, prompt to save, and run
   in one workflow. A failed generation preserves the last saved file.
+  Generated Windows recipes use the selected Perl and PAR::Packer directly
+  so wxWidgets paths with spaces are quoted correctly.
 
 Save the Martha project to keep your module, DLL and resource selections.
 Use **Copy All Output** to copy the diagnostic log.

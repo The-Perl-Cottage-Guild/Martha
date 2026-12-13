@@ -1523,7 +1523,7 @@ sub _pcdem_build_environment {
         die "Wx and Alien::wxWidgets must load from $env->{perl}.\n" . ($env->{wxError} // '')
             unless $env->{wxVersion} && $env->{alienVersion};
         my %providers = (gmake => 'Strawberry Perl', pp => 'PAR::Packer',
-            pp_autolink => 'App::PP::Autolink', wxpar => 'Wx::Perl::Packager');
+            pp_autolink => 'App::PP::Autolink');
         for my $tool (sort keys %providers) {
             my $path = $env->{tools}{$tool};
             die "Missing $tool in $env->{root}. Install it from $providers{$tool} in this Perl environment.\n"
@@ -1535,7 +1535,7 @@ sub _pcdem_build_environment {
     die "The selected PCDEM environment is unavailable. Choose another from the File menu.\n" unless $env;
     die "Finish installing wxPerl and Martha packaging tools in PCDEM before building.\n"
         unless ref($env->{readiness}) eq 'HASH' && $env->{readiness}{packaging} && ref($env->{tools}) eq 'HASH';
-    for my $file ($env->{activation}, $env->{perl}, @{$env->{tools}}{qw(gmake pp pp_autolink wxpar)}) {
+    for my $file ($env->{activation}, $env->{perl}, @{$env->{tools}}{qw(gmake pp pp_autolink)}) {
         die "A selected PCDEM tool is missing. Verify the environment again in PCDEM.\n" unless defined($file) && -f $file;
         _pcdem_arg($file);
         die "A selected PCDEM tool is outside its environment. Verify the environment again in PCDEM.\n"
@@ -3608,6 +3608,39 @@ sub _makefile_inputs {
     );
 }
 
+# wxpar 0.27 writes paths without quoting into its pp argument file.
+# Read the same selected Wx toolkit and pass the paths straight to pp.
+sub _wx_toolkit_files {
+    my ($env, $scan_dir) = @_;
+    my $probe = File::Spec->catfile($scan_dir, 'wx-toolkit.pl');
+    open my $file, '>:raw', $probe or die "Cannot create the Wx toolkit probe: $!\n";
+    print {$file} <<'PERL';
+use strict;
+use warnings;
+use File::Spec;
+use JSON::PP ();
+use Wx::Mini ();
+no warnings 'once';
+my @paths = map { File::Spec->catfile($Wx::wx_path, $_) } sort values %$Wx::dlls;
+opendir my $dir, $Wx::wx_path or die "Cannot open the wxWidgets DLL directory: $!\n";
+my ($mingw) = grep { /^(?:libgcc_.*|mingwm10)[.]dll$/i } sort readdir $dir;
+closedir $dir;
+push @paths, File::Spec->catfile($Wx::wx_path, $mingw) if $mingw;
+print JSON::PP::encode_json(\@paths), "\n";
+PERL
+    close $file or die "Cannot save the Wx toolkit probe: $!\n";
+    my %selected = (%$env, tools => { %{$env->{tools}}, perl => $env->{perl} });
+    my $command = _pcdem_command(\%selected, 'perl', $probe);
+    my $json = qx{$command 2>&1};
+    die "Could not read the wxWidgets DLL list:\n$json" if $?;
+    my $paths = JSON::PP::decode_json($json);
+    for my $path (@$paths) {
+        die "Selected wxWidgets DLL is missing or outside its Perl environment: $path\n"
+            unless _pcdem_bundled_dll($env, $path) && eval { _pcdem_arg($path) };
+    }
+    return @$paths;
+}
+
 sub _scan_project {
     my ($self, $operation) = @_;
     return if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
@@ -3762,13 +3795,13 @@ sub _scan_project {
             return;
         }
 
-        my $scan_dir = $root ? eval { File::Temp->newdir('martha-scan-XXXXXX', TMPDIR => 1) } : undef;
-        if ($root && !$scan_dir) {
+        my $scan_dir = eval { File::Temp->newdir('martha-scan-XXXXXX', TMPDIR => 1) };
+        if (!$scan_dir) {
             $qref->enqueue("[worker][error] Cannot create a temporary scan directory: $@\n");
             $qref->enqueue({ type => 'DONE', exit_code => 1 });
             return;
         }
-        my $scan_exe = $scan_dir ? File::Spec->catfile("$scan_dir", 'scan.exe') : 'tmp.exe';
+        my $scan_exe = File::Spec->catfile("$scan_dir", 'scan.exe');
         my @cmd = ('-c', '-o', $scan_exe);
         push @cmd, @source_options;
         push @cmd, map { ('--link', $_) } @$always_include, @$module_dlls;
@@ -3780,7 +3813,14 @@ sub _scan_project {
             $qref->enqueue({ type => 'DONE', exit_code => 1, error => $message });
             return;
         }
-        my @explicit_wx_paths = @$paths;
+        my @toolkit = eval { _wx_toolkit_files($env, "$scan_dir") };
+        if ($@) {
+            $qref->enqueue("[build] $@\n");
+            $qref->enqueue({ type => 'DONE', exit_code => 1, error => 'Could not read the selected Wx DLL list. See build output.' });
+            return;
+        }
+        my %wx_seen;
+        my @explicit_wx_paths = grep { !$wx_seen{lc $_}++ } @$paths, @toolkit;
         push @cmd, map { ('--link', $_) } @explicit_wx_paths;
         $qref->enqueue("[worker] Explicit Wx DLL: $_\n") for @explicit_wx_paths;
 
@@ -3877,30 +3917,30 @@ sub _scan_project {
             my $filter_slash = $filter;
             $filter_slash =~ s{\\}{/}g;
 
-            my $wxpar = 'wxpar';
+            my $pack_command = 'pp';
             if ($env) {
-                my $tool = $env->{tools}{wxpar};
+                my $tool = $env->{tools}{pp};
                 $tool =~ tr{\\}{/};
                 if ($tool =~ /\.(?:bat|cmd)\z/i) {
-                    $wxpar = 'call ' . _pcdem_arg($tool);
+                    $pack_command = 'call ' . _pcdem_arg($tool);
                 } else {
                     my $perl = $env->{perl};
                     $perl =~ tr{\\}{/};
-                    $wxpar = join ' ', map { _pcdem_arg($_) } ($perl, $tool);
+                    $pack_command = join ' ', map { _pcdem_arg($_) } ($perl, $tool);
                 }
             }
-            $wxpar .= ' -o "$(STAGED)" -I .';
+            $pack_command .= ' -o "$(STAGED)" -I . -M attributes.pm';
             for my $arg (@source_options) {
                 $arg =~ tr{\\}{/};
                 $arg =~ s/\$/\$\$/g;
-                $wxpar .= ' ' . _pcdem_arg($arg);
+                $pack_command .= ' ' . _pcdem_arg($arg);
             }
             for my $lib (@filtered_libs) {
                 $lib =~ s/^["']|["']$//g;
                 next if !$lib;
                 $lib =~ s{\\}{/}g;
                 $lib =~ s/^\Q$filter_slash\E/\$(CBIN)/i;
-                $wxpar .= qq{ --link "$lib"};
+                $pack_command .= qq{ --link "$lib"};
                 $qref->enqueue("$lib\n");
             }
 
@@ -3908,9 +3948,9 @@ sub _scan_project {
             $source_for_make =~ s{\\}{/}g;
             my $build_source = $source_for_make;
             $source_for_make =~ s/\$/\$\$/g if $root;
-            $wxpar .= qq{ "$source_for_make" --gui};
+            $pack_command .= qq{ "$source_for_make" --gui};
 
-            $qref->enqueue("\n=== Makefile with wxpar command ===\n\n");
+            $qref->enqueue("\n=== Makefile with PAR::Packer command ===\n\n");
 
             my $cbin    = $ui_cbin    || $perl_root;
             my $dist    = $ui_dist    || 'dist';
@@ -3944,7 +3984,7 @@ all: exe
 
 exe: prepdirs
 \t\@if exist "\$(call winpath,\$(STAGED))" del /Q /F "\$(call winpath,\$(STAGED))"
-\t$wxpar
+\t$pack_command
 \t\@if not exist "\$(call winpath,\$(STAGED))" exit /b 1
 $icon_recipe\t\@move /Y "\$(call winpath,\$(STAGED))" "\$(call winpath,\$(TARGET))" >NUL
 
