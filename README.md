@@ -2,6 +2,8 @@
 
 Run `martha` in a wxPerl-enabled Strawberry Perl environment to open the Windows packaging helper. The existing File menu opens or saves a Martha packaging project. A wxGlade design is a separate file.
 
+Martha installs App::Pvim 0.1.18 or newer as a dependency. Run `pvim file.pl` in the same Strawberry Perl shell to edit a source file.
+
 ## Package an application for Windows
 
 On **Package Application**, choose the entry script and check the selected

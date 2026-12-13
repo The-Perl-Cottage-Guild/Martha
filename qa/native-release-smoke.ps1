@@ -33,6 +33,7 @@ $env:MARTHA_TEST_DIR = $work
 use strict;
 use warnings;
 use App::Martha;
+use App::Pvim v0.1.18;
 use Wx;
 use Cwd qw(abs_path);
 use Win32;
