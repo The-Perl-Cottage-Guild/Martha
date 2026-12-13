@@ -8,17 +8,17 @@ use warnings;
 use FindBin;
 use lib "$FindBin::Bin/lib";
 use File::Temp ();
-use PAR;
 use if $^O eq "MSWin32", "Wx::Perl::Packager";
+use PAR;
 use Wx qw(wxEVT_COMMAND_BUTTON_CLICKED);
 use Demo::Frame;
 
 my $image = "$FindBin::Bin/share/images/logo.png";
 my $temp;
-if ($ENV{PAR_TEMP}) {
+my $bytes = PAR::read_file('share/images/logo.png');
+if (defined $bytes) {
     $temp = File::Temp->newdir(CLEANUP => 1);
     $image = "$temp/logo.png";
-    my $bytes = PAR::read_file('share/images/logo.png') // die "Missing embedded logo.png\n";
     open my $file, '>:raw', $image or die "Cannot write $image: $!\n";
     print {$file} $bytes or die "Cannot write $image: $!\n";
     close $file or die "Cannot close $image: $!\n";
