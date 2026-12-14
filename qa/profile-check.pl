@@ -19,23 +19,88 @@ my $entry = File::Spec->catfile($root, 'app.pl');
 my $project = File::Spec->catfile($root, 'app.wxp');
 my $build_root = $root;
 $frame->_write_text_file($entry, 'print "PROFILE SOURCE ", $^X, "\n";') or die 'Cannot write fixture';
+sub click {
+    my ($dialog, $label) = @_;
+    my ($button) = grep { $_->isa('Wx::Button') && $_->GetLabel eq $label } $dialog->GetChildren;
+    die "Missing $label button" unless $button && $button->IsEnabled;
+    my $event = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $button->GetId);
+    $event->SetEventObject($button);
+    $button->GetEventHandler->ProcessEvent($event);
+}
+
 {
     no warnings 'redefine';
-    local *MyFrame::_local_profiles = sub {
-        [{id => '826', name => 'Other Strawberry', perl => abs_path($other_perl), dlls => []}];
+    my $preferences = File::Spec->catfile($root, 'settings.ini');
+    local *MyFrame::_preferences_config = sub {
+        Wx::FileConfig->new('Martha', 'PerlCommunity.org', $preferences, '', Wx::wxCONFIG_USE_LOCAL_FILE());
     };
+    my ($reported_failure, $attempts, $opening) = (0, 0, 0);
     local *MyFrame::_message_box = sub {
         return Wx::wxYES() if $_[1] eq 'Change Perl Environment';
+        if ($_[1] eq 'Perl Environments' && $_[0] =~ /mocked disk failure/) {
+            ++$reported_failure;
+            return Wx::wxOK();
+        }
         die "Unexpected dialog ($_[1]): $_[0]";
     };
+    require App::Martha::Strawberry;
+    my $test_env = App::Martha::Strawberry::layout($other_perl) or die 'Missing alternate Perl layout';
+    my $dll_path = File::Spec->catfile($test_env->{toolchainBin}, 'libgcc_s_seh-1.dll');
+    die "Missing fixture DLL: $dll_path" unless -f $dll_path;
+    my $profile_name = '(TEST) Strawberry Perl with PDL';
+    $frame->_use_perl_script($entry);
+    $frame->_switch_build_mode('console');
+    {
+        my $save = MyFrame->can('_save_local_profiles');
+        local *MyFrame::_save_local_profiles = sub {
+            die "mocked disk failure\n" if ++$attempts == 1;
+            return $save->(@_);
+        };
+        local *Wx::TextEntryDialog::ShowModal = sub {
+            $_[0]->SetValue($profile_name);
+            return Wx::wxID_OK();
+        };
+        local *Wx::FileDialog::ShowModal = sub {
+            $_[0]->SetPath($_[0]->GetTitle eq 'Choose Strawberry perl.exe' ? $other_perl : $dll_path);
+            return Wx::wxID_OK();
+        };
+        local *Wx::FileDialog::GetPaths = sub { ($dll_path) };
+        local *Wx::Dialog::ShowModal = sub {
+            my ($dialog) = @_;
+            die 'Expected Perl Environments dialog' unless $dialog->GetTitle eq 'Perl Environments';
+            if (++$opening == 1) {
+                click($dialog, 'Add...');
+                click($dialog, 'Choose DLLs...');
+            }
+            my ($list) = grep { $_->isa('Wx::ListBox') } $dialog->GetChildren;
+            my ($details) = grep { $_->isa('Wx::TextCtrl') } $dialog->GetChildren;
+            die 'Profile disappeared from the dialog' unless $list->GetCount == 2
+                && $list->GetString($list->GetSelection) eq $profile_name;
+            die 'DLL list disappeared from the dialog' unless $details->GetValue =~ /libgcc_s_seh-1[.]dll/i;
+            return $opening > 2 ? Wx::wxID_CANCEL() : Wx::wxID_OK();
+        };
+        $frame->select_pcdem_environment();
+        die 'Save failure did not keep the pending settings available for retry'
+            unless $reported_failure == 1 && $attempts == 2;
+        $frame->select_pcdem_environment();
+        die 'Could not reopen the saved profile' unless $opening == 3;
+    }
+    my $disk = MyFrame::_local_profiles();
+    die 'The profile name or DLL list was not persisted' unless @$disk == 1
+        && $disk->[0]{name} eq $profile_name && @{$disk->[0]{dlls}} == 1;
+    my $profile_id = $disk->[0]{id};
+    my $key = "local:$profile_id";
+    die 'Save and Use did not activate the saved Perl' unless $frame->_active_environment_key eq $key;
+    my @stored_dlls = $frame->_selected_profile_dlls($frame->_dependency_environment());
+    die 'The saved DLL did not resolve from the registered Perl tree'
+        unless @stored_dlls == 1 && lc($stored_dlls[0]) eq lc(abs_path($dll_path));
+    print "Verified profile and DLL persistence through Save and Use, retry, and reopen.\n";
     local *Wx::FileDialog::ShowModal = sub {
         die 'Wrong console Makefile default' unless $_[0]->GetFilename eq 'Martha-console.mk';
         $_[0]->SetPath(File::Spec->catfile($build_root, 'Martha-console.mk'));
         return Wx::wxID_OK();
     };
-    $frame->_use_perl_script($entry);
-    $frame->_switch_build_mode('console');
-    my ($which) = grep { $frame->{_environment_keys}[$_] eq 'local:826' }
+    my ($which) = grep { $frame->{_environment_keys}[$_] eq $key }
         0 .. $#{$frame->{_environment_keys}};
     die 'Other Perl missing from selector' unless defined $which;
     my $choice = $frame->{project_environment_choice};
@@ -76,12 +141,12 @@ $frame->_write_text_file($entry, 'print "PROFILE SOURCE ", $^X, "\n";') or die '
     die 'Could not save project' unless $frame->_save_project_to_path($project);
     my $saved = decode_json($frame->_read_text_file($project));
     die 'Saved WXP is not portable' unless $saved->{version} == 7 && $saved->{source_root} eq '.'
-        && $saved->{perl_script_path} eq 'app.pl' && $saved->{local_environment_id} eq '826';
+        && $saved->{perl_script_path} eq 'app.pl' && $saved->{local_environment_id} eq $profile_id;
     $frame->_switch_build_mode('release');
     die 'Release lost its own Perl' unless $frame->_active_environment_key eq 'current';
     die 'Release output collided with diagnostics' unless $frame->_configured_dist_path =~ /[\\\/]dist$/;
     $frame->_switch_build_mode('console');
-    die 'Console lost the selected profile' unless $frame->_active_environment_key eq 'local:826';
+    die 'Console lost the selected profile' unless $frame->_active_environment_key eq $key;
     my $moved = File::Spec->catdir($root, 'Moved project');
     mkdir $moved or die $!;
     $frame->_write_text_file(File::Spec->catfile($moved, 'app.pl'), 'print 1;') or die $!;

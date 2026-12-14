@@ -1,5 +1,10 @@
 # Martha release notes
 
+## 0.005_27
+
+- Fix **Save and Use** so named Perl profiles and their selected DLLs
+  are saved. If saving fails, the dialog keeps the edits for retry.
+
 ## 0.005_26
 
 - Register and verify multiple Strawberry Perl installations and pick one

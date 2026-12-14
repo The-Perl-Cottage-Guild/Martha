@@ -1,5 +1,9 @@
 Revision history for App-Martha
 
+0.005_27  2026-12-14
+    - Persist named Perl environments and their DLL selections on Save
+      and Use. Keep the dialog open with its edits if saving fails.
+
 0.005_26  2026-12-14
     - Add named local Strawberry Perl profiles and an environment selector on
       Package Application. Keep the existing PGDEM environments available.

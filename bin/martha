@@ -1684,30 +1684,51 @@ sub select_pcdem_environment {
     Wx::Event::EVT_LISTBOX($dialog, $list, $select);
     $refresh->($self->_active_environment_key());
     $dialog->SetSizerAndFit($layout);
-    my $selected = $dialog->ShowModal == wxID_OK ? $current->() : undef;
+    my $selected;
+    while ($dialog->ShowModal == wxID_OK) {
+        my $choice = $current->() or next;
+        my $changed = eval { _save_local_profiles($profiles) };
+        if ($@) {
+            _message_box($@, 'Perl Environments', wxOK | wxICON_ERROR, $dialog);
+            next;
+        }
+        if ($changed) {
+            delete $self->{_standalone_environment};
+            $self->_invalidate_makefile();
+        }
+        $selected = $choice;
+        last;
+    }
     $dialog->Destroy;
     return unless $selected;
-
-    my $settings = _preferences_config();
-    my $before = $settings->Read('PerlProfiles', '[]');
-    my $after = JSON::PP->new->canonical->ascii->encode($profiles);
-    if ($before ne $after) {
-        unless ($settings->Write('PerlProfiles', $after) && $settings->Flush()) {
-            _message_box('Could not save the Perl profile settings.', 'Perl Environments', wxOK | wxICON_ERROR, $self);
-            return;
-        }
-        delete $self->{_standalone_environment};
-        $self->_invalidate_makefile();
-    }
     # Explicitly choosing a relocated or replaced Perl permits re-verification.
     local $self->{_reselect_environment} = 1;
     $self->_select_environment($selected->{key});
     $self->_show_pcdem_environment();
 }
 
+sub _profile_preferences {
+    my $config = _preferences_config();
+    $config->SetExpandEnvVars(0);
+    return $config;
+}
+
 sub _local_profiles {
     require App::Martha::Profiles;
-    return App::Martha::Profiles::decode_profiles(_preferences_config()->Read('PerlProfiles', '[]'));
+    return App::Martha::Profiles::decode_profiles(_profile_preferences()->Read('PerlProfiles', '[]'));
+}
+
+sub _save_local_profiles {
+    my ($profiles) = @_;
+    my $config = _profile_preferences();
+    my $payload = JSON::PP->new->canonical->ascii->encode($profiles);
+    return 0 if $config->Read('PerlProfiles', '[]') eq $payload;
+
+    # wxPerl's Write binding returns void. Flush reports whether it reached disk.
+    $config->Write('PerlProfiles', $payload);
+    die "Could not save the Perl profile settings. Check that Martha's preferences are writable, then retry.\n"
+        unless $config->Flush() && _profile_preferences()->Read('PerlProfiles', '') eq $payload;
+    return 1;
 }
 
 sub _active_environment_key {
