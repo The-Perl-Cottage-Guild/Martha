@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Tarball)
+param([Parameter(Mandatory=$true)][string]$Tarball, [string]$NHCSource)
 $ErrorActionPreference = 'Stop'
 $env:MARTHA_TEST_TARBALL = (Resolve-Path -LiteralPath $Tarball).Path
 $env:MARTHA_CHECKOUT = (Resolve-Path .).Path
@@ -18,7 +18,7 @@ if errorlevel 1 exit /b 1
 set "PERL=%~1\perl\bin\perl.exe"
 set "MARTHA=%~1\perl\site\bin\martha"
 "%PERL%" -S cpanm --verbose "%MARTHA_TEST_TARBALL%" > "%~1\cpanm-install.log" 2>&1 || exit /b 1
-"%PERL%" -MApp::Martha -MWx -MPAR::Packer -MWx::Perl::Packager -MApp::PP::Autolink -e "die unless $App::Martha::VERSION eq '0.005_30'" >> "%~1\cpanm-install.log" 2>&1 || exit /b 1
+"%PERL%" -MApp::Martha -MWx -MPAR::Packer -MWx::Perl::Packager -MApp::PP::Autolink -e "die unless $App::Martha::VERSION eq '0.005_31'" >> "%~1\cpanm-install.log" 2>&1 || exit /b 1
 "%PERL%" -c "%MARTHA%" >> "%~1\cpanm-install.log" 2>&1
 exit /b %ERRORLEVEL%
 '@ | Set-Content -LiteralPath "$work\install.cmd" -Encoding Ascii
@@ -63,6 +63,26 @@ $trees | ForEach-Object -ThrottleLimit 2 -Parallel {
         throw "Fresh cpanm install failed in $($tree.Name)"
     }
     Write-Host "Installed and compiled Martha in $($tree.Name)."
+}
+if ($NHCSource) {
+    $env:MARTHA_NHC_SOURCE = (Resolve-Path -LiteralPath $NHCSource).Path
+    $env:MARTHA_NHC_PERL_ROOT = $trees[1].Root
+    @'
+@echo off
+setlocal DisableDelayedExpansion
+call "%MARTHA_NHC_PERL_ROOT%\portableshell.bat" /SETENV
+if errorlevel 1 exit /b 1
+set "PERL=%MARTHA_NHC_PERL_ROOT%\perl\bin\perl.exe"
+"%PERL%" -MPDL::NetCDF -MUtil::H2O::More -e 1 2>NUL
+if errorlevel 1 (
+    "%PERL%" -S cpanm --notest PDL::NetCDF Util::H2O::More
+    if errorlevel 1 exit /b 1
+)
+"%PERL%" "%MARTHA_CHECKOUT%\qa\nhc-short-path-check.pl" "%MARTHA_NHC_PERL_ROOT%\perl\site\bin\martha" "%MARTHA_NHC_SOURCE%"
+exit /b %ERRORLEVEL%
+'@ | Set-Content -LiteralPath "$work\check-nhc.cmd" -Encoding Ascii
+    & "$work\check-nhc.cmd"
+    if ($LASTEXITCODE) { throw "NHC Explorer 8.3 path check failed ($LASTEXITCODE)" }
 }
 @'
 @echo off

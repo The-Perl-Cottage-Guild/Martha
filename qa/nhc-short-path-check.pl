@@ -1,0 +1,155 @@
+use strict;
+use warnings;
+use App::Martha::Profiles ();
+use App::Martha::SourceImport ();
+use Cwd qw(abs_path);
+use File::Basename qw(dirname);
+use File::Copy qw(copy);
+use File::Path qw(make_path);
+use File::Spec;
+use File::Temp qw(tempdir);
+use Time::HiRes qw(time sleep);
+use Win32 ();
+use Win32::Process ();
+use Wx;
+
+sub read_text {
+    my ($path) = @_;
+    open my $file, '<:raw', $path or die "Cannot read $path: $!";
+    return do { local $/; <$file> };
+}
+
+sub write_text {
+    my ($path, $text) = @_;
+    open my $file, '>:raw', $path or die "Cannot write $path: $!";
+    print {$file} $text or die "Cannot write $path: $!";
+    close $file or die "Cannot close $path: $!";
+}
+
+my ($program, $original) = @ARGV;
+my $workspace = tempdir('Martha NHC XXXXXXXX', TMPDIR => 1, CLEANUP => 1);
+my $source = File::Spec->catdir($workspace, 'Local NHC Explorer');
+my $staging = File::Spec->catdir($workspace, 'Staging');
+make_path($source, $staging);
+my $content = read_text($original);
+# Close the public app once its frame has been created and painted.
+my $smoke = <<'PERL';
+    if (my $marker = $ENV{MARTHA_NHC_SMOKE_MARKER}) {
+        my $timer = Wx::Timer->new($frame);
+        Wx::Event::EVT_TIMER($frame, $timer, sub {
+            open my $proof, '>', $marker or die $!;
+            print {$proof} "NHC Explorer started\n";
+            close $proof or die $!;
+            $frame->Close;
+        });
+        $timer->Start(100, 1);
+    }
+PERL
+$content =~ s/(\$frame->Show\(1\);\r?\n)/$1$smoke/ or die 'Could not attach the NHC startup check';
+write_text(File::Spec->catfile($source, 'nhc-explorer.pl'), $content);
+my $import = App::Martha::SourceImport::stage($source, $staging);
+my $root = File::Spec->catdir($workspace, 'Imported NHC Explorer');
+rename $import->{root}, $root or die "Could not open the imported project: $!";
+my $script = File::Spec->catfile($root, 'nhc-explorer.pl');
+my $makefile = File::Spec->catfile($root, 'Martha.mk');
+
+my $code = read_text($program);
+$code =~ s/my \$app = MyApp->new\(\);\s*\$app->MainLoop\(\);\s*\z/1;/
+    or die 'Missing Martha entry point';
+eval $code or die $@;
+my $app = MyApp->new;
+my $frame = $app->GetTopWindow;
+$| = 1;
+
+my $command = MyFrame->can('_pcdem_command');
+my $alias_probe = <<'PERL';
+require Win32;
+my $short = Win32::GetShortPathName($paths[0]);
+die "No 8.3 alias for $paths[0]\n" unless defined($short) && $short =~ /~/ && -f $short;
+my $original = $paths[0];
+$original =~ tr{\\}{/};
+(my $normalized = $short) =~ tr{\\}{/};
+die "Expected a different alias for $paths[0]\n" if lc($original) eq lc($normalized);
+unshift @paths, $short;
+PERL
+
+my $ok = eval {
+    no warnings 'redefine';
+    local *MyFrame::_message_box = sub { die "Unexpected Martha dialog: $_[0]\n"; };
+    local *Wx::FileDialog::ShowModal = sub { $_[0]->SetPath($makefile); return Wx::wxID_OK(); };
+    local *MyFrame::_pcdem_command = sub {
+        my (undef, $tool, $probe) = @_;
+        if ($tool eq 'perl' && $probe =~ /[\\\/]wx-toolkit\.pl\z/) {
+            my $probe_source = read_text($probe);
+            $probe_source =~ s/(?=^print JSON::PP::encode_json\(\@paths\))/\n$alias_probe\n/m
+                or die 'Missing toolkit probe output';
+            write_text($probe, $probe_source);
+        }
+        return $command->(@_);
+    };
+    $frame->{_verbose_diagnostics} = 1;
+    $frame->_apply_project_state({
+        version => 6, source_root => $root, perl_script_path => $script,
+        iss_fields => { app_name => 'NHC Explorer', app_version => '1.0.0' },
+    }, File::Spec->catfile($root, 'NHC Explorer.wxp'));
+    my ($env) = $frame->_dependency_environment;
+    my $outside = File::Spec->catfile($source, 'outside.dll');
+    write_text($outside, 'Outside the Perl installation');
+    my $outside_alias = Win32::GetShortPathName($outside) or die 'Could not get the outside DLL alias';
+    die 'Accepted a DLL outside the Perl installation' if MyFrame::_pcdem_inside($env->{root}, $outside_alias);
+    for my $steps (['Find DLLs', 'find_dlls_button', qr/\[done\] exit_code=(\d+)/],
+                   ['Build EXE', 'package_build', qr/\[make done\] exit_code=(\d+)/]) {
+        my ($label, $name, $pattern) = @$steps;
+        $frame->{txt_cmd_io}->ChangeValue('');
+        my $button = $frame->{$name};
+        my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $button->GetId);
+        $click->SetEventObject($button);
+        $button->GetEventHandler->ProcessEvent($click);
+        my $deadline = time + 150;
+        my $done;
+        while (time < $deadline) {
+            $frame->_drain_worker_queue;
+            my ($exit) = $frame->{txt_cmd_io}->GetValue =~ $pattern;
+            if (defined $exit) {
+                die "$label exited with $exit" if $exit;
+                $done = 1;
+                last;
+            }
+            my ($failure) = $frame->{txt_cmd_io}->GetValue =~ /\[done\] exit_code=([1-9][0-9]*)/;
+            die "DLL scan exited with $failure" if $failure;
+            $app->Yield;
+            sleep(0.1);
+        }
+        die "$label did not complete" unless $done;
+        die "$label did not accept a short toolkit path"
+            unless $frame->{txt_cmd_io}->GetValue =~ /"inside_environment":1,"reported_path":"[^"\r\n]*~/;
+        print "$label passed with a real 8.3 alias\n";
+    }
+
+    my $exe = $frame->_built_exe_path;
+    die 'Build did not produce NHC Explorer' unless -f $exe;
+    my $isolated = File::Spec->catdir($workspace, 'Clean launch');
+    make_path($isolated);
+    my $relocated = File::Spec->catfile($isolated, 'nhc-explorer.exe');
+    copy($exe, $relocated) or die "Could not relocate NHC Explorer: $!";
+    my $marker = File::Spec->catfile($isolated, 'started.txt');
+    local $ENV{MARTHA_NHC_SMOKE_MARKER} = $marker;
+    local $ENV{PATH} = "$ENV{SystemRoot}\\System32;$ENV{SystemRoot}";
+    local @ENV{qw(PERL5LIB PERLLIB PERL5OPT PERL_LOCAL_LIB_ROOT)};
+    delete @ENV{qw(PERL5LIB PERLLIB PERL5OPT PERL_LOCAL_LIB_ROOT)};
+    Win32::Process::Create(my $process, $relocated, qq{"$relocated"}, 0,
+        Win32::Process::NORMAL_PRIORITY_CLASS(), $isolated) or die "Could not start NHC Explorer: $^E";
+    unless ($process->Wait(60_000)) {
+        $process->Kill(1);
+        die 'NHC Explorer did not finish the startup check';
+    }
+    $process->GetExitCode(my $exit);
+    die "NHC Explorer did not open with Strawberry Perl off PATH (exit $exit)"
+        unless !$exit && -f $marker && read_text($marker) =~ /\ANHC Explorer started\r?\n\z/;
+    print "Relocated NHC Explorer opened with Strawberry Perl off PATH\n";
+    1;
+};
+my $error = $@;
+my $log = $frame->{txt_cmd_io}->GetValue;
+$frame->Destroy;
+die "$error\n$log" unless $ok;

@@ -9,7 +9,7 @@ can be registered as named environments. PGDEM remains optional.
 
 Open the intended Strawberry Perl shell and run:
 
-    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_30/releases/App-Martha-0.005_30.tar.gz
+    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_31/releases/App-Martha-0.005_31.tar.gz
     martha
 
 The test archive installs the PAR tools automatically. Install [Inno Setup](https://jrsoftware.org/isdl.php)

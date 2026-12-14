@@ -1,5 +1,11 @@
 Revision history for App-Martha
 
+0.005_31  2026-12-14
+    - Recognize Windows short-path aliases for DLLs in the selected Perl
+      installation and merge short and long references to the same DLL.
+    - Log DLL scan and build preflight failures and restore Copy Output on
+      Package Application.
+
 0.005_30  2026-12-14
     - Add an Import button next to Open Project and use a floppy disk for Save.
     - Show the import phase and elapsed time, then confirm when the project is

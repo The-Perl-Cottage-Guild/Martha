@@ -2,14 +2,14 @@ package App::Martha::Strawberry;
 
 use strict;
 use warnings;
-use Cwd qw(abs_path);
+use App::Martha::Profiles ();
 use File::Basename qw(dirname);
 use File::Spec;
 
 sub layout {
     my ($executable) = @_;
     return unless defined $executable && -f $executable;
-    my $perl = abs_path($executable) or return;
+    my $perl = App::Martha::Profiles::canonical_path($executable) or return;
     return unless $perl =~ m{[\\/]perl[\\/]bin[\\/]perl\.exe\z}i;
     my $root = dirname(dirname(dirname($perl)));
     my @bins = map { File::Spec->catdir($root, split m{/}, $_) }

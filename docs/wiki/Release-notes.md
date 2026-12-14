@@ -1,5 +1,11 @@
 # Martha release notes
 
+## 0.005_31
+
+- Find and package wxWidgets DLLs when wxPerl reports their Windows short paths.
+- Use **Copy Output** above the Package Application log to include the release
+  and build errors in a report.
+
 ## 0.005_30
 
 - Use the new Import toolbar button next to Open. Save uses a floppy-disk icon.

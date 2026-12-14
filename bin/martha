@@ -912,10 +912,17 @@ sub _bind_package_actions {
     $verbose->SetToolTip('Show detailed diagnostics in all output windows. This preference is saved.');
     my $layout = $self->{general_config_sizer};
     $layout->Detach($self->{package_output});
-    $layout->Add($verbose, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    my $output_actions = Wx::BoxSizer->new(wxHORIZONTAL);
+    $output_actions->Add($verbose, 1, wxALIGN_CENTER_VERTICAL, 0);
+    my $copy = $self->{package_copy_output} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, 'Copy Output');
+    $output_actions->Add($copy, 0, 0, 0);
+    $layout->Add($output_actions, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 8);
     $layout->Add($self->{package_output}, 1, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 8);
     Wx::Event::EVT_CHECKBOX($self, $verbose->GetId, sub {
         $self->_set_verbose_output($verbose->GetValue);
+    });
+    Wx::Event::EVT_BUTTON($self, $copy->GetId, sub {
+        $self->_copy_text($self->{package_output}->GetValue);
     });
     $self->{general_config_tab}->Layout();
 
@@ -1791,7 +1798,8 @@ sub select_pcdem_environment {
             return unless @paths;
             my @dlls;
             for my $path (@paths) {
-                my $relative = App::Martha::Profiles::relative_inside($env->{root}, Cwd::abs_path($path));
+                my $relative = App::Martha::Profiles::relative_inside(
+                    App::Martha::Profiles::canonical_path($env->{root}), App::Martha::Profiles::canonical_path($path));
                 unless (defined $relative && $relative =~ /\.dll\z/i) {
                     _message_box('Choose DLLs from this Strawberry Perl tree. Use Shared Libraries for project DLLs.',
                         'Perl Profile DLLs', wxOK, $dialog);
@@ -2005,7 +2013,7 @@ sub _probe_strawberry {
     die "Could not probe $env->{perl} (exit " . ($? >> 8) . ").\n" if $?;
     my $result = eval { JSON::PP::decode_json($json) };
     die "The Perl probe did not return a valid environment.\n" unless ref($result) eq 'HASH';
-    my $reported = Cwd::abs_path($result->{perl} // '') // '';
+    my $reported = App::Martha::Profiles::canonical_path($result->{perl}) // '';
     my $expected = $env->{perl};
     tr{\\}{/} for ($reported, $expected);
     die "The probe ran under $reported instead of $expected.\n" unless lc($reported) eq lc($expected);
@@ -2199,8 +2207,9 @@ sub _pcdem_bundled_dll {
 
 sub _pcdem_inside {
     my ($directory, $path) = @_;
-    my $root = Cwd::abs_path($directory // '') // '';
-    my $file = Cwd::abs_path($path) // '';
+    require App::Martha::Profiles;
+    my $root = App::Martha::Profiles::canonical_path($directory) // '';
+    my $file = App::Martha::Profiles::canonical_path($path) // '';
     tr{\\}{/} for ($root, $file);
     $root =~ s{/+\z}{};
     return length($root) && index(lc($file), lc("$root/")) == 0;
@@ -4831,24 +4840,35 @@ PERL
     die "Could not read the wxWidgets DLL list:\n$json" if $?;
     my $paths = JSON::PP::decode_json($json);
     for my $path (@$paths) {
+        my $resolved = App::Martha::Profiles::canonical_path($path);
+        my $inside = _pcdem_bundled_dll($env, $resolved);
         if ($trace) {
-            my $long_path = eval { require Win32; Win32::GetLongPathName($path) };
-            $trace->('wxWidgets DLL check', reported_path => $path, resolved_path => Cwd::abs_path($path),
-                long_path => $long_path, environment_root => $env->{root},
-                resolved_root => Cwd::abs_path($env->{root}), exists => -f $path ? 1 : 0,
-                inside_environment => _pcdem_inside($env->{root}, $path) ? 1 : 0);
+            $trace->('wxWidgets DLL check', reported_path => $path, resolved_path => $resolved,
+                environment_root => $env->{root}, exists => -f $path ? 1 : 0,
+                inside_environment => $inside ? 1 : 0);
         }
         die "Selected wxWidgets DLL is missing or outside its Perl environment: $path\n"
-            unless _pcdem_bundled_dll($env, $path) && eval { _pcdem_arg($path) };
+            unless $inside && eval { _pcdem_arg($resolved) };
+        $path = $resolved;
     }
     return @$paths;
 }
 
 sub _scan_project {
     my ($self, $operation) = @_;
-    return if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     my $find_only = $operation eq 'find';
-    my $title = $find_only ? 'Find DLLs' : 'Generate Makefile';
+    my $title = $find_only ? 'Find DLLs' : $operation eq 'build' ? 'Build EXE' : 'Generate Makefile';
+    $self->_append_io("\n=== $title ===\n");
+    if ($self->{_build_in_progress} || $self->{_installer_build_in_progress}) {
+        $self->_append_io("[build] Wait for the current build operation to finish.\n");
+        return;
+    }
+    my $fail = sub {
+        my ($message, $caption) = @_;
+        $self->_append_io("[build] $message\n");
+        _message_box($message, $caption // $title, wxOK | wxICON_ERROR, $self);
+        return;
+    };
 
     my $script = _trim($self->{perl_script_path}->GetValue // '');
 
@@ -4888,8 +4908,7 @@ sub _scan_project {
     my $root = App::Martha::Dependencies::application_root($self->_project_root_path, $script);
     my $source_digest = $find_only ? '' : eval { $self->_packaging_source_digest() };
     unless (defined $source_digest) {
-        _message_box($@, $title, wxOK | wxICON_ERROR, $self);
-        return;
+        return $fail->($@);
     }
     my @source_options;
     if ($root) {
@@ -4909,15 +4928,13 @@ sub _scan_project {
             _pcdem_arg($_) for $root, $script, @source_options;
         };
         if ($@) {
-            _message_box("$@", $title, wxOK | wxICON_ERROR, $self);
-            return;
+            return $fail->("$@");
         }
     }
 
     my $pcdem = eval { $self->_pcdem_build_environment() };
     if ($@) {
-        _message_box("$@", "Perl Environment", wxOK | wxICON_ERROR, $self);
-        return;
+        return $fail->("$@", 'Perl Environment');
     }
     return unless $pcdem;
     my @modules = $self->_package_modules();
@@ -4927,9 +4944,8 @@ sub _scan_project {
     if ($pcdem) {
         my @outside = grep { !_pcdem_bundled_dll($pcdem, $_) } @module_dlls;
         if (@outside) {
-            _message_box("A selected module loads a DLL from outside the selected environment:\n" .
-                join("\n", @outside), 'Generate Makefile', wxOK | wxICON_ERROR, $self);
-            return;
+            return $fail->("A selected module loads a DLL from outside the selected environment:\n" .
+                join("\n", @outside));
         }
     }
     if (!$find_only) {
@@ -4943,8 +4959,7 @@ sub _scan_project {
     push @source_options, map { ('-M', $_) } @modules;
     my @profile_dlls = eval { $self->_selected_profile_dlls($pcdem) };
     if ($@) {
-        _message_box($@, 'Perl Profile DLLs', wxOK | wxICON_ERROR, $self);
-        return;
+        return $fail->($@, 'Perl Profile DLLs');
     }
     $self->_append_io("[build] Perl profile DLL: $_\n") for @profile_dlls;
     $self->_append_io("[build] Project DLL: $_\n") for @{$self->{_always_include} // []};
@@ -4972,8 +4987,7 @@ sub _scan_project {
                 . '"$(STAGED)" ' . $icon;
         };
         if ($@) {
-            _message_box("$@", 'Application icon', wxOK | wxICON_ERROR, $self);
-            return;
+            return $fail->("$@", 'Application icon');
         }
         $icon_command = "\t$command\n";
     }
@@ -5032,7 +5046,6 @@ sub _scan_project {
         my $scan_exe = File::Spec->catfile("$scan_dir", 'scan.exe');
         my @cmd = ('-c', '-o', $scan_exe);
         push @cmd, @source_options;
-        push @cmd, map { ('--link', $_) } @$always_include, @$module_dlls;
         require App::Martha::WxRuntime;
         my ($paths, $missing) = App::Martha::WxRuntime::resolve($env, $ui_cbin, \&_pcdem_inside);
         $trace->('wxWidgets runtime resolution', scan_directory => "$scan_dir", detected => $paths, missing => $missing) if $trace;
@@ -5049,8 +5062,11 @@ sub _scan_project {
             return;
         }
         my %wx_seen;
-        my @explicit_wx_paths = grep { !$wx_seen{lc $_}++ } @$paths, @toolkit;
-        push @cmd, map { ('--link', $_) } @explicit_wx_paths;
+        my @explicit_wx_paths = grep { !$wx_seen{lc $_}++ }
+            map { App::Martha::Profiles::canonical_path($_) // $_ } @$paths, @toolkit;
+        my %explicit_seen;
+        push @cmd, map { ('--link', $_) } grep { !$explicit_seen{lc $_}++ }
+            map { App::Martha::Profiles::canonical_path($_) // $_ } @$always_include, @$module_dlls, @explicit_wx_paths;
         if ($verbose) {
             $qref->enqueue("[worker] Explicit Wx DLL: $_\n") for @explicit_wx_paths;
         }
@@ -5119,7 +5135,7 @@ sub _scan_project {
             my %seen;
             for my $path (@filtered_libs, @discovered) {
                 $path =~ s/^["']|["']$//g;
-                $path = Cwd::abs_path($path) // $path;
+                $path = App::Martha::Profiles::canonical_path($path) // $path;
                 $path =~ tr{\\}{/};
             }
             @discovered = grep { length && !$seen{lc $_}++ } @discovered;

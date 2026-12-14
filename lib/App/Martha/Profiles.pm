@@ -61,6 +61,20 @@ sub matches_environment {
     return !grep { ($actual->{$_} // '') ne $expected->{$_} } keys %$expected;
 }
 
+sub canonical_path {
+    my ($path) = @_;
+    return unless defined($path) && length($path);
+    my $full = abs_path($path);
+    return unless defined $full;
+    if ($^O eq 'MSWin32') {
+        require Win32;
+        my $long = Win32::GetLongPathName($full);
+        $full = $long if defined($long) && length($long);
+        $full =~ tr{\\}{/};
+    }
+    return $full;
+}
+
 sub relative_inside {
     my ($base, $path) = @_;
     return unless length($base // '') && length($path // '');
@@ -79,10 +93,10 @@ sub dlls_for {
                 || File::Spec->file_name_is_absolute($item) || $item =~ /:/
                 || grep { $_ eq '..' } File::Spec->splitdir($item);
         my $candidate = File::Spec->rel2abs($item, $root);
-        my $resolved = -f $candidate ? abs_path($candidate) : undef;
+        my $resolved = -f $candidate ? canonical_path($candidate) : undef;
         die "Profile DLL is missing: $candidate\n" unless defined $resolved;
         die "Profile DLL points outside the selected Perl: $candidate\n"
-            unless defined relative_inside(abs_path($root), $resolved);
+            unless defined relative_inside(canonical_path($root), $resolved);
         push @dlls, $resolved;
     }
     return @dlls;

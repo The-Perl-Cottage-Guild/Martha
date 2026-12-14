@@ -432,6 +432,19 @@ my $help_menu = $menu_bar->GetMenu($menu_bar->FindMenu('Help'));
 }
 ok($help_menu->FindItem('Copy All Output') == Wx::wxNOT_FOUND(), 'Help omits Copy All Output');
 is($frame->{copy_output_button}->GetLabel, 'Copy All Output', 'Output keeps its Copy button');
+{
+    no warnings 'redefine';
+    my $copy = $frame->{package_copy_output};
+    my $copied;
+    local *MyFrame::_copy_text = sub { $copied = MyFrame::_versioned_output($_[1]); };
+    $frame->_append_io("[build] Copy Output fixture\n");
+    my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $copy->GetId);
+    $click->SetEventObject($copy);
+    $copy->GetEventHandler->ProcessEvent($click);
+    is($copy->GetLabel, 'Copy Output', 'Package Application has Copy Output');
+    is($copied, $frame->{package_output}->GetValue, 'Copy Output copies the whole Package Application log');
+    like($copied, qr/\AMartha \S+\r?\n.*Copy Output fixture/s, 'copied log includes version and build message');
+}
 my (undef, $copy_top) = $frame->{copy_output_button}->GetPositionXY;
 for my $name (qw(button_1 button_2 button_5)) {
     my (undef, $top) = $frame->{$name}->GetPositionXY;
