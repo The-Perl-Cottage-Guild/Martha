@@ -2701,7 +2701,8 @@ sub _edit_packaging_paths {
             [600, 125], wxTE_MULTILINE | wxTE_READONLY), 1, wxALL | wxEXPAND, 8);
     }
     my $help = $dlls ? 'DLLs to include explicitly'
-        : "Additional project files and folders. Paths are preserved in the package.\nThe application share/ folder is included automatically.";
+        : "Martha includes the project's share/ folder automatically. This list shows only\n"
+        . "extra files and folders you add. Each keeps its path relative to the project root.";
     $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $help), 0, wxALL, 8);
 
     my @original = @{$self->{$field} // []};
@@ -2775,6 +2776,13 @@ sub _edit_packaging_paths {
             $rescan = 1;
             $dialog->EndModal(wxID_OK);
         });
+    }
+    unless ($dlls) {
+        my $runtime_help = "The generated Makefile embeds these files in the EXE with pp --addfile.\n"
+            . "In Perl, use PAR::read_file('share/images/logo.png') to read an embedded file.\n"
+            . "If a library needs a file path, write those bytes to a temporary file first.";
+        $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $runtime_help), 0,
+            wxLEFT | wxRIGHT | wxBOTTOM, 8);
     }
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);

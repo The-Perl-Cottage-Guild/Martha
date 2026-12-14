@@ -197,6 +197,19 @@ for my $name (qw(panel_1 general_config_tab makefile_tab inno_container inno_set
     my $saved_project = File::Spec->catfile($dir, 'discard-test.wxp');
     ok($frame->_write_text_file($_, "print 1;"), "write source fixture $_") for ($old, $new);
     $frame->_use_perl_script($old);
+    {
+        no warnings 'redefine';
+        local *Wx::Dialog::ShowModal = sub {
+            my ($dialog) = @_;
+            is($dialog->GetTitle, 'Resources', 'opens Resources help');
+            my $help = join "\n", map { $_->GetLabel }
+                grep { $_->isa('Wx::StaticText') } $dialog->GetChildren;
+            like($help, qr/share\/ folder automatically.*only\s+extra files/s, 'explains the implicit share folder and the list');
+            like($help, qr/pp --addfile.*PAR::read_file.*temporary file/s, 'explains how resources are embedded and read');
+            return Wx::wxID_CANCEL();
+        };
+        $frame->edit_resources;
+    }
     ok($frame->_save_project_to_path($saved_project), 'save the existing project');
     my $before = $frame->_read_text_file($saved_project);
     $frame->{iss_app_version}->SetValue('9.8.7');
