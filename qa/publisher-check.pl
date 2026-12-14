@@ -26,9 +26,9 @@ sub check_package_layout {
     my @bad;
     my @boxes;
     my %names = map { $frame->{$_}->GetId => $_ } qw(
-        package_version package_test_source package_build package_test_exe
+        package_version package_test_source package_build package_test_exe verbose_output
         package_zip package_installer package_output_folder package_output
-        perl_script_path project_root_path project_new project_open project_save project_play
+        perl_script_path project_root_path project_new project_open project_import project_save project_play
     );
     for my $child ($tab->GetChildren) {
         my $name = $names{$child->GetId} // $child->GetLabel;
@@ -53,7 +53,7 @@ sub check_package_layout {
     return $log_height;
 }
 
-for my $name (qw(project_new project_open project_save project_play)) {
+for my $name (qw(project_new project_open project_import project_save project_play)) {
     my $button = $frame->{$name};
     ok($button->GetBitmap->IsOk, "$name shows an icon");
     is($button->GetLabel, '', "$name has no visible label");
@@ -61,6 +61,13 @@ for my $name (qw(project_new project_open project_save project_play)) {
     like($button->GetToolTip->GetTip, qr/^\Q$action\E: .+/, "$name explains the action in its tooltip");
     cmp_ok($button->GetSize->GetHeight, '>=', 40, "$name has a large click target");
 }
+my ($open_left) = $frame->{project_open}->GetPositionXY;
+my ($import_left) = $frame->{project_import}->GetPositionXY;
+my ($save_left) = $frame->{project_save}->GetPositionXY;
+ok($open_left < $import_left && $import_left < $save_left, 'Import appears between Open and Save');
+is($frame->{project_mode_choice}->GetName, 'Start up Behavior', 'startup choice has its user-facing name');
+is($frame->{project_mode_choice}->GetStringSelection, 'Hide console', 'new projects hide the console by default');
+is($frame->{project_mode_choice}->GetString(1), 'Show console', 'startup choice offers a console');
 my $save_item = $frame->{menu_save_project};
 like($save_item->GetItemLabel, qr/\tCtrl\+S$/i, 'Save Project has the Ctrl+S accelerator');
 {
@@ -79,6 +86,77 @@ like($save_item->GetItemLabel, qr/\tCtrl\+S$/i, 'Save Project has the Ctrl+S acc
     $save->();
     ok(-s $project_path, 'Save Project writes the active project');
     like($message, qr/^Saved:/, 'Save Project reports success');
+}
+{
+    no warnings 'redefine';
+    my $history = $frame->{_project_history};
+    my $prefs = File::Spec->catfile($dir, 'recent-projects.ini');
+    local *MyFrame::_recent_projects_config = sub {
+        Wx::FileConfig->new('Martha', 'PerlCommunity.org', $prefs, '', Wx::wxCONFIG_USE_LOCAL_FILE());
+    };
+    local *MyFrame::_message_box = sub {
+        return $_[1] eq 'Unsaved Project' ? Wx::wxNO() : Wx::wxOK();
+    };
+    my $recent_item = $frame->{_recent_projects_item};
+    my $file_menu = $frame->GetMenuBar->GetMenu(0);
+    my @items = grep { !$_->IsSeparator } $file_menu->GetMenuItems;
+    is($items[-2]->GetId, $recent_item->GetId, 'Recent Projects appears directly before Exit');
+    my @projects = map { File::Spec->canonpath(File::Spec->catfile($dir, "Recent $_.wxp")) } 1..7;
+    for my $path (@projects) {
+        ok($frame->_write_text_file($path, encode_json($frame->_project_state_hash($path))), 'wrote a recent project fixture');
+        $frame->_remember_project($path);
+    }
+    is($history->GetCount, 6, 'Recent Projects is capped at six');
+    is(File::Spec->canonpath($history->GetHistoryFile(0)), $projects[6], 'most recent appears first');
+    my $reloaded = Wx::FileHistory->new(6);
+    $reloaded->Load(MyFrame::_recent_projects_config());
+    is($reloaded->GetCount, 6, 'recent projects reload from preferences');
+    my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_MENU_SELECTED(), $history->GetBaseId + 1);
+    $click->SetEventObject($frame->GetMenuBar);
+    $frame->GetEventHandler->ProcessEvent($click);
+    is(File::Spec->canonpath($frame->{_project_saved_path}), $projects[5], 'the menu reopens the selected project');
+    is(File::Spec->canonpath($history->GetHistoryFile(0)), $projects[5], 'reopening moves a project to the top');
+    is($history->GetCount, 6, 'reopening does not add a duplicate');
+    $frame->_reset_project;
+}
+{
+    no warnings 'redefine';
+    my $preferences = File::Spec->catfile($dir, 'projects-default.ini');
+    local *MyFrame::_preferences_config = sub {
+        Wx::FileConfig->new('Martha', 'PerlCommunity.org', $preferences, '', Wx::wxCONFIG_USE_LOCAL_FILE());
+    };
+    is(MyFrame::_default_projects_folder(), File::Spec->catdir(Wx::StandardPaths::Get()->GetDocumentsDir, 'wxPerl'),
+        'new project and import preferences default to Documents/wxPerl');
+    my $loose = File::Spec->catfile($dir, 'Existing source.pl');
+    ok($frame->_write_text_file($loose, "print 1;\n"), 'wrote an existing source fixture');
+    $frame->_use_perl_script($loose);
+    my $choice = Wx::wxID_NO();
+    my $has_delete;
+    local *Wx::Dialog::ShowModal = sub {
+        my ($dialog) = @_;
+        die 'Unexpected exit dialog' unless $dialog->GetTitle eq 'Unsaved Project';
+        $has_delete = scalar grep { $_->isa('Wx::Button') && $_->GetId == Wx::wxID_DELETE() } $dialog->GetChildren;
+        return $choice;
+    };
+    ok($frame->_allow_exit, 'defer allows exit without saving a new project');
+    ok(!$has_delete && -f $loose, 'an existing source folder cannot be deleted from the exit dialog');
+    $frame->_reset_project;
+    my $draft = File::Spec->catdir($dir, 'Unsaved import');
+    make_path($draft);
+    my $marker = File::Spec->catfile($draft, '.martha-draft-fixture');
+    ok($frame->_write_text_file($marker, ''), 'wrote a draft ownership marker');
+    $frame->{_source_root} = $draft;
+    $frame->{_import_draft_marker} = $marker;
+    $choice = Wx::wxID_DELETE();
+    my $confirm = Wx::wxNO();
+    local *MyFrame::_message_box = sub {
+        die "Unexpected deletion dialog: $_[0]" unless $_[1] eq 'Delete Imported Folder';
+        return $confirm;
+    };
+    ok(!$frame->_allow_exit && $has_delete && -d $draft, 'declining confirmation keeps the imported folder');
+    $confirm = Wx::wxYES();
+    ok($frame->_allow_exit && !-d $draft && -f $loose, 'confirmation deletes only the Martha-created folder');
+    $frame->_reset_project;
 }
 ok(!$frame->{project_play}->IsEnabled, 'Play starts disabled');
 {
@@ -343,6 +421,18 @@ for my $name (qw(shared_libraries_button resources_button button_3 save_makefile
 }
 my $menu_bar = $frame->GetMenuBar;
 my $help_menu = $menu_bar->GetMenu($menu_bar->FindMenu('Help'));
+{
+    no warnings 'redefine';
+    my $url;
+    local *Wx::LaunchDefaultBrowser = sub { $url = shift; return 1; };
+    my $docs = $help_menu->FindItem('Online Documentation');
+    isnt($docs, Wx::wxNOT_FOUND(), 'Help offers Online Documentation');
+    my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_MENU_SELECTED(), $docs);
+    $click->SetEventObject($menu_bar);
+    $frame->GetEventHandler->ProcessEvent($click);
+    is($url, 'https://github.com/The-Perl-Cottage-Guild/Martha/blob/master/docs/wiki/Home.md',
+        'Online Documentation opens the Martha wiki home in the browser');
+}
 ok($help_menu->FindItem('Copy All Output') == Wx::wxNOT_FOUND(), 'Help omits Copy All Output');
 is($frame->{copy_output_button}->GetLabel, 'Copy All Output', 'Output keeps its Copy button');
 my (undef, $copy_top) = $frame->{copy_output_button}->GetPositionXY;
@@ -411,7 +501,7 @@ $frame->SetSize(Wx::Size->new($original_w, $original_h));
 $app->Yield;
 
 sub set_publisher {
-    my ($name, $verbose) = @_;
+    my ($name) = @_;
     no warnings 'redefine';
     local *Wx::Dialog::ShowModal = sub {
         my ($dialog) = @_;
@@ -419,32 +509,37 @@ sub set_publisher {
         my @fields = grep { $_->isa('Wx::TextCtrl') } $dialog->GetChildren;
         is(scalar @fields, 3, 'publisher is the third preferences field');
         $fields[2]->SetValue($name);
-        if (defined $verbose) {
-            my ($diagnostics) = grep { $_->isa('Wx::CheckBox') && $_->GetLabel =~ /Verbose Martha diagnostics/ }
-                $dialog->GetChildren;
-            die 'Verbose Martha diagnostics is missing from Preferences' unless $diagnostics;
-            $diagnostics->SetValue($verbose);
-        }
         return Wx::wxID_OK();
     };
     $frame->show_preferences(undef);
+}
+
+sub set_verbose_output {
+    my ($enabled) = @_;
+    my $checkbox = $frame->{verbose_output};
+    $checkbox->SetValue($enabled);
+    my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_CHECKBOX_CLICKED(), $checkbox->GetId);
+    $click->SetEventObject($checkbox);
+    $checkbox->GetEventHandler->ProcessEvent($click);
 }
 
 my $release = App::Martha::release_label();
 for my $pane (qw(txt_cmd_io package_output)) {
     like($frame->{$pane}->GetValue, qr/\A\Q$release\E\r?\n/, "$pane includes the exact Martha release");
 }
-ok(!$frame->{_verbose_diagnostics}, 'verbose diagnostics start off');
+ok(!$frame->{verbose_output}->GetValue, 'verbose output starts off');
 my $fixture = "$release\nVersioned fixture";
 is(MyFrame::_versioned_output($fixture), $fixture, 'copying versioned text does not repeat the header');
 $frame->_diagnostic('Silent fixture');
 unlike($frame->{txt_cmd_io}->GetValue, qr/Silent fixture/, 'diagnostics are quiet by default');
-set_publisher('', 1);
+set_verbose_output(1);
 is(MyFrame::_preferences_config()->Read('VerboseDiagnostics', '0'), '1', 'verbose preference is saved');
 $frame->_diagnostic('Detailed fixture', path => 'C:/Perl/bin/perl.exe');
 like($frame->{txt_cmd_io}->GetValue, qr/\[diagnostics \Q$release\E [^]]+\] Detailed fixture \{"path":"C:\/Perl\/bin\/perl\.exe"\}/,
     'verbose diagnostic includes version, time, event and detail');
-set_publisher('', 0);
+like($frame->{package_output}->GetValue, qr/Detailed fixture/, 'verbose output reaches the main output box too');
+set_verbose_output(0);
+is(MyFrame::_preferences_config()->Read('VerboseDiagnostics', '1'), '0', 'turning off verbose output is saved');
 $frame->_diagnostic('Disabled fixture');
 unlike($frame->{txt_cmd_io}->GetValue, qr/Disabled fixture/, 'turning off verbose diagnostics takes effect immediately');
 

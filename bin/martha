@@ -759,9 +759,15 @@ sub new {
         inno_setup_tab branding_tab
     )};
     $self->{menu_save_project}->SetItemLabel("Save Project\tCtrl+S");
+    $self->_init_recent_projects();
     $self->_bind_package_actions();
     $self->_add_makefile_shortcuts();
     _rose_window($self);
+    my $help = $self->{frame_menubar}->GetMenu($self->{frame_menubar}->FindMenu('Help'));
+    my $documentation = $help->InsertString(0, wxID_ANY, 'Online Documentation', 'Open the Martha wiki');
+    Wx::Event::EVT_MENU($self, $documentation->GetId, sub {
+        Wx::LaunchDefaultBrowser('https://github.com/The-Perl-Cottage-Guild/Martha/blob/master/docs/wiki/Home.md');
+    });
     $self->_install_inno_license_menu();
     $self->{iss_app_publisher}->SetToolTip(
         'Leave blank to use the default publisher from Config > Preferences.'
@@ -769,7 +775,7 @@ sub new {
     $self->{_saved_project_settings} = $self->_project_settings_signature();
     Wx::Event::EVT_CLOSE($self, sub {
         my ($win, $evt) = @_;
-        if (!$evt->CanVeto || $win->_allow_project_change()) {
+        if (!$evt->CanVeto || $win->_allow_exit()) {
             $evt->Skip;
         } else {
             $evt->Veto;
@@ -860,7 +866,10 @@ sub _bind_package_actions {
         ['project_open', 'Open Project', 'wxART_FILE_OPEN',
             'Open Project: Load a saved Martha project (.wxp) and its packaging settings.',
             sub { $self->load_project_file() }],
-        ['project_save', 'Save Project', 'wxART_FILE_SAVE',
+        ['project_import', 'Import Project Source', \&_import_bitmap,
+            'Import Project Source: Copy a folder or unpack an archive into a new Martha project.',
+            sub { $self->import_project_source() }],
+        ['project_save', 'Save Project', \&_floppy_bitmap,
             'Save Project: Save the current packaging settings to a Martha project (.wxp).',
             sub { $self->save_project_file() }],
         ['project_play', 'Play', undef,
@@ -876,7 +885,7 @@ sub _bind_package_actions {
     }
     my $config = Wx::BoxSizer->new(wxHORIZONTAL);
     for my $field (['project_environment_choice', 'Perl environment', 240],
-                   ['project_mode_choice', 'Build configuration', 150]) {
+                   ['project_mode_choice', 'Start up Behavior', 150]) {
         my ($key, $label, $width) = @$field;
         my $control = Wx::Choice->new($self->{general_config_tab}, wxID_ANY, wxDefaultPosition, [$width, -1], []);
         $control->SetName($label);
@@ -885,7 +894,8 @@ sub _bind_package_actions {
             0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 6);
         $config->Add($control, 0, wxRIGHT, 14);
     }
-    $self->{project_mode_choice}->SetItems(['Release', 'Console diagnostics']);
+    $self->{project_mode_choice}->SetItems(['Hide console', 'Show console']);
+    $self->{project_mode_choice}->SetToolTip('Choose whether the built executable starts with a console.');
     $self->{general_config_sizer}->Insert(1, $config, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
     Wx::Event::EVT_CHOICE($self, $self->{project_environment_choice}, sub {
         my $index = $self->{project_environment_choice}->GetSelection;
@@ -897,6 +907,14 @@ sub _bind_package_actions {
     });
     $self->_refresh_environment_selector();
     $self->_refresh_play_button();
+    my $verbose = $self->{verbose_output} = Wx::CheckBox->new($self->{general_config_tab}, wxID_ANY, 'Verbose output');
+    $verbose->SetValue($self->{_verbose_diagnostics});
+    $verbose->SetToolTip('Show detailed diagnostics in all output windows. This preference is saved.');
+    my $output_row = $self->{general_config_sizer}->GetItemCount - 1;
+    $self->{general_config_sizer}->Insert($output_row, $verbose, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    Wx::Event::EVT_CHECKBOX($self, $verbose->GetId, sub {
+        $self->_set_verbose_output($verbose->GetValue);
+    });
     $self->{general_config_tab}->Layout();
 
     my $version = $self->{package_version};
@@ -944,8 +962,8 @@ sub _style_icon_button {
     my ($button, $name, $art, $tooltip) = @_;
     my $scale = $button->can('GetDPIScaleFactor') ? $button->GetDPIScaleFactor : 1;
     my $size = Wx::Size->new(int(24 * $scale), int(24 * $scale));
-    my $bitmap = defined $art
-        ? Wx::ArtProvider::GetBitmap($art, 'wxART_BUTTON', $size)
+    my $bitmap = ref($art) eq 'CODE' ? $art->($size->GetWidth)
+        : defined $art ? Wx::ArtProvider::GetBitmap($art, 'wxART_BUTTON', $size)
         : _play_bitmap($size->GetWidth);
     $button->SetName($name);
     $button->SetToolTip($tooltip);
@@ -968,7 +986,7 @@ sub _add_makefile_shortcuts {
     for my $action (
         ['button_3', 'Generate Makefile', 'wxART_LIST_VIEW',
             'Generate Makefile: Scan for DLLs and prepare the Makefile for review.'],
-        ['save_makefile_button', 'Save Makefile', 'wxART_GO_DOWN',
+        ['save_makefile_button', 'Save Makefile', \&_floppy_bitmap,
             'Save Makefile: Write the generated Makefile to disk.'],
         ['load_makefile', 'Load Makefile', 'wxART_FILE_OPEN',
             'Load Makefile: Open an existing Makefile and read its build settings.'],
@@ -1020,6 +1038,66 @@ sub _play_bitmap {
             my $inside = $x >= $size / 4 && $x + 2 * abs($y - ($size - 1) / 2) < $size * 7 / 8;
             $image->SetRGB($x, $y, 0, 135, 75);
             push @alpha, $inside ? 255 : 0;
+        }
+    }
+    $image->SetAlpha(pack('C*', @alpha));
+    return Wx::Bitmap->new($image);
+}
+
+sub _import_bitmap {
+    my ($size) = @_;
+    return _toolbar_bitmap($size, {B => [24, 91, 163], O => [136, 88, 23], F => [247, 189, 81], L => [255, 223, 151]}, qw(
+        ................
+        .......BB.......
+        .......BB.......
+        .......BB.......
+        .....BBBBBB.....
+        ......BBBB......
+        .......BB.......
+        ..OOO...........
+        ..OFFOOOOOOOOO..
+        ..OFLLLLLLLLFO..
+        ..OFFFFFFFFFFO..
+        ..OFFFFFFFFFFO..
+        ..OFFFFFFFFFFO..
+        ..OOOOOOOOOOOO..
+        ................
+        ................
+    ));
+}
+
+sub _floppy_bitmap {
+    my ($size) = @_;
+    return _toolbar_bitmap($size, {D => [25, 57, 89], M => [178, 195, 208], W => [245, 247, 249], L => [128, 153, 178]}, qw(
+        ................
+        ..DDDDDDDDDD....
+        ..DMMMMDMMDDD...
+        ..DMMMMDMMDDDD..
+        ..DMMMMDMMDDDD..
+        ..DMMMMMMMDDDD..
+        ..DDDDDDDDDDDD..
+        ..DDWWWWWWWWDD..
+        ..DDWWWWWWWWDD..
+        ..DDWLLLLLLWDD..
+        ..DDWWWWWWWWDD..
+        ..DDWWWWWWWWDD..
+        ..DDWWWWWWWWDD..
+        ..DDDDDDDDDDDD..
+        ................
+        ................
+    ));
+}
+
+sub _toolbar_bitmap {
+    my ($size, $palette, @rows) = @_;
+    my $image = Wx::Image->new($size, $size);
+    my @alpha;
+    for my $y (0 .. $size - 1) {
+        my $row = $rows[int($y * @rows / $size)];
+        for my $x (0 .. $size - 1) {
+            my $colour = $palette->{substr($row, int($x * length($row) / $size), 1)};
+            $image->SetRGB($x, $y, @{$colour // [0, 0, 0]});
+            push @alpha, $colour ? 255 : 0;
         }
     }
     $image->SetAlpha(pack('C*', @alpha));
@@ -1208,6 +1286,19 @@ sub _diagnostic_environment {
         wxperl => $env->{wxVersion} // $observed->{wxVersion},
         dll_search_dirs => $env->{dllSearchDirs} // [],
         tools => { map { $_ => $tools->{$_} } grep { defined $tools->{$_} } qw(gcc gmake pp pp_autolink wxpar cpanm objdump) });
+}
+
+sub _set_verbose_output {
+    my ($self, $enabled) = @_;
+    my $config = _preferences_config();
+    $config->Write('VerboseDiagnostics', $enabled ? '1' : '0');
+    unless ($config->Flush) {
+        $self->{verbose_output}->SetValue($self->{_verbose_diagnostics});
+        _message_box('Martha could not save your output preference.', 'Verbose output', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    $self->{_verbose_diagnostics} = $enabled ? 1 : 0;
+    $self->_diagnostic('Enabled verbose output', perl => $^X, perl_version => "$^V", wxperl => $Wx::VERSION, os => $^O);
 }
 
 sub _change_control_value {
@@ -1513,6 +1604,8 @@ sub _drain_worker_queue {
                 } else {
                     $self->{_dll_report} = $msg->{dlls};
                     if ($operation eq 'find') {
+                        my $count = scalar @{$self->{_dll_report} // []};
+                        $self->_append_io("[build] Found $count DLL(s). See Shared Libraries for the list.\n");
                         $self->SetStatusText('DLL scan complete. See Shared Libraries or build output.');
                     } else {
                         $self->{_pending_makefile} = $msg->{makefile};
@@ -2303,16 +2396,23 @@ sub _iss_preview_text {
 }
 
 sub _write_text_file {
-    my ($self, $path, $text) = @_;
+    my ($self, $path, $text, $exclusive) = @_;
     return 0 if !_trim($path);
 
-    if (open(my $fh, '>', $path)) {
-        binmode($fh);
-        my $written = print {$fh} ($text // '');
-        my $closed = close $fh;
-        return $written && $closed;
+    my $fh;
+    if ($exclusive) {
+        require Fcntl;
+        sysopen($fh, $path, Fcntl::O_WRONLY() | Fcntl::O_CREAT() | Fcntl::O_EXCL()) or return 0;
+    } else {
+        open($fh, '>', $path) or return 0;
     }
-    return 0;
+    my $written = binmode($fh) && print {$fh} ($text // '');
+    my $closed = close $fh;
+    if ($exclusive && (!$written || !$closed)) {
+        local $!;
+        unlink $path;
+    }
+    return $written && $closed;
 }
 
 sub _read_text_file {
@@ -2516,6 +2616,7 @@ sub _project_default_name {
 
     my $saved = _trim($self->{_project_saved_path});
     return File::Basename::basename($saved) if $saved;
+    return $self->{_import_project_name} if $self->{_import_project_name};
 
     my $script = _trim($self->{perl_script_path}->GetValue);
     if ($script) {
@@ -2632,7 +2733,7 @@ sub _switch_build_mode {
     $self->{_review_installer_preview} ||= length(_trim($self->_iss_preview_text())) > 0;
     $self->_show_pcdem_environment();
     $self->_sync_derived_fields();
-    $self->_append_io("[build] Configuration: " . ($mode eq 'console' ? 'Console diagnostics' : 'Release') . "\n");
+    $self->_append_io("[build] Start up Behavior: " . ($mode eq 'console' ? 'Show console' : 'Hide console') . "\n");
 }
 
 sub _project_state_hash {
@@ -2691,6 +2792,7 @@ sub _project_state_hash {
 
 sub _apply_project_state {
     my ($self, $data, $path) = @_;
+    $self->_finish_import_draft();
 
     $data ||= {};
     require App::Martha::Profiles;
@@ -2881,8 +2983,81 @@ sub _allow_project_change {
     return $answer == wxYES && $self->save_project_file();
 }
 
+sub _allow_exit {
+    my ($self) = @_;
+    return $self->_allow_project_change() if $self->{_build_in_progress} || $self->{_installer_build_in_progress}
+        || -f ($self->{_project_saved_path} // '')
+        || (!length($self->{perl_script_path}->GetValue) && !length($self->{_source_root} // ''));
+
+    my $draft = $self->{_import_draft_marker};
+    my $can_delete = $draft && -f $draft;
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Unsaved Project'));
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $label = Wx::StaticText->new($dialog, wxID_ANY,
+        "Save the packaging settings before exiting?\nDefer leaves your files in place and exits without saving the settings.");
+    $label->Wrap(480);
+    $layout->Add($label, 0, wxALL | wxEXPAND, 12);
+    my $buttons = Wx::BoxSizer->new(wxHORIZONTAL);
+    for my $action ([wxID_SAVEAS, 'Save As...'], [wxID_NO, 'Defer'],
+            ($can_delete ? ([wxID_DELETE, 'Delete Folder...']) : ()), [wxID_CANCEL, 'Cancel']) {
+        my ($id, $caption) = @$action;
+        my $button = Wx::Button->new($dialog, $id, $caption);
+        $buttons->Add($button, 0, wxLEFT, 6);
+        Wx::Event::EVT_BUTTON($dialog, $id, sub { $dialog->EndModal($id); });
+        $button->SetDefault if $id == wxID_SAVEAS;
+    }
+    $layout->Add($buttons, 0, wxALL | wxALIGN_RIGHT, 8);
+    $dialog->SetSizerAndFit($layout);
+    my $choice = $dialog->ShowModal;
+    $dialog->Destroy;
+    return $self->save_project_file_as() if $choice == wxID_SAVEAS;
+    return $self->_delete_import_draft() if $choice == wxID_DELETE && $can_delete;
+    return 0 unless $choice == wxID_NO;
+    $self->_finish_import_draft();
+    return 1;
+}
+
+sub _finish_import_draft {
+    my ($self) = @_;
+    my $marker = delete $self->{_import_draft_marker};
+    unlink $marker if $marker;
+    delete $self->{_import_project_name};
+}
+
+sub _delete_import_draft {
+    my ($self) = @_;
+    my $marker = $self->{_import_draft_marker} or return 0;
+    my $root = File::Basename::dirname($marker);
+    return 0 unless -f $marker && File::Spec->canonpath($root) eq File::Spec->canonpath($self->{_source_root} // '');
+    return 0 unless _message_box("Permanently delete this imported working folder and everything in it?\n\n$root",
+        'Delete Imported Folder', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self, 'Delete Folder', 'Keep Folder') == wxYES;
+
+    my $deleted = eval {
+        require App::Martha::SourceImport;
+        require File::Find;
+        require File::Path;
+        # Refuse to traverse any link or junction added after the import.
+        File::Find::find({ no_chdir => 1, wanted => sub {
+            App::Martha::SourceImport::_check_link($_);
+        } }, $root);
+        die "Could not verify the folder created by Martha.\n" unless -f $marker;
+        File::Path::remove_tree($root, {safe => 1, error => \my $errors});
+        if (@$errors || -e $root) {
+            my $details = join('', map { my ($path, $error) = %$_; "$path: $error\n" } @$errors);
+            die $details || "Could not remove $root.\n";
+        }
+        1;
+    };
+    if (!$deleted) {
+        _message_box("Could not delete the imported folder:\n$@", 'Delete Imported Folder', wxOK | wxICON_ERROR, $self);
+        return 0;
+    }
+    $self->_finish_import_draft();
+    return 1;
+}
+
 sub _save_project_to_path {
-    my ($self, $path) = @_;
+    my ($self, $path, $exclusive) = @_;
     $path = _trim($path);
     return 0 if !$path;
 
@@ -2892,11 +3067,66 @@ sub _save_project_to_path {
     my $json = JSON::PP->new->ascii->pretty->canonical->encode(
         $self->_project_state_hash($path)
     );
-    return 0 if !$self->_write_text_file($path, $json);
+    return 0 if !$self->_write_text_file($path, $json, $exclusive);
 
+    $self->_finish_import_draft();
     $self->{_project_saved_path} = $path;
     $self->{_saved_project_settings} = $self->_project_settings_signature();
+    $self->_remember_project($path);
     return 1;
+}
+
+sub _init_recent_projects {
+    my ($self) = @_;
+    require Wx::DocView;
+    my $bar = $self->GetMenuBar;
+    my $file = $bar->GetMenu($bar->FindMenu('File'));
+    my $recent = Wx::Menu->new();
+    my $exit = $file->GetMenuItemCount - 1;
+    $file->InsertSeparator($exit++);
+    $self->{_recent_projects_item} = $file->InsertSubMenu($exit++, wxID_ANY, 'Recent Projects', $recent);
+    $file->InsertSeparator($exit);
+
+    my $history = $self->{_project_history} = Wx::FileHistory->new(6);
+    $history->Load(_recent_projects_config());
+    $history->UseMenu($recent);
+    $history->AddFilesToMenu();
+    $self->{_recent_projects_item}->Enable($history->GetCount > 0);
+    for my $index (0 .. $history->GetMaxFiles - 1) {
+        Wx::Event::EVT_MENU($self, $history->GetBaseId + $index, sub {
+            return if $index >= $history->GetCount;
+            my $path = $history->GetHistoryFile($index);
+            if (!-f $path) {
+                $history->RemoveFileFromHistory($index);
+                $self->_save_recent_projects();
+                _message_box("This project is unavailable and was removed from Recent Projects:\n$path",
+                    'Recent Projects', wxOK | wxICON_INFORMATION, $self);
+                return;
+            }
+            $self->_open_project_from_path($path);
+        });
+    }
+}
+
+sub _recent_projects_config {
+    my $config = _preferences_config();
+    $config->SetPath('/RecentProjects');
+    return $config;
+}
+
+sub _remember_project {
+    my ($self, $path) = @_;
+    $self->{_project_history}->AddFileToHistory(File::Spec->canonpath(File::Spec->rel2abs($path)));
+    $self->_save_recent_projects();
+}
+
+sub _save_recent_projects {
+    my ($self) = @_;
+    my $history = $self->{_project_history};
+    my $config = _recent_projects_config();
+    $history->Save($config);
+    $self->_append_io("[project] Could not save the recent projects list.\n") unless $config->Flush;
+    $self->{_recent_projects_item}->Enable($history->GetCount > 0);
 }
 
 sub DoQuit {
@@ -3434,7 +3664,7 @@ sub _check_project_dependencies {
     unless ($after_install) {
         $self->_append_io("\n=== Project Dependencies ===\n$message\n");
         $self->_append_io($result->{log}) if length $result->{log};
-        for my $check (@checks) {
+        for my $check ($self->{_verbose_diagnostics} ? @checks : @blocked) {
             $self->_append_io("  $check->{module} ($check->{required}) - " . _dependency_state_label($check->{state})
                 . (defined $check->{version} ? " [$check->{version}]" : '') . "\n");
             $self->_append_io($check->{detail} . "\n") if $check->{detail};
@@ -3488,10 +3718,8 @@ sub _check_project_dependencies {
         $list->SetSizer($items);
         $layout->Add($list, 1, wxALL | wxEXPAND, 10);
 
-        my $verbose = Wx::CheckBox->new($dialog, wxID_ANY, 'Verbose output (--verbose)');
-        $verbose->SetValue(1);
         my $notest = Wx::CheckBox->new($dialog, wxID_ANY, 'Skip distribution tests (--notest)');
-        $layout->Add($_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10) for ($verbose, $notest);
+        $layout->Add($notest, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10);
 
         $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 10);
         my $build = $dialog->FindWindow(wxID_OK);
@@ -3520,7 +3748,7 @@ sub _check_project_dependencies {
         while ($dialog->ShowModal == wxID_OK) {
             my @selected = $selected->();
             next unless @selected;
-            my %options = (verbose => $verbose->GetValue, notest => $notest->GetValue);
+            my %options = (notest => $notest->GetValue);
             $dialog->Destroy;
             my $after = $self->_install_project_dependencies($env, \%options, @packages[@selected]);
             return $after ? $self->_check_project_dependencies(-1, $after) : scalar(@blocked) == 0;
@@ -3536,6 +3764,7 @@ sub _check_project_dependencies {
 sub _install_project_dependencies {
     require App::Martha::Dependencies;
     my ($self, $env, $options, @checks) = @_;
+    $options = {%$options, verbose => $self->{_verbose_diagnostics} ? 1 : 0};
     my $optional = delete $options->{optional_tool};
     my @modules = map { $_->{module} } @checks;
     my $script = ($env->{tools} || {})->{cpanm} // File::Spec->catfile(File::Basename::dirname($env->{perl}), 'cpanm');
@@ -3736,8 +3965,17 @@ sub _preferences_config {
 
 sub _default_projects_folder {
     my $config = _preferences_config();
-    my $home = $ENV{USERPROFILE} || $ENV{HOME} || Wx::StandardPaths::Get()->GetDocumentsDir;
-    return $config->Read('ProjectsFolder', File::Spec->catdir($home, 'wxPerl'));
+    my $documents = Wx::StandardPaths::Get()->GetDocumentsDir;
+    return $config->Read('ProjectsFolder', File::Spec->catdir($documents, 'wxPerl'));
+}
+
+sub _prepare_projects_folder {
+    my $folder = _default_projects_folder();
+    unless (-d $folder) {
+        require File::Path;
+        eval { File::Path::make_path($folder) };
+    }
+    return -d $folder ? $folder : Wx::StandardPaths::Get()->GetDocumentsDir;
 }
 
 sub import_project_source {
@@ -3756,6 +3994,7 @@ sub import_project_source {
         ['SourceForge SVN page, HTTPS archive URL, local archive, or folder', ''],
         ['Projects folder', $initial_parent],
         ['Project folder name', ''],
+        ['Project file name (.wxp)', ''],
     ) {
         my ($label, $initial) = @$field;
         $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $label), 0, wxALL, 8);
@@ -3805,6 +4044,7 @@ sub import_project_source {
     $import->SetLabel('Import');
     $import->SetDefault;
     my $custom_name = 0;
+    my $custom_project_file = 0;
     $update_destination = sub {
         my ($source, $parent, $name) = map { _trim($_->GetValue) } @fields;
         my $tree = App::Martha::SourceImport::sourceforge_tree($source);
@@ -3813,6 +4053,7 @@ sub import_project_source {
             $name = App::Martha::SourceImport::suggested_name($source);
             $fields[2]->ChangeValue($name);
         }
+        $fields[3]->ChangeValue(length($name) ? "$name.wxp" : '') unless $custom_project_file;
         $destination->ChangeValue(length($parent) && length($name)
             ? File::Spec->catdir($parent, $name) : '');
     };
@@ -3821,10 +4062,14 @@ sub import_project_source {
         $custom_name = length(_trim($fields[2]->GetValue)) > 0;
         $update_destination->();
     });
+    Wx::Event::EVT_TEXT($dialog, $fields[3]->GetId, sub {
+        $custom_project_file = length(_trim($fields[3]->GetValue)) > 0;
+        $update_destination->();
+    });
     $update_destination->();
     $fields[0]->SetFocus;
     IMPORT: while ($dialog->ShowModal == wxID_OK) {
-        my ($input, $parent, $name) = map { _trim($_->GetValue) } @fields;
+        my ($input, $parent, $name, $filename) = map { _trim($_->GetValue) } @fields;
         my $source_folder = -d $input;
         unless ($input =~ m{\Ahttps://}i || -f $input || $source_folder) {
             _message_box('Paste a SourceForge SVN page or HTTPS archive URL, or choose a local archive or folder.',
@@ -3843,29 +4088,49 @@ sub import_project_source {
                 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
             next IMPORT;
         }
+        my $stem = $filename;
+        $stem =~ s/\.wxp\z//i;
+        my $valid_project = eval { App::Martha::SourceImport::_member_path($target, $stem) };
+        if (!$valid_project || $stem =~ m{/} || $stem eq '.') {
+            _message_box('Enter a valid file name for the Martha project.', 'Import Project Source',
+                wxOK | wxICON_ERROR, $dialog);
+            next IMPORT;
+        }
         if ($source_folder && !eval { App::Martha::SourceImport::check_folder_destination($input, $parent); 1 }) {
             _message_box($@, 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+            next IMPORT;
+        }
+        my $progress_text = 'Preparing the destination and source files...';
+        $self->SetStatusText('Importing project source...');
+        my $progress = _rose_window(Wx::ProgressDialog->new('Importing Project Source', $progress_text,
+            100, $self, wxPD_APP_MODAL | wxPD_CAN_ABORT | wxPD_ELAPSED_TIME));
+        unless ($progress->Pulse()) {
+            $progress->Destroy;
+            $self->SetStatusText('Project import canceled.');
             next IMPORT;
         }
         if (!-d $parent) {
             require File::Path;
             eval { File::Path::make_path($parent); 1 };
             unless (-d $parent) {
-                _message_box("Cannot create the projects folder:\n$parent\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+                my $error = $@;
+                $progress->Destroy;
+                $self->SetStatusText('Could not prepare the projects folder.');
+                _message_box("Cannot create the projects folder:\n$parent\n$error", 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
                 next IMPORT;
             }
         }
 
         my $staging = eval { File::Temp->newdir('.martha-import-XXXXXX', DIR => $parent, CLEANUP => 0) };
         if (!$staging) {
-            _message_box("Cannot create a staging folder:\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+            my $error = $@;
+            $progress->Destroy;
+            $self->SetStatusText('Could not prepare the import.');
+            _message_box("Cannot create a staging folder:\n$error", 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
             next IMPORT;
         }
-        my $progress_text = $source_folder ? 'Copying the source folder...' : 'Downloading or reading the archive...';
         my $source_kind = $source_folder ? 'folder' : -f $input ? 'archive' : 'URL';
         $self->_diagnostic('Import started', source_kind => $source_kind, destination => $target, staging => "$staging");
-        my $progress = _rose_window(Wx::ProgressDialog->new('Import Project Source', $progress_text,
-            100, $self, wxPD_APP_MODAL | wxPD_CAN_ABORT));
         my $cancel = Thread::Queue->new();
         my $messages = Thread::Queue->new();
         my $worker = eval { threads->create(sub {
@@ -3880,13 +4145,20 @@ sub import_project_source {
         $staging->unlink_on_destroy(1);
         if (!$worker) {
             $progress->Destroy;
-            _message_box("Unable to start import:\n$worker_error", 'Import Project Source', wxOK | wxICON_ERROR, $self);
+            $self->SetStatusText('Could not start the import.');
+            _message_box("Unable to start import:\n$worker_error", 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
             next IMPORT;
         }
         until ($worker->is_joinable) {
-            $progress_text = $messages->dequeue_nb while $messages->pending;
-            if (!$cancel->pending && !$progress->Pulse($progress_text)) {
+            my $next;
+            $next = $messages->dequeue_nb while $messages->pending;
+            if (defined $next && !$cancel->pending && $next ne $progress_text) {
+                $progress_text = $next;
+                $self->SetStatusText($next);
+            }
+            if (!$progress->Pulse($cancel->pending ? 'Canceling import...' : $progress_text) && !$cancel->pending) {
                 $cancel->enqueue(1);
+                $self->SetStatusText('Canceling project import...');
             }
             select undef, undef, undef, 0.08;
         }
@@ -3894,8 +4166,12 @@ sub import_project_source {
         $progress->Destroy;
         $self->_diagnostic('Import staged', canceled => $cancel->pending ? 1 : 0,
             programs => $result->{programs}, archive_sha256 => $result->{sha256});
-        next IMPORT if $cancel->pending;
+        if ($cancel->pending) {
+            $self->SetStatusText('Project import canceled.');
+            next IMPORT;
+        }
         if ($result->{error}) {
+            $self->SetStatusText('Could not import project source.');
             my $tree = App::Martha::SourceImport::sourceforge_tree($input);
             $custom_name = 1 if $tree;
             my $hint = $tree
@@ -3907,6 +4183,7 @@ sub import_project_source {
         my @programs = @{$result->{programs}};
         my $entry = @programs == 1 ? $programs[0] : '';
         if (@programs > 1) {
+            $self->SetStatusText('Choose which Perl program to package.');
             my @choices = (@programs, 'Choose a different file later');
             my $program = _rose_window(Wx::SingleChoiceDialog->new($self, 'Choose the program to package',
                 'Import Project Source', \@choices));
@@ -3914,12 +4191,21 @@ sub import_project_source {
             $picked = $program->ShowModal == wxID_OK;
             my $selection = $program->GetSelection;
             $program->Destroy;
-            next IMPORT unless $picked;
+            unless ($picked) {
+                $self->SetStatusText('Project import canceled.');
+                next IMPORT;
+            }
             $entry = $choices[$selection] if $selection >= 0 && $selection < $#choices;
         }
 
-        next IMPORT unless $self->_allow_project_change();
+        unless ($self->_allow_project_change()) {
+            $self->SetStatusText('Project import canceled.');
+            next IMPORT;
+        }
+        $self->SetStatusText('Opening the imported project...');
+        $self->GetStatusBar->Update;
         if (-e $target || -l $target || !rename($result->{root}, $target)) {
+            $self->SetStatusText('Could not create the new project folder.');
             _message_box("Cannot create the new project folder:\n$target", 'Import Project Source', wxOK | wxICON_ERROR, $self);
             next IMPORT;
         }
@@ -3929,6 +4215,11 @@ sub import_project_source {
         $self->{_pcdem_environment_id} = $environment;
         $self->_show_pcdem_environment();
         $self->{_source_root} = $target;
+        my $marker = eval { File::Temp->new(TEMPLATE => '.martha-draft-XXXXXX', DIR => $target, UNLINK => 0) };
+        if ($marker) {
+            close $marker;
+            $self->{_import_draft_marker} = "$marker";
+        }
         $self->{_source_origin} = { location => $input };
         $self->{_source_origin}{sha256} = $result->{sha256} if defined $result->{sha256};
         if (length $entry) {
@@ -3939,18 +4230,26 @@ sub import_project_source {
         }
         $self->_sync_derived_fields();
 
-        my $project = File::Spec->catfile($target, 'martha-project.wxp');
-        my $number = 1;
-        while (-e $project) {
-            $project = File::Spec->catfile($target, 'martha-project-' . $number++ . '.wxp');
+        my $project = File::Spec->catfile($target, "$stem.wxp");
+        my $number = 2;
+        while (-e $project || -l $project) {
+            $project = File::Spec->catfile($target, "$stem-" . $number++ . '.wxp');
         }
-        if ($self->_save_project_to_path($project)) {
+        $self->{_import_project_name} = File::Basename::basename($project);
+        if ($self->_save_project_to_path($project, 1)) {
             $self->_append_io("[project] Imported source into $target\n[project] Saved: $project\n");
         } else {
             _message_box("Source imported into $target. Use File > Save Project As to save Martha's settings.",
                 'Import Project Source', wxOK | wxICON_INFORMATION, $self);
         }
-        $self->_check_project_dependencies(-1) if length $entry;
+        my $status = "Imported $name.";
+        if (length $entry) {
+            $self->SetStatusText("$status Checking dependencies...");
+            $status .= ' See Review Dependencies.' unless $self->_check_project_dependencies(-1);
+        } else {
+            $status .= ' Choose a Perl source to continue.';
+        }
+        $self->SetStatusText($status);
         last IMPORT;
     }
     $dialog->Destroy;
@@ -3966,11 +4265,11 @@ sub select_perl_script {
 }
 
 sub _choose_perl_script {
-    my ($self) = @_;
+    my ($self, $directory) = @_;
     my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         "Select Perl Script",
-        $self->{_source_root} // '',
+        $directory // $self->{_source_root} // '',
         '',
         join('|',
             "Perl source files (*.pl, *.pm, or extensionless)", "*",
@@ -4173,8 +4472,7 @@ sub _launch_project_exe {
     threads->create(sub {
         my ($path, $dir, $qref, $verbose) = @_;
         my $exit = 0;
-        $qref->enqueue("[worker] current directory: $dir\n");
-        $qref->enqueue("[worker] starting: $path\n");
+        $qref->enqueue("[worker] current directory: $dir\n") if $verbose;
 
         # The wrapper passes the executable directly to the OS and combines
         # both streams for the existing output pane.
@@ -4425,20 +4723,19 @@ sub run_makefile_file {
     $self->_refresh_run_makefile_button_state();
     $self->_append_io("\n=== Running Makefile ===\n");
     $self->_append_io("[makefile] Saved path: $makefile_path\n");
-    $self->_append_io("[makefile] cd $make_dir\n");
-    $self->_append_io("[makefile] gmake --trace -f \"$makefile_path\" all\n\n");
     $self->_diagnostic_environment('Run Makefile', $pcdem, cwd => $make_dir, makefile => $makefile_path,
         source_digest => $source_digest);
 
     my $q = $self->{_q};
 
     threads->create(sub {
-        my ($dir, $qref, $env, $makefile, $make_arg, $exe, $source, $environment_id, $source_digest) = @_;
+        my ($dir, $qref, $env, $makefile, $make_arg, $exe, $source, $environment_id, $source_digest, $verbose) = @_;
 
         my $exit = 0;
-        $qref->enqueue("[worker] current directory: $dir\n");
-        my $command = $env ? _pcdem_command($env, 'gmake', '-C', $dir, '--trace', '-f', $makefile, 'all')
-            : 'gmake -C ' . _pcdem_arg($dir) . ' --trace -f ' . $make_arg . ' all';
+        my $output = $verbose ? '--trace' : '--silent';
+        my $command = $env ? _pcdem_command($env, 'gmake', '-C', $dir, $output, '-f', $makefile, 'all')
+            : 'gmake -C ' . _pcdem_arg($dir) . " $output -f " . $make_arg . ' all';
+        $qref->enqueue(_diagnostic_line('Make command', command => $command, cwd => $dir)) if $verbose;
         if (open(my $fh, "$command 2>&1 |")) {
             while (my $line = <$fh>) {
                 $qref->enqueue($line);
@@ -4454,7 +4751,8 @@ sub run_makefile_file {
             source => $source, environment_id => $environment_id, source_digest => $source_digest });
         return;
     }, $make_dir, $q, $pcdem, $makefile_path, $make_arg, $self->_built_exe_path(),
-        $self->{perl_script_path}->GetValue, $self->_active_environment_key(), $source_digest)->detach();
+        $self->{perl_script_path}->GetValue, $self->_active_environment_key(), $source_digest,
+        $self->{_verbose_diagnostics})->detach();
 }
 
 sub find_project_dlls {
@@ -4684,19 +4982,21 @@ sub _scan_project {
         my ($find_only, $script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, $module_dlls, $source_digest, $console, $verbose, @source_options) = @_;
         my $trace = $verbose ? sub { $qref->enqueue(_diagnostic_line(@_)); } : undef;
 
-        $qref->enqueue("[worker] thread started\n\n");
+        $qref->enqueue("[worker] thread started\n\n") if $verbose;
 
         my $dll_dir = _trim($ui_cbin);
         local $ENV{PATH} = $ENV{PATH};
         if (!$env && $dll_dir && -d $dll_dir) {
             $ENV{PATH} = $dll_dir . ';' . ($ENV{PATH} // '');
-            $qref->enqueue("[worker] DLL search directory added to PATH: $dll_dir\n");
+            $qref->enqueue("[worker] DLL search directory added to PATH: $dll_dir\n") if $verbose;
         }
 
         my $pp_command = $env ? _pcdem_command($env, 'pp', '--version') : 'pp --version';
         my $pp_ver = `$pp_command 2>&1`;
         my $pp_rc  = $? >> 8;
-        $qref->enqueue("[worker] pp --version rc=$pp_rc\n$pp_ver");
+        if ($verbose || $pp_rc != 0) {
+            $qref->enqueue("[worker] pp --version rc=$pp_rc\n$pp_ver");
+        }
 
         if ($pp_rc != 0) {
             $qref->enqueue("[worker][error] 'pp' failed. Is PAR::Packer installed and on PATH?\n");
@@ -4732,7 +5032,9 @@ sub _scan_project {
         my %wx_seen;
         my @explicit_wx_paths = grep { !$wx_seen{lc $_}++ } @$paths, @toolkit;
         push @cmd, map { ('--link', $_) } @explicit_wx_paths;
-        $qref->enqueue("[worker] Explicit Wx DLL: $_\n") for @explicit_wx_paths;
+        if ($verbose) {
+            $qref->enqueue("[worker] Explicit Wx DLL: $_\n") for @explicit_wx_paths;
+        }
 
         push @cmd, $script_path;
 
@@ -4743,7 +5045,7 @@ sub _scan_project {
             $qref->enqueue({ type => 'DONE', exit_code => 1 });
             return;
         }
-        $qref->enqueue("[worker] cmd: $pretty\n");
+        $qref->enqueue("[worker] cmd: $pretty\n") if $verbose;
 
         $pretty = 'cd /d ' . _pcdem_arg($root) . ' && ' . $pretty if $root;
         my $cmdline = $pretty . ' 2>&1';
@@ -4751,21 +5053,21 @@ sub _scan_project {
 
         my $exit = 0;
         if (open(my $fh, "$cmdline |")) {
-            $qref->enqueue("[worker] pipe opened, reading output...\n");
+            $qref->enqueue("[worker] pipe opened, reading output...\n") if $verbose;
 
             my $line_count = 0;
             my $cmd_line = '';
             my $scan_error = '';
             while (my $line = <$fh>) {
                 ++$line_count;
-                $qref->enqueue($line);
+                $qref->enqueue($line) if $verbose || $line !~ /^CMD:/;
                 $cmd_line = $line if $line =~ /^CMD:/;
                 $scan_error ||= _trim($line) if $line =~ /^(?:Can't locate|SYSTEM ERROR|Unable to locate these DLLS)/i;
             }
 
             close($fh);
             $exit = $? == -1 || ($? & 127) ? 1 : $? >> 8;
-            $qref->enqueue("[worker] pipe closed, lines=$line_count, rc=$exit\n");
+            $qref->enqueue("[worker] pipe closed, lines=$line_count, rc=$exit\n") if $verbose;
             if ($exit || !$cmd_line) {
                 $qref->enqueue("[build] Scan failed. The existing Makefile was preserved.\n");
                 $qref->enqueue({ type => 'DONE', exit_code => $exit || 1, error => $scan_error });
@@ -5398,15 +5700,15 @@ sub compile_iss_file {
     my $q = $self->{_q};
 
     threads->create(sub {
-        my ($iscc_path, $script_path, $expected_installer, $qref) = @_;
+        my ($iscc_path, $script_path, $expected_installer, $qref, $verbose) = @_;
 
-        my $cmd = qq{"$iscc_path" "$script_path" 2>&1};
+        my $cmd = qq{"$iscc_path" } . ($verbose ? '' : '/Qp ') . qq{"$script_path" 2>&1};
         my $exit = 0;
 
         $qref->enqueue({
             type => 'ISS_COMPILE_BEGIN',
             text => "[iss] compiling with:\n$cmd\n\n",
-        });
+        }) if $verbose;
 
         if (open(my $fh, "$cmd |")) {
             while (my $line = <$fh>) {
@@ -5431,7 +5733,7 @@ sub compile_iss_file {
             installer_path => $expected_installer,
         });
         return;
-    }, $iscc, $iss_path, $installer_path, $q)->detach();
+    }, $iscc, $iss_path, $installer_path, $q, $self->{_verbose_diagnostics})->detach();
 }
 
 sub load_iss_file {
@@ -5576,74 +5878,42 @@ sub load_project_file {
         Wx::wxFD_OPEN() | Wx::wxFD_FILE_MUST_EXIST()
     ));
 
-    if ($dlg->ShowModal == Wx::wxID_OK()) {
-        my $path = $dlg->GetPath;
-        my $text = $self->_read_text_file($path);
+    my $path = $dlg->ShowModal == wxID_OK ? $dlg->GetPath : '';
+    $dlg->Destroy;
+    return $self->_open_project_from_path($path) if length $path;
+}
 
-        if (!$text) {
-            _message_box(
-                "Failed to load:
-$path
-
-$!",
-                "Open Project",
-                wxOK | wxICON_ERROR,
-                $self
-            );
-            $dlg->Destroy;
-            return;
-        }
-
-        my $data;
-        my $ok = eval {
-            $data = JSON::PP->new->decode($text);
-            1;
-        };
-
-        if (!$ok || ref($data) ne 'HASH') {
-            my $err = $@ || 'Project file is not valid JSON.';
-            _message_box(
-                "Failed to parse project file:
-$path
-
-$err",
-                "Open Project",
-                wxOK | wxICON_ERROR,
-                $self
-            );
-            $dlg->Destroy;
-            return;
-        }
-
-        $dlg->Destroy;
-        return unless $self->_allow_project_change();
-        # Saving the active project may have replaced the file we just opened.
-        my $updated = $self->_read_text_file($path);
-        if ($updated ne $text) {
-            $data = eval { JSON::PP->new->decode($updated) };
-            unless (ref($data) eq 'HASH') {
-                _message_box("The project changed while opening it:\n$path", 'Open Project', wxOK | wxICON_ERROR, $self);
-                return;
-            }
-        }
-        $self->_apply_project_state($data, $path);
-        $self->{_saved_project_settings} = $self->_project_settings_signature();
-        $self->_append_io("[project] Loaded: $path
-");
-        $self->_check_project_dependencies(-1) if -f $self->{perl_script_path}->GetValue;
-
-        _message_box(
-            "Loaded:
-$path",
-            "Open Project",
-            wxOK | wxICON_INFORMATION,
-            $self
-        );
+sub _open_project_from_path {
+    my ($self, $path) = @_;
+    my $text = $self->_read_text_file($path);
+    if (!length $text) {
+        _message_box("Failed to load:\n$path\n\n$!", 'Open Project', wxOK | wxICON_ERROR, $self);
         return;
-
+    }
+    my $data = eval { JSON::PP->new->decode($text) };
+    unless (ref($data) eq 'HASH') {
+        my $error = $@ || 'Project file is not valid JSON.';
+        _message_box("Failed to parse project file:\n$path\n\n$error", 'Open Project', wxOK | wxICON_ERROR, $self);
+        return;
     }
 
-    $dlg->Destroy;
+    return unless $self->_allow_project_change();
+    # Saving the active project may have replaced the file we just opened.
+    my $updated = $self->_read_text_file($path);
+    if ($updated ne $text) {
+        $data = eval { JSON::PP->new->decode($updated) };
+        unless (ref($data) eq 'HASH') {
+            _message_box("The project changed while opening it:\n$path", 'Open Project', wxOK | wxICON_ERROR, $self);
+            return;
+        }
+    }
+    $self->_apply_project_state($data, $path);
+    $self->{_saved_project_settings} = $self->_project_settings_signature();
+    $self->_remember_project($path);
+    $self->_append_io("[project] Loaded: $path\n");
+    $self->_check_project_dependencies(-1) if -f $self->{perl_script_path}->GetValue;
+    _message_box("Loaded:\n$path", 'Open Project', wxOK | wxICON_INFORMATION, $self);
+    return 1;
 }
 
 
@@ -5684,10 +5954,12 @@ sub save_project_file_as {
     # wxGlade: MyFrame::save_project_file_as <event_handler>
     # end wxGlade
 
+    my $directory = $self->{_project_saved_path} ? $self->_project_default_dir
+        : $self->{_source_root} || _prepare_projects_folder();
     my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         "Save Project As",
-        $self->_project_default_dir,
+        $directory,
         $self->_project_default_name,
         "wxPerl Helper Project (*.wxp)|*.wxp|JSON files (*.json)|*.json|All files (*.*)|*.*",
         Wx::wxFD_SAVE() | Wx::wxFD_OVERWRITE_PROMPT()
@@ -5723,7 +5995,7 @@ sub start_new_project {
     # wxGlade: MyFrame::start_new_project <event_handler>
     # end wxGlade
 
-    my $path = $self->_choose_perl_script() or return;
+    my $path = $self->_choose_perl_script(_prepare_projects_folder()) or return;
     return unless $self->_allow_project_change();
     $self->_reset_project();
     $self->_use_perl_script($path);
@@ -5731,6 +6003,7 @@ sub start_new_project {
 
 sub _reset_project {
     my ($self) = @_;
+    $self->_finish_import_draft();
     $self->{perl_script_path}->ChangeValue('') if $self->{perl_script_path};
     $self->_replace_output();
     $self->_set_preview_text('');
@@ -6080,10 +6353,6 @@ sub show_preferences {
         $editor->SetSelection($index) if $editors[$index][0] eq $current;
     }
     $layout->Add($editor, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
-    my $diagnostics = Wx::CheckBox->new($dialog, wxID_ANY, '&Verbose Martha diagnostics');
-    $diagnostics->SetValue($self->{_verbose_diagnostics});
-    $diagnostics->SetToolTip('Record timestamps, tool paths, commands and DLL checks in Martha output.');
-    $layout->Add($diagnostics, 0, wxALL, 8);
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);
     while ($dialog->ShowModal == wxID_OK) {
@@ -6112,15 +6381,9 @@ sub show_preferences {
         $config->Write('ProjectsFolder', $projects);
         $config->Write('ISCC', $compiler);
         $config->Write('Publisher', $publisher);
-        $config->Write('VerboseDiagnostics', $diagnostics->GetValue ? '1' : '0');
         unless ($config->Flush) {
             _message_box('Martha could not save your preferences.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
             next;
-        }
-        my $was_verbose = $self->{_verbose_diagnostics};
-        $self->{_verbose_diagnostics} = $diagnostics->GetValue ? 1 : 0;
-        if ($self->{_verbose_diagnostics} && !$was_verbose) {
-            $self->_diagnostic('Enabled verbose diagnostics', perl => $^X, perl_version => "$^V", wxperl => $Wx::VERSION, os => $^O);
         }
         $self->_show_pcdem_environment();
         last;

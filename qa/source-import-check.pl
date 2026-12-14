@@ -129,7 +129,21 @@ my $ok = eval {
         my $parent = File::Spec->catdir($workspace, 'Projects');
         my $copy = File::Spec->catdir($parent, 'Imported Project');
         local *MyFrame::_default_projects_folder = sub { $parent };
-        local *MyFrame::_check_project_dependencies = sub {};
+        local *MyFrame::_check_project_dependencies = sub { 1 };
+        my @progress;
+        my $pulse = Wx::ProgressDialog->can('Pulse');
+        local *Wx::ProgressDialog::Pulse = sub {
+            push @progress, $_[1] if defined $_[1];
+            return $pulse->(@_);
+        };
+        my $stage = App::Martha::SourceImport->can('stage');
+        local *App::Martha::SourceImport::stage = sub {
+            my ($source, $staging, $check, $notify) = @_;
+            return $stage->($source, $staging, $check, sub {
+                $notify->(@_);
+                select undef, undef, undef, 0.16;
+            });
+        };
         local *Wx::DirDialog::GetPath = sub { $root };
         local *Wx::DirDialog::ShowModal = sub {
             die 'Wrong folder picker' unless $_[0]->GetMessage eq 'Choose Source Folder';
@@ -143,20 +157,33 @@ my $ok = eval {
             my $event = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $button->GetId);
             $event->SetEventObject($button);
             $button->GetEventHandler->ProcessEvent($event);
-            my @values = map { $_->GetValue } grep { $_->isa('Wx::TextCtrl') } $dialog->GetChildren;
+            my @fields = grep { $_->isa('Wx::TextCtrl') } $dialog->GetChildren;
+            my @values = map { $_->GetValue } @fields;
             die 'Folder selection did not update the source and destination' unless grep { $_ eq $root } @values;
             die 'Folder selection did not suggest an import destination' unless grep { $_ eq $copy } @values;
+            my ($filename) = grep { $_->GetValue eq 'Imported Project.wxp' } @fields;
+            die 'Missing project filename based on the folder name' unless $filename;
+            $filename->SetValue('Packaging Proof');
             return Wx::wxID_OK();
         };
-        $window->import_project_source;
+        my $button = $window->{project_import};
+        my $event = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $button->GetId);
+        $event->SetEventObject($button);
+        $button->GetEventHandler->ProcessEvent($event);
         my $entry = File::Spec->catfile($copy, 'bin', 'proof.pl');
-        my $wxp = File::Spec->catfile($copy, 'martha-project.wxp');
+        my $wxp = File::Spec->catfile($copy, 'Packaging Proof.wxp');
         die 'Folder import did not open its Perl entry point' unless -f $entry
             && File::Spec->canonpath($window->{perl_script_path}->GetValue) eq File::Spec->canonpath($entry);
         my $saved = decode_json($window->_read_text_file($wxp));
         die 'Folder import did not save the source location' unless $saved->{source_origin}{location} eq $root;
+        die 'Folder import did not enter Recent Projects' unless
+            File::Spec->canonpath($window->{_project_history}->GetHistoryFile(0)) eq File::Spec->canonpath($wxp);
+        die 'No copy and entry point progress was shown' unless
+            (grep { /Copying source files/ } @progress) && (grep { /Looking for Perl entry points/ } @progress);
+        die 'Import completion was not shown in the status bar' unless
+            $window->GetStatusBar->GetStatusText(0) =~ /Imported Imported Project[.]/;
         die 'Folder import changed the source' unless -f $module && !-e $project;
-        print "Browse Folder copied a project and opened its Perl entry point.\n";
+        print "Import toolbar showed progress, copied the folder, saved the chosen .wxp and added it to Recent Projects.\n";
         $window->Destroy;
         exit 0;
     }

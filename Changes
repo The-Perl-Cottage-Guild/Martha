@@ -1,5 +1,20 @@
 Revision history for App-Martha
 
+0.005_30  2026-12-14
+    - Add an Import button next to Open Project and use a floppy disk for Save.
+    - Show the import phase and elapsed time, then confirm when the project is
+      open. Name the saved project after its folder by default and allow a
+      different project filename.
+    - Remember six recently opened, saved, or imported projects in the File
+      menu. Default the projects folder to Documents/wxPerl.
+    - Offer Save As or Defer when exiting an unsaved project. Offer confirmed
+      deletion for unsaved working folders created by an import.
+    - Put the persistent Verbose output checkbox on Package Application and
+      apply it to Martha, cpanm, Makefile, and Inno Setup output.
+    - Name the EXE's Start up Behavior choices Hide console and Show console.
+      Keep Hide console as the default.
+    - Open the Martha wiki from Help > Online Documentation.
+
 0.005_29  2026-12-14
     - Identify the exact Martha release in build and dependency logs,
       environment reports, copied output, and generated build scripts.

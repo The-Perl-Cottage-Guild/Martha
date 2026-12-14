@@ -9,7 +9,7 @@ can be registered as named environments. PGDEM remains optional.
 
 Open the intended Strawberry Perl shell and run:
 
-    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_29/releases/App-Martha-0.005_29.tar.gz
+    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_30/releases/App-Martha-0.005_30.tar.gz
     martha
 
 The test archive installs the PAR tools automatically. Install [Inno Setup](https://jrsoftware.org/isdl.php)
@@ -24,8 +24,8 @@ Preferences**.
    to see the Perl, wxPerl, PDL, make, and packaging tools Martha found.
 2. Use **Save and Use**, then select the active environment from
    **Package Application**. The status bar also identifies the selection.
-3. Choose **Release** for a GUI executable or **Console diagnostics**
-   for a build with a console. Their default output folders are distinct.
+3. Under **Start up Behavior**, choose **Hide console** (the default) or
+   **Show console**. Their default output folders are distinct.
    Each remembers which environment you selected.
 4. Use **Test Source**, then **Build EXE**. Test the executable before
    creating a ZIP or an installer. On the **Makefile** tab, you can inspect
@@ -36,10 +36,16 @@ Preferences**.
 
 ## Import source and review dependencies
 
-Use **File → Import Project Source → Browse Folder…** to copy a local source
+Use the import button next to **Open Project**, or choose
+**File → Import Project Source**. **Browse Folder…** copies a local source
 tree into a new project folder. **Browse Archive…** opens local ZIP or
 gzip-compressed tar archives. You can also paste an HTTPS archive link or
 SourceForge SVN page.
+
+The default projects folder is **Documents/wxPerl**. Change it in Preferences
+if needed. Import shows the current step and saves a .wxp named after the
+project folder. You can edit the project filename before starting.
+**File → Recent Projects** lists up to six opened, saved, or imported projects.
 
 In **Review Dependencies**, **Found** means the installed module satisfies the
 project's requirements. Turn on **Reinstall checked dependencies** to select
@@ -48,9 +54,9 @@ any of those modules for reinstall.
 ## Collect diagnostics
 
 Use **Copy All Output** to include the exact Martha version with the log.
-Turn on **Config → Preferences → Verbose Martha diagnostics** to record
-tool paths, timestamps, DLL checks, and worker results. Repeat the action
-before copying the updated output.
+Turn on **Verbose output** on **Package Application** to record tool paths,
+timestamps, DLL checks, and worker results. This preference applies across
+Martha and starts off. Repeat the action before copying the updated output.
 
 ## Move a project
 

@@ -22,8 +22,10 @@ Inno Setup separately if you plan to compile installers.
 ## Package an application for Windows
 
 Register additional Strawberry Perl installations under **Config → Perl
-Environments**. Choose the entry script, environment, and Release or Console
-diagnostics configuration on **Package Application**. The status bar reports
+Environments**. On **Package Application**, choose the entry script, Perl
+environment, and **Start up Behavior**. **Hide console** is the default.
+**Show console** builds an EXE with a console and uses its own output folders.
+The status bar reports
 the active Perl. Named environments can carry reusable DLL selections. Use **Test Source**, then **Build EXE**.
 Martha runs the saved Makefile or generates one and asks where to save it.
 After the EXE builds, test it, export a portable ZIP, or build the installer
@@ -34,7 +36,7 @@ For a new release, reopen the saved project, change the version, and rebuild.
 Keep the existing installer AppId and scope. Check the version and output
 filename on the Inno Setup tab before compiling a previously saved script.
 
-The large **New Project**, **Open Project**, and **Save Project** buttons use
+The large **New Project**, **Open Project**, **Import Project Source**, and **Save Project** buttons use
 the same actions as the File menu. **Play** runs a current build or offers to run the source. When reopening a
 project with an existing EXE, you can choose which one to run.
 
@@ -134,28 +136,38 @@ that still contains the force-close command asks for confirmation.
 
 Martha puts its exact version at the top of its output and includes it in
 **Copy All Output**. Use `martha --version` to check it from the shell.
-For more detail, open **Config → Preferences** and turn on **Verbose Martha
-diagnostics**. Repeat the action and copy the output from the Makefile tab
-or the dependency-install dialog. The additional entries include UTC times,
-the selected Perl and tools, commands, DLL paths, and worker results.
-The setting starts off and is separate from cpanm's **Verbose output** option.
+Turn on **Verbose output** above the log on **Package Application** to get
+more detail from Martha, the build tools, cpanm, and Inno Setup. The checkbox
+starts off and remembers your choice between launches. Repeat the action and
+copy the output. Detailed entries include UTC times, commands, DLL paths,
+and worker results.
 
 ## Import project source
 
-In Martha, choose **File → Import Project Source…**. Use **Browse Folder…**
+Choose the **Import Project Source** toolbar button beside **Open Project**,
+or use **File → Import Project Source…**. Use **Browse Folder…**
 to select a local source directory, **Browse Archive…** to select a ZIP or
 gzip-compressed tar archive, or paste an HTTPS archive link or SourceForge
-SVN page. Choose the projects folder and name the new working directory.
+SVN page. The projects folder defaults to **Documents/wxPerl** and can be
+changed in **Config → Preferences**. Name the new working directory
+and edit **Project file name (.wxp)** if you want a different filename.
 Martha copies a local folder's contents and keeps its directory layout.
 If an archive has one top-level directory, Martha opens it as the project.
+The progress window shows the current step, elapsed time, and a cancel button.
 Choose the program to package or select it later with **Open Perl Source**.
 
-Martha saves a project file in the new folder and records the source location
+Martha saves the .wxp in the new folder and records the source location
 and, for archives, the SHA-256 checksum. Use **Open Project** to reopen the
 working copy offline. The source stays in place. Folder imports require the
 projects folder to be outside the source and stop if they encounter links or
 Windows redirected items. Build scripts and dependency installation are
 separate actions.
+
+**File → Recent Projects**, above **Exit**, shows the last six projects
+you opened, saved, or imported. When exiting an unsaved project, **Save As**
+saves the settings and **Defer** keeps the files on disk without saving them
+as a Martha project. If Martha created the working folder through import,
+**Delete Folder** asks for confirmation before removing the copy.
 
 For imported projects, **Generate** uses the project root and includes its
 local `lib/` in the module search path. It adds `share/` to the PAR payload

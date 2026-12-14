@@ -28,7 +28,11 @@ for my $type (qw(zip tar.gz gz)) {
     }
 
     my $staging = tempdir(DIR => $workspace);
-    my $result = App::Martha::SourceImport::stage($archive, $staging);
+    my @progress;
+    my $result = App::Martha::SourceImport::stage($archive, $staging, undef, sub { push @progress, $_[0] });
+    is($progress[0], 'Checking the source archive...', "$type reports the initial archive check");
+    ok(grep({ /^Extracting source files[.]{3} \d+ extracted$/ } @progress), "$type reports files extracted");
+    is($progress[-1], 'Looking for Perl entry points...', "$type reports entry point detection");
     like($result->{sha256}, qr/\A[0-9a-f]{64}\z/, "$type records checksum");
     is_deeply($result->{programs}, ['bin/test-app'], "$type discovers nested entry point");
     for my $item (sort keys %source) {
@@ -53,7 +57,11 @@ for my $item (sort keys %source) {
 my $empty = File::Spec->catdir($folder, 'demo', 'empty');
 mkdir $empty or die $!;
 is(App::Martha::SourceImport::suggested_name($folder), 'Local demo.zip', 'folder keeps its name');
-my $folder_import = App::Martha::SourceImport::stage($folder, tempdir(DIR => $workspace));
+my @progress;
+my $folder_import = App::Martha::SourceImport::stage($folder, tempdir(DIR => $workspace), undef, sub { push @progress, $_[0] });
+is($progress[0], 'Copying source files...', 'folder reports the copy phase');
+ok(grep({ /^Copying source files[.]{3} \d+ copied$/ } @progress), 'folder reports files copied');
+is($progress[-1], 'Looking for Perl entry points...', 'folder reports entry point detection');
 is_deeply($folder_import->{programs}, ['demo/bin/test-app'], 'folder keeps its top-level layout');
 ok(!defined($folder_import->{sha256}), 'folder import has no archive checksum');
 ok(-d File::Spec->catdir($folder_import->{root}, 'demo', 'empty'), 'preserves empty subfolders');

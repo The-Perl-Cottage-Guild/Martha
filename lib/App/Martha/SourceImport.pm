@@ -21,6 +21,7 @@ use HTTP::Tiny ();
 use IO::Socket::SSL ();
 use IO::Uncompress::Gunzip ();
 use Mozilla::CA ();
+use Time::HiRes qw(time);
 use URI ();
 
 use constant MAX_ARCHIVE => 128 * 1024 * 1024;
@@ -40,14 +41,28 @@ sub _member_path {
     return File::Spec->catfile($root, @parts);
 }
 
+sub _progress_counter {
+    my ($progress, $format) = @_;
+    my $last = 0;
+    return sub {
+        my ($count) = @_;
+        my $now = time;
+        return if $now - $last < 0.25;
+        $last = $now;
+        $progress->(sprintf($format, $count));
+    };
+}
+
 sub _extract {
-    my ($archive, $root, $staging, $check) = @_;
+    my ($archive, $root, $staging, $check, $progress) = @_;
     open my $input, '<:raw', $archive or die "Cannot read archive: $!\n";
     read($input, my $magic, 4);
     seek($input, 0, 0) or die "Cannot rewind archive: $!\n";
 
     my $size = 0;
     my %written;
+    my $files = 0;
+    my $show_extracted = _progress_counter($progress, 'Extracting source files... %d extracted');
     my $write_member = sub {
         my ($name, $directory, $bytes, $write) = @_;
         $check->();
@@ -64,6 +79,7 @@ sub _extract {
         open my $output, '>:raw', $path or die "Cannot write $name: $!\n";
         $write->($output);
         close $output or die "Cannot finish writing $name: $!\n";
+        $show_extracted->(++$files);
     };
 
     if ($magic =~ /\APK(?:\x03\x04|\x05\x06)/) {
@@ -175,7 +191,7 @@ sub _check_link {
 }
 
 sub _copy_folder {
-    my ($source, $root, $staging_name, $check) = @_;
+    my ($source, $root, $staging_name, $check, $copied) = @_;
     $check->();
     _check_link($source);
     opendir my $dir, $source or die "Cannot open folder $source: $!\n";
@@ -191,7 +207,7 @@ sub _copy_folder {
         if (-d $path) {
             # Also catch the staging folder if Windows exposes it under another path.
             die "Choose a projects folder outside the source folder.\n" if lc($entry) eq lc($staging_name);
-            $files += _copy_folder($path, $copy, $staging_name, $check);
+            $files += _copy_folder($path, $copy, $staging_name, $check, $copied);
             next;
         }
         _check_link($path);
@@ -208,6 +224,7 @@ sub _copy_folder {
         }
         close $output or die "Cannot finish writing $copy: $!\n";
         ++$files;
+        $copied->();
     }
     return $files;
 }
@@ -268,13 +285,16 @@ sub stage {
     my $checksum;
     if (-d $source) {
         check_folder_destination($source, $staging);
-        $progress->('Copying the source folder...');
+        $progress->('Copying source files...');
+        my $count = 0;
+        my $show_copied = _progress_counter($progress, 'Copying source files... %d copied');
         die "The folder contains no source files.\n"
-            unless _copy_folder($source, $root, basename($staging), $check);
+            unless _copy_folder($source, $root, basename($staging), $check, sub { $show_copied->(++$count) });
     } else {
         ($root, $checksum) = _stage_archive($source, $staging, $root, $check, $progress);
     }
 
+    $progress->('Looking for Perl entry points...');
     my @programs;
     File::Find::find({ no_chdir => 1, wanted => sub {
         $check->();
@@ -293,9 +313,9 @@ sub _stage_archive {
     my ($source, $staging, $root, $check, $progress) = @_;
     my ($tree) = sourceforge_tree($source);
     $source = _sourceforge_archive($tree, $check, $progress) if $tree;
-    $progress->('Downloading or reading the archive...');
     my $archive = $source;
     if ($source =~ m{\Ahttps://}i) {
+        $progress->('Downloading the source archive...');
         die "Enter an HTTPS URL without embedded credentials.\n" if $source =~ m{\Ahttps://[^/]*@}i;
         $archive = File::Spec->catfile($staging, 'download');
         open my $file, '>:raw', $archive or die "Cannot stage download: $!\n";
@@ -304,12 +324,14 @@ sub _stage_archive {
             SSL_options => { SSL_ca_file => Mozilla::CA::SSL_ca_file() },
         );
         my ($url, $size) = ($source, 0);
+        my $show_downloaded = _progress_counter($progress, 'Downloading source archive... %.1f MiB');
         for my $redirect (0 .. 5) {
             $check->();
             my $response = $http->get($url, { data_callback => sub {
                 $check->();
                 die "Archive exceeds the download size limit.\n" if ($size += length($_[0])) > MAX_ARCHIVE;
                 print {$file} $_[0] or die "Cannot save download: $!\n";
+                $show_downloaded->($size / (1024 * 1024));
             }});
             last if $response->{success};
             if ($response->{status} =~ /\A(?:301|302|303|307|308)\z/ && $redirect < 5) {
@@ -326,6 +348,8 @@ sub _stage_archive {
         }
         close $file or die "Cannot finish download: $!\n";
     }
+    $progress->('Checking the source archive...');
+    $check->();
     die "Source archive does not exist.\n" unless -f $archive;
     die "Archive exceeds the size limit.\n" if -s $archive > MAX_ARCHIVE;
     open my $digest, '<:raw', $archive or die "Cannot read archive: $!\n";
@@ -333,7 +357,8 @@ sub _stage_archive {
     close $digest;
 
     mkdir $root or die "Cannot stage project: $!\n";
-    _extract($archive, $root, $staging, $check);
+    $progress->('Extracting source files...');
+    _extract($archive, $root, $staging, $check, $progress);
     opendir my $dir, $root or die "Cannot inspect extracted project: $!\n";
     my @children = grep { $_ ne '.' && $_ ne '..' } readdir $dir;
     closedir $dir;

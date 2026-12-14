@@ -1,5 +1,20 @@
 # Martha release notes
 
+## 0.005_30
+
+- Use the new Import toolbar button next to Open. Save uses a floppy-disk icon.
+- Import shows the current phase and elapsed time. It saves the project under
+  its folder name by default and offers a separate project filename field.
+- Find up to six recent projects in the File menu. New projects and imports
+  start from **Documents/wxPerl** by default.
+- Save or defer an unsaved project on exit. Martha-created import folders can
+  be deleted after a separate confirmation.
+- Turn on **Verbose output** from Package Application to get more detail
+  across Martha's output. The setting starts off and is remembered.
+- Choose **Hide console** or **Show console** under **Start up Behavior**.
+  New projects start with **Hide console**.
+- Open the Martha wiki from **Help → Online Documentation**.
+
 ## 0.005_29
 
 - Show the exact Martha version in output, including copied logs. Run
