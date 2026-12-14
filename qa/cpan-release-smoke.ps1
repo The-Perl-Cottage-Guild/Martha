@@ -17,7 +17,7 @@ call "%~1\portableshell.bat" /SETENV
 if errorlevel 1 exit /b 1
 set "PERL=%~1\perl\bin\perl.exe"
 set "MARTHA=%~1\perl\site\bin\martha"
-"%PERL%" -S cpanm --verbose "%MARTHA_TEST_TARBALL%" || exit /b 1
+"%PERL%" -S cpanm --verbose "%MARTHA_TEST_TARBALL%" > "%~1\cpanm-install.log" 2>&1 || exit /b 1
 "%PERL%" -MApp::Martha -MWx -MPAR::Packer -MWx::Perl::Packager -MApp::PP::Autolink -e "die unless $App::Martha::VERSION eq '0.005_26'" || exit /b 1
 "%PERL%" -c "%MARTHA%"
 exit /b %ERRORLEVEL%
@@ -39,7 +39,12 @@ $trees | ForEach-Object -ThrottleLimit 2 -Parallel {
         throw "Extraction failed for $($tree.Name)"
     }
     & "$work\install.cmd" $tree.Root
-    if ($LASTEXITCODE) { throw "Fresh cpanm install failed in $($tree.Name)" }
+    if ($LASTEXITCODE) {
+        $log = Join-Path $tree.Root 'cpanm-install.log'
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 100 | Write-Host }
+        throw "Fresh cpanm install failed in $($tree.Name)"
+    }
+    Write-Host "Installed and compiled Martha in $($tree.Name)."
 }
 $env:MARTHA_TEST_ROOT = $trees[0].Root
 $env:MARTHA_ALT_PERL = Join-Path $trees[1].Root 'perl\bin\perl.exe'
