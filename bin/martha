@@ -864,8 +864,8 @@ sub _bind_package_actions {
             'Save Project: Save the current packaging settings to a Martha project (.wxp).',
             sub { $self->save_project_file() }],
         ['project_play', 'Play', undef,
-            'Play: Run the Windows executable shown in Built EXE Path.',
-            sub { $self->_play_project_exe() }],
+            'Play: Run the built EXE or choose to run the Perl source.',
+            sub { $self->_play_project() }],
     ) {
         my ($key, $name, $art, $tooltip, $run) = @$action;
         my $button = Wx::Button->new($self->{general_config_tab}, wxID_ANY, '');
@@ -1016,20 +1016,40 @@ sub _playable_project_exe {
 sub _refresh_play_button {
     my ($self) = @_;
     my $button = $self->{project_play} or return;
-    my $enabled = $self->_playable_project_exe() ? 1 : 0;
+    my $enabled = !$self->{_build_in_progress} &&
+        (-f _trim($self->{perl_script_path}->GetValue) || $self->_playable_project_exe()) ? 1 : 0;
     $button->Enable($enabled) if $button->IsEnabled != $enabled;
 }
 
-sub _play_project_exe {
+sub _play_project {
     my ($self) = @_;
+    return if $self->{_build_in_progress};
     my $exe = $self->_playable_project_exe();
-    unless ($exe) {
+    my $has_source = -f _trim($self->{perl_script_path}->GetValue);
+    return $self->_launch_project_exe($exe) if $exe && ($self->{_makefile_has_run} || !$has_source);
+
+    if (!$has_source) {
         $self->_refresh_play_button();
-        _message_box('The configured Windows executable is unavailable.', 'Play',
+        _message_box('Choose a Perl source file or a Windows executable first.', 'Play',
             wxOK | wxICON_INFORMATION, $self);
         return;
     }
-    $self->_launch_project_exe($exe);
+
+    if ($exe) {
+        my $answer = _message_box(
+            "Martha has not built this executable in the current session.\n\n$exe\n\nWhat would you like to run?",
+            'Play', wxYES_NO | wxCANCEL | wxNO_DEFAULT, $self, 'Run EXE', 'Run Source');
+        return $self->_launch_project_exe($exe) if $answer == wxYES;
+        return unless $answer == wxNO;
+    } else {
+        return unless _message_box('No usable Windows executable was found. Run the Perl source instead?',
+            'Play', wxYES_NO | wxNO_DEFAULT, $self, 'Run Source', 'Cancel') == wxYES;
+    }
+    eval { $self->_test_project_source(); 1 } or do {
+        my $error = $@;
+        $self->_append_io($error);
+        _message_box($error, 'Run Source', wxOK | wxICON_ERROR, $self);
+    };
 }
 
 sub _test_project_source {

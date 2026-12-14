@@ -133,9 +133,45 @@ if ($^O eq 'MSWin32') {
         $frame->{project_play}->GetEventHandler->ProcessEvent($click);
         ok($launched && -f $launched, 'Play sends the configured EXE to the shared launcher');
     }
-    unlink $exe or die $!;
-    $frame->_refresh_play_button;
-    ok(!$frame->{project_play}->IsEnabled, 'Removing the EXE disables Play');
+    {
+        no warnings 'redefine';
+        my ($source_runs, $exe_runs, $answer, $prompt);
+        local *MyFrame::_test_project_source = sub { $source_runs++ };
+        local *MyFrame::_launch_project_exe = sub { $exe_runs++ };
+        local *MyFrame::_message_box = sub { $prompt = $_[0]; return $answer };
+        my $source = File::Spec->catfile($dir, 'play-source.pl');
+        ok($frame->_write_text_file($source, 'print 1;'), 'write Play source fixture');
+        $frame->{perl_script_path}->ChangeValue($source);
+
+        $answer = Wx::wxNO();
+        $frame->_play_project;
+        like($prompt, qr/has not built this executable/, 'Play identifies an existing EXE from outside the current build');
+        is($source_runs, 1, 'Run Source uses the source runner');
+        ok(!$exe_runs, 'Run Source skips the existing EXE');
+
+        $answer = Wx::wxYES();
+        $frame->_play_project;
+        is($exe_runs, 1, 'Run EXE can still launch an existing binary');
+        $prompt = undef;
+        $frame->_mark_makefile_run_complete(0);
+        $frame->_play_project;
+        is($exe_runs, 2, 'Play runs a freshly built executable directly');
+        ok(!defined $prompt, 'Play does not ask about a newly built EXE');
+
+        unlink $exe or die $!;
+        $frame->_refresh_play_button;
+        ok($frame->{project_play}->IsEnabled, 'A valid source file alone enables Play');
+        $frame->_play_project;
+        like($prompt, qr/No usable Windows executable/, 'Play offers source when no EXE is available');
+        is($source_runs, 2, 'Source fallback runs the selected script after confirmation');
+        $answer = Wx::wxNO();
+        $frame->_play_project;
+        is($source_runs, 2, 'Declining fallback runs nothing');
+
+        $frame->{perl_script_path}->ChangeValue('');
+        $frame->_refresh_play_button;
+        ok(!$frame->{project_play}->IsEnabled, 'Play disables when neither source nor EXE is available');
+    }
     $frame->_reset_project;
 }
 

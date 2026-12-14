@@ -95,7 +95,7 @@ jobs:
           tag=v0.005_24
           name='Martha 0.005_24 for Windows'
           sha256sum App-Martha-0.005_24.tar.gz App-Martha-0.005_24.zip Martha-Setup-0.005_24-x64.exe > SHA256SUMS
-          notes='Fixes the Save and Discard choices in the unsaved-project dialog.'
+          notes='Fixes the unsaved-project dialog and lets Play offer the Perl source when there is no current build.'
           if gh release view "$tag" >/dev/null 2>&1; then
             test "$(gh release view "$tag" --json isDraft,targetCommitish --jq '[.isDraft,.targetCommitish] | @tsv')" = "$(printf 'true\t%s' "$GITHUB_SHA")"
           else
