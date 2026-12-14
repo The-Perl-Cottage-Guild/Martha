@@ -411,7 +411,7 @@ $frame->SetSize(Wx::Size->new($original_w, $original_h));
 $app->Yield;
 
 sub set_publisher {
-    my ($name) = @_;
+    my ($name, $verbose) = @_;
     no warnings 'redefine';
     local *Wx::Dialog::ShowModal = sub {
         my ($dialog) = @_;
@@ -419,10 +419,34 @@ sub set_publisher {
         my @fields = grep { $_->isa('Wx::TextCtrl') } $dialog->GetChildren;
         is(scalar @fields, 3, 'publisher is the third preferences field');
         $fields[2]->SetValue($name);
+        if (defined $verbose) {
+            my ($diagnostics) = grep { $_->isa('Wx::CheckBox') && $_->GetLabel =~ /Verbose Martha diagnostics/ }
+                $dialog->GetChildren;
+            die 'Verbose Martha diagnostics is missing from Preferences' unless $diagnostics;
+            $diagnostics->SetValue($verbose);
+        }
         return Wx::wxID_OK();
     };
     $frame->show_preferences(undef);
 }
+
+my $release = App::Martha::release_label();
+for my $pane (qw(txt_cmd_io package_output)) {
+    like($frame->{$pane}->GetValue, qr/\A\Q$release\E\r?\n/, "$pane includes the exact Martha release");
+}
+ok(!$frame->{_verbose_diagnostics}, 'verbose diagnostics start off');
+my $fixture = "$release\nVersioned fixture";
+is(MyFrame::_versioned_output($fixture), $fixture, 'copying versioned text does not repeat the header');
+$frame->_diagnostic('Silent fixture');
+unlike($frame->{txt_cmd_io}->GetValue, qr/Silent fixture/, 'diagnostics are quiet by default');
+set_publisher('', 1);
+is(MyFrame::_preferences_config()->Read('VerboseDiagnostics', '0'), '1', 'verbose preference is saved');
+$frame->_diagnostic('Detailed fixture', path => 'C:/Perl/bin/perl.exe');
+like($frame->{txt_cmd_io}->GetValue, qr/\[diagnostics \Q$release\E [^]]+\] Detailed fixture \{"path":"C:\/Perl\/bin\/perl\.exe"\}/,
+    'verbose diagnostic includes version, time, event and detail');
+set_publisher('', 0);
+$frame->_diagnostic('Disabled fixture');
+unlike($frame->{txt_cmd_io}->GetValue, qr/Disabled fixture/, 'turning off verbose diagnostics takes effect immediately');
 
 set_publisher('Default Publisher');
 is(($frame->_collect_iss_values)[3], 'Default Publisher', 'initial project inherits publisher');

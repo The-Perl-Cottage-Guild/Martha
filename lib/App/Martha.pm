@@ -4,16 +4,18 @@ package App::Martha;
 use strict;
 use warnings;
 use File::Copy qw(copy);
-use File::ShareDir qw(dist_dir);
 use File::Spec;
 
-our $VERSION = '0.005_28';
+our $VERSION = '0.005_29';
+
+sub release_label { return "Martha $VERSION"; }
 
 sub create_example {
     my ($directory) = @_;
     die "Usage: martha --example NEW_DIRECTORY\n" unless defined $directory && length $directory;
 
-    my $source = File::Spec->catdir(dist_dir('App-Martha'), 'roundtrip');
+    require File::ShareDir;
+    my $source = File::Spec->catdir(File::ShareDir::dist_dir('App-Martha'), 'roundtrip');
     mkdir $directory or die "Cannot create new example directory '$directory': $!\n";
     my @copied;
     for my $name (qw(demo.wxg DemoFrame.pm app.pl)) {

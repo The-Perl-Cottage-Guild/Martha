@@ -1,5 +1,12 @@
 # Martha release notes
 
+## 0.005_29
+
+- Show the exact Martha version in output, including copied logs. Run
+  `martha --version` from the shell to check the installed release.
+- Enable **Verbose Martha diagnostics** under **Config → Preferences** for
+  more detail when tracking down build and runtime problems.
+
 ## 0.005_28
 
 - Import a local directory with **Browse Folder…**. Martha copies it into a

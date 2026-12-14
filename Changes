@@ -1,5 +1,11 @@
 Revision history for App-Martha
 
+0.005_29  2026-12-14
+    - Identify the exact Martha release in build and dependency logs,
+      environment reports, copied output, and generated build scripts.
+    - Add opt-in verbose Martha diagnostics for tool selection, commands,
+      DLL path checks, and worker results. Add martha --version.
+
 0.005_28  2026-12-14
     - Import local source folders into a new working copy while preserving
       their directory layout. Keep archive and SourceForge imports available.

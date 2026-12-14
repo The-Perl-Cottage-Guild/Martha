@@ -29,9 +29,12 @@ sub launch_tool {
     my @args = @files;
     if ($tool eq 'kephra') {
         # Kephra 0.406 expects its preferences directory to exist on exit.
+        require App::Martha;
+        my $release = App::Martha::release_label();
         my $prepare = 'my $dir=File::Spec->catdir(File::HomeDir->my_home,q(.config),q(kephra));'
             . ' File::Path::make_path($dir);'
             . ' open STDERR,q(>),File::Spec->catfile($dir,q(martha-launch.log)) or die $!;'
+            . " print STDERR q($release), chr(10);"
             . ' local $0=shift; do $0; die $@ if $@;';
         splice @args, 1, 0, qw(-MFile::Path -MFile::Spec -MFile::HomeDir), '-e', $prepare, '--';
     }

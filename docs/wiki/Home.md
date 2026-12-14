@@ -9,7 +9,7 @@ can be registered as named environments. PGDEM remains optional.
 
 Open the intended Strawberry Perl shell and run:
 
-    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_28/releases/App-Martha-0.005_28.tar.gz
+    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_29/releases/App-Martha-0.005_29.tar.gz
     martha
 
 The test archive installs the PAR tools automatically. Install [Inno Setup](https://jrsoftware.org/isdl.php)
@@ -44,6 +44,13 @@ SourceForge SVN page.
 In **Review Dependencies**, **Found** means the installed module satisfies the
 project's requirements. Turn on **Reinstall checked dependencies** to select
 any of those modules for reinstall.
+
+## Collect diagnostics
+
+Use **Copy All Output** to include the exact Martha version with the log.
+Turn on **Config → Preferences → Verbose Martha diagnostics** to record
+tool paths, timestamps, DLL checks, and worker results. Repeat the action
+before copying the updated output.
 
 ## Move a project
 

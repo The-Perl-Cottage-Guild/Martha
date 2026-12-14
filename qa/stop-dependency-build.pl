@@ -132,6 +132,8 @@ for my $action ('title bar', 'button') {
     is($closed ? 1 : 0, $action eq 'button' ? 1 : 0, "$action handles the output dialog as intended");
     ok(!defined $after, "$action reports cancellation");
     like($copied_during // '', qr/cpanm-fixture[.]pl/, "$action can copy the live dependency output");
+    my $release = App::Martha::release_label();
+    like($copied_during // '', qr/\A\Q$release\E\r?\n/, "$action copies the exact Martha release");
     is($frame->{txt_cmd_io}->GetValue, $main_log, "$action leaves Makefile output untouched");
     if ($action eq 'button') {
         like($copied_after // '', qr/\[cpanm\] Build stopped/, 'the stopped build log remains available to copy');

@@ -1,5 +1,6 @@
 @echo off
 setlocal DisableDelayedExpansion
+echo Martha %MARTHA_VERSION%
 call "%MARTHA_TARGET%\portableshell.bat" /SETENV
 if errorlevel 1 exit /b 1
 set "PERLLIB="

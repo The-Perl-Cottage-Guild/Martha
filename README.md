@@ -130,6 +130,16 @@ Setup asks about running applications by default. Legacy projects that used
 force close can keep their saved script for inspection, and compiling a script
 that still contains the force-close command asks for confirmation.
 
+## Report a build or runtime problem
+
+Martha puts its exact version at the top of its output and includes it in
+**Copy All Output**. Use `martha --version` to check it from the shell.
+For more detail, open **Config → Preferences** and turn on **Verbose Martha
+diagnostics**. Repeat the action and copy the output from the Makefile tab
+or the dependency-install dialog. The additional entries include UTC times,
+the selected Perl and tools, commands, DLL paths, and worker results.
+The setting starts off and is separate from cpanm's **Verbose output** option.
+
 ## Import project source
 
 In Martha, choose **File → Import Project Source…**. Use **Browse Folder…**

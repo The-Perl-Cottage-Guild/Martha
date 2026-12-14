@@ -10,6 +10,11 @@ use warnings;
 
 # These commands do not need to load the GUI.
 BEGIN {
+    if (@ARGV && $ARGV[0] eq '--version') {
+        require App::Martha;
+        print App::Martha::release_label(), "\n";
+        exit 0;
+    }
     if (@ARGV && $ARGV[0] eq '--signing-helper') {
         die "Usage: martha --signing-helper\n" unless @ARGV == 1;
         require File::ShareDir;
@@ -40,6 +45,7 @@ BEGIN {
 }
 
 use Wx;
+use App::Martha ();
 use threads;
 use Thread::Queue;
 use File::Spec;
@@ -675,6 +681,9 @@ sub new {
     $self->{_iss_last_compile_exit}   = undef;
 
     $self->{_project_saved_path} = '';
+    $self->{_verbose_diagnostics} = _preferences_config()->Read('VerboseDiagnostics', '0') eq '1';
+    $self->_replace_output();
+    $self->_diagnostic('Session started', perl => $^X, perl_version => "$^V", wxperl => $Wx::VERSION, os => $^O);
 
     $self->_set_makefile_button_enabled('button_2', 0);
     $self->{button_5}->Enable(0) if $self->{button_5};
@@ -1080,6 +1089,7 @@ sub _test_project_source {
     my $lib = File::Spec->catdir($root, 'lib');
     my $command = _dependency_command($env, $root, (-d $lib ? ('-I', $lib) : ()), $script);
     my $queue = $self->{_q};
+    $self->_diagnostic_environment('Test Perl source', $env, command => $command, cwd => $root);
     $self->_append_io("[source] $env->{perl}\n[source] $script\n[source] Working directory: $root\n");
     threads->create(sub {
         my ($cmd, $output) = @_;
@@ -1151,12 +1161,53 @@ sub _append_io {
     return unless defined $text && length $text;
     return unless $self->{txt_cmd_io};
 
-    $self->{txt_cmd_io}->AppendText($text);
-    $self->{txt_cmd_io}->ShowPosition($self->{txt_cmd_io}->GetLastPosition);
-    if (my $output = $self->{package_output}) {
-        $output->AppendText($text);
+    for my $output (grep { defined $_ } @{$self}{qw(txt_cmd_io package_output)}) {
+        $output->AppendText($output->GetLastPosition ? $text : _versioned_output($text));
         $output->ShowPosition($output->GetLastPosition);
     }
+}
+
+sub _versioned_output {
+    my ($text) = @_;
+    $text //= '';
+    my $release = App::Martha::release_label();
+    return $text if $text =~ /\A\Q$release\E(?:\r?\n|\z)/;
+    return "$release\n$text";
+}
+
+sub _replace_output {
+    my ($self, $text) = @_;
+    $_->ChangeValue(_versioned_output($text))
+        for grep { defined $_ } @{$self}{qw(txt_cmd_io package_output)};
+}
+
+sub _diagnostic_line {
+    my ($event, %detail) = @_;
+    require POSIX;
+    my $time = POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime);
+    my $fields = JSON::PP->new->canonical->encode(\%detail);
+    return '[diagnostics ' . App::Martha::release_label() . " $time] $event $fields\n";
+}
+
+sub _diagnostic {
+    my ($self, $event, %detail) = @_;
+    return unless $self->{_verbose_diagnostics};
+    $self->_append_io(_diagnostic_line($event, %detail));
+}
+
+sub _diagnostic_environment {
+    my ($self, $event, $env, %detail) = @_;
+    return unless $self->{_verbose_diagnostics};
+    $env ||= {};
+    my $tools = $env->{tools} || {};
+    my $observed = $env->{observation} || {};
+    $self->_diagnostic($event, %detail, mode => $self->{_build_mode} // 'release',
+        environment => $env->{name}, root => $env->{root}, perl => $env->{perl},
+        activation => $env->{activation}, toolchain => $env->{toolchainBin},
+        perl_version => $env->{perlVersion} // $observed->{perlVersion},
+        wxperl => $env->{wxVersion} // $observed->{wxVersion},
+        dll_search_dirs => $env->{dllSearchDirs} // [],
+        tools => { map { $_ => $tools->{$_} } grep { defined $tools->{$_} } qw(gcc gmake pp pp_autolink wxpar cpanm objdump) });
 }
 
 sub _change_control_value {
@@ -1448,6 +1499,8 @@ sub _drain_worker_queue {
     while (defined(my $msg = $q->dequeue_nb)) {
         if (ref($msg) eq 'HASH') {
             if (($msg->{type} // '') eq 'DONE') {
+                $self->_diagnostic('DLL scan finished', exit_code => $msg->{exit_code},
+                    error => $msg->{error}, dll_count => scalar @{$msg->{dlls} // []});
                 $self->_append_io("\n[done] exit_code=$msg->{exit_code}\n");
                 $self->{_build_in_progress} = 0;
                 my $operation = delete $self->{_scan_operation};
@@ -1476,6 +1529,8 @@ sub _drain_worker_queue {
             if (($msg->{type} // '') eq 'MAKE_DONE') {
                 $self->{_build_in_progress} = 0;
                 my $exit = $msg->{exit_code};
+                $self->_diagnostic('Makefile worker finished', exit_code => $exit, expected_exe => $msg->{exe},
+                    source_digest => $msg->{source_digest}, exe_exists => $msg->{exe} && -f $msg->{exe} ? 1 : 0);
                 if (!$exit && (!$msg->{exe} || !-f $msg->{exe} || $msg->{exe} ne $self->_built_exe_path()
                         || $msg->{source} ne $self->{perl_script_path}->GetValue
                         || $msg->{environment_id} ne $self->_active_environment_key())) {
@@ -1582,8 +1637,8 @@ sub select_pcdem_environment {
     my $current = sub { return $list->GetSelection >= 0 ? $entries[$list->GetSelection] : undef; };
     my $select = sub {
         my $item = $current->();
-        $details->ChangeValue($item ? "$item->{name}\n$item->{perl}\n"
-            . (exists($item->{dlls}) ? "\nDLLs from this Perl profile:\n" . join("\n", @{$item->{dlls}}) : '') : '');
+        $details->ChangeValue(_versioned_output($item ? "$item->{name}\n$item->{perl}\n"
+            . (exists($item->{dlls}) ? "\nDLLs from this Perl profile:\n" . join("\n", @{$item->{dlls}}) : '') : ''));
         $_->Enable($item && $item->{key} =~ /\Alocal:/ ? 1 : 0) for @buttons;
     };
     my $refresh = sub {
@@ -1623,7 +1678,7 @@ sub select_pcdem_environment {
         my $updated = {id => $id, name => $name, perl => $env->{perl}, dlls => ($old ? $old->{dlls} : [])};
         @$profiles = (grep({$_->{id} ne $id} @$profiles), $updated);
         $refresh->("local:$id");
-        $details->ChangeValue(_profile_details($env));
+        $details->ChangeValue(_versioned_output(_profile_details($env)));
     };
     for my $action (
         ['Add...', sub { $edit->() }],
@@ -1668,7 +1723,7 @@ sub select_pcdem_environment {
             my $item = $current->() or return;
             my $env = eval { $item->{key} =~ /\Apgdem:/ ? $item : _probe_strawberry($item->{perl}, $item->{name}) };
             my $error = $@;
-            $details->ChangeValue($env ? _profile_details($env) . "\n" . ($env->{wxError} // '') : $error);
+            $details->ChangeValue(_versioned_output($env ? _profile_details($env) . "\n" . ($env->{wxError} // '') : $error));
         }],
     ) {
         my ($label, $callback) = @$action;
@@ -1801,6 +1856,7 @@ sub _select_environment {
     $self->_show_pcdem_environment();
     $self->_sync_derived_fields();
     $self->_append_io("[environment] $profile->{name}: $profile->{perl}\n");
+    $self->_diagnostic_environment('Selected Perl environment', $env);
 }
 
 sub _use_current_pcdem {
@@ -2735,7 +2791,11 @@ sub _apply_project_state {
         ? ($data->{txt_cmd_io} // '')
         : $makefile_text;
 
-    $self->{txt_cmd_io}->SetValue($txt_cmd_io);
+    my $martha_release = App::Martha::release_label();
+    if (length($txt_cmd_io) && $txt_cmd_io !~ /\A\Q$martha_release\E(?:\r?\n|\z)/) {
+        $txt_cmd_io = "=== Saved project output ===\n$txt_cmd_io\n=== Current session ($martha_release) ===\n";
+    }
+    $self->_replace_output($txt_cmd_io);
     $self->{txt_cmd_io}->SetInsertionPoint(0);
     $self->{txt_cmd_io}->ShowPosition(0);
 
@@ -3149,14 +3209,14 @@ sub _edit_packaging_paths {
         }
         if (@profile || $profile_error) {
             $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'From the selected Perl profile'), 0, wxALL, 8);
-            $layout->Add(Wx::TextCtrl->new($dialog, wxID_ANY, $profile_error || join("\n", @profile),
+            $layout->Add(Wx::TextCtrl->new($dialog, wxID_ANY, _versioned_output($profile_error || join("\n", @profile)),
                 wxDefaultPosition, [600, 65], wxTE_MULTILINE | wxTE_READONLY), 0, wxALL | wxEXPAND, 8);
         }
         my $report = $self->{_dll_report};
         my $text = $report ? join("\n", @$report)
             : 'Use Find DLLs to see what Martha detects for this project.';
         $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Detected by the last successful scan'), 0, wxALL, 8);
-        $layout->Add(Wx::TextCtrl->new($dialog, wxID_ANY, $text, wxDefaultPosition,
+        $layout->Add(Wx::TextCtrl->new($dialog, wxID_ANY, _versioned_output($text), wxDefaultPosition,
             [600, 125], wxTE_MULTILINE | wxTE_READONLY), 1, wxALL | wxEXPAND, 8);
     }
     my $help = $dlls ? 'DLLs to include for this project'
@@ -3262,7 +3322,7 @@ sub _copy_text {
     my ($self, $text) = @_;
     require Wx::DND;
     if (Wx::wxTheClipboard()->Open) {
-        Wx::wxTheClipboard()->SetData(Wx::TextDataObject->new($text));
+        Wx::wxTheClipboard()->SetData(Wx::TextDataObject->new(_versioned_output($text)));
         Wx::wxTheClipboard()->Close;
     }
 }
@@ -3282,6 +3342,8 @@ sub _dependency_environment {
 
 sub _run_dependency_task {
     my ($self, $label, $task, @args) = @_;
+    my $started = time;
+    $self->_diagnostic('Perl task started', task => $label);
     my $progress = _rose_window(Wx::ProgressDialog->new($label, 'Working in the selected Perl environment...',
         100, $self, wxPD_APP_MODAL));
     my $worker = threads->create(sub {
@@ -3294,6 +3356,8 @@ sub _run_dependency_task {
     }
     my $result = $worker->join;
     $progress->Destroy;
+    $self->_diagnostic('Perl task finished', task => $label, elapsed_seconds => time - $started,
+        error => ref($result) eq 'HASH' ? $result->{error} : undef);
     return $result;
 }
 
@@ -3343,9 +3407,12 @@ sub _check_project_dependencies {
         return;
     }
     my ($env) = eval { $self->_dependency_environment() };
+    my $environment_error = $@;
+    $self->_diagnostic_environment('Review project dependencies', $env, entry => $entry,
+        error => $environment_error) unless defined $result;
     my $after_install = defined $result;
     $result //= $env ? $self->_run_dependency_task('Checking Project Dependencies',
-        \&_probe_project_dependencies, $env, $self->_project_root_path, $entry, $self->_package_modules()) : { error => "$@" };
+        \&_probe_project_dependencies, $env, $self->_project_root_path, $entry, $self->_package_modules()) : { error => $environment_error };
     if ($result->{error}) {
         $self->SetStatusText($after_install ? 'Could not recheck dependencies. Use Review Dependencies to try again.'
             : 'Dependency check failed. See Makefile output.');
@@ -3562,7 +3629,7 @@ sub _install_project_dependencies {
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Dependency Install Output',
         wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
-    my $output = Wx::TextCtrl->new($dialog, wxID_ANY, '', wxDefaultPosition, [700, 340],
+    my $output = Wx::TextCtrl->new($dialog, wxID_ANY, _versioned_output(), wxDefaultPosition, [700, 340],
         wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
     my $buttons = Wx::BoxSizer->new(wxHORIZONTAL);
     my $copy = Wx::Button->new($dialog, wxID_ANY, '&Copy All Output');
@@ -3576,6 +3643,12 @@ sub _install_project_dependencies {
     my $heading = $optional ? 'Installing Optional Tools' : 'Installing Project Dependencies';
     $write->("\n=== $heading ===\n$env->{name}\n$env->{perl}\n"
         . "Selected modules: " . join(', ', @modules) . "\n");
+    if ($self->{_verbose_diagnostics}) {
+        $write->(_diagnostic_line('Dependency installer started', perl => $env->{perl}, cpanm => $script,
+            cwd => $root, control_directory => $control, options => $options,
+            requirements => [map { +{module => $_->{module}, required => $_->{required},
+                state => _dependency_state_label($_->{state})} } @checks]));
+    }
     Wx::Event::EVT_BUTTON($dialog, $copy, sub { $self->_copy_text($output->GetValue); });
     my ($after, $finished, $close_after_stop, $stop_requested, $stop_worker, $stop_sent);
     my $stop_or_close = sub {
@@ -3789,6 +3862,8 @@ sub import_project_source {
             next IMPORT;
         }
         my $progress_text = $source_folder ? 'Copying the source folder...' : 'Downloading or reading the archive...';
+        my $source_kind = $source_folder ? 'folder' : -f $input ? 'archive' : 'URL';
+        $self->_diagnostic('Import started', source_kind => $source_kind, destination => $target, staging => "$staging");
         my $progress = _rose_window(Wx::ProgressDialog->new('Import Project Source', $progress_text,
             100, $self, wxPD_APP_MODAL | wxPD_CAN_ABORT));
         my $cancel = Thread::Queue->new();
@@ -3817,6 +3892,8 @@ sub import_project_source {
         }
         my $result = $worker->join;
         $progress->Destroy;
+        $self->_diagnostic('Import staged', canceled => $cancel->pending ? 1 : 0,
+            programs => $result->{programs}, archive_sha256 => $result->{sha256});
         next IMPORT if $cancel->pending;
         if ($result->{error}) {
             my $tree = App::Martha::SourceImport::sourceforge_tree($input);
@@ -4085,6 +4162,8 @@ sub run_exe_file {
 sub _launch_project_exe {
     my ($self, $exe_path) = @_;
     my $run_dir = File::Basename::dirname($exe_path);
+    $self->_diagnostic('Test packaged executable', exe => $exe_path, cwd => $run_dir,
+        bytes => -s $exe_path, launcher => $^X);
 
     $self->_append_io("\n=== Testing EXE ===\n");
     $self->_append_io("[exe] Built EXE=$exe_path\n\n");
@@ -4092,7 +4171,7 @@ sub _launch_project_exe {
     my $q = $self->{_q};
 
     threads->create(sub {
-        my ($path, $dir, $qref) = @_;
+        my ($path, $dir, $qref, $verbose) = @_;
         my $exit = 0;
         $qref->enqueue("[worker] current directory: $dir\n");
         $qref->enqueue("[worker] starting: $path\n");
@@ -4110,7 +4189,9 @@ sub _launch_project_exe {
                 $qref->enqueue($line);
             }
             close($fh);
-            $exit = $? >> 8;
+            my $status = $?;
+            $exit = $status >> 8;
+            $qref->enqueue(_diagnostic_line('Executable wrapper finished', wait_status => $status)) if $verbose;
         }
         else {
             $qref->enqueue("[worker][error] failed to run EXE '$path': $!\n");
@@ -4119,7 +4200,7 @@ sub _launch_project_exe {
 
         $qref->enqueue("[exe done] exit_code=$exit\n");
         return;
-    }, File::Spec->rel2abs($exe_path), $run_dir, $q)->detach();
+    }, File::Spec->rel2abs($exe_path), $run_dir, $q, $self->{_verbose_diagnostics})->detach();
 }
 
 sub load_makefile_file {
@@ -4150,8 +4231,7 @@ sub load_makefile_file {
         my $text = $self->_read_text_file($path);
 
         if ($text ne '') {
-            $self->{txt_cmd_io}->SetValue($text);
-            $self->{package_output}->ChangeValue($text);
+            $self->_replace_output($text);
             $self->{txt_cmd_io}->SetInsertionPoint(0);
             $self->{txt_cmd_io}->ShowPosition(0);
 
@@ -4347,6 +4427,8 @@ sub run_makefile_file {
     $self->_append_io("[makefile] Saved path: $makefile_path\n");
     $self->_append_io("[makefile] cd $make_dir\n");
     $self->_append_io("[makefile] gmake --trace -f \"$makefile_path\" all\n\n");
+    $self->_diagnostic_environment('Run Makefile', $pcdem, cwd => $make_dir, makefile => $makefile_path,
+        source_digest => $source_digest);
 
     my $q = $self->{_q};
 
@@ -4408,7 +4490,7 @@ sub _makefile_inputs {
 # wxpar 0.27 writes paths without quoting into its pp argument file.
 # Read the same selected Wx toolkit and pass the paths straight to pp.
 sub _wx_toolkit_files {
-    my ($env, $scan_dir) = @_;
+    my ($env, $scan_dir, $trace) = @_;
     my $probe = File::Spec->catfile($scan_dir, 'wx-toolkit.pl');
     open my $file, '>:raw', $probe or die "Cannot create the Wx toolkit probe: $!\n";
     print {$file} <<'PERL';
@@ -4432,6 +4514,13 @@ PERL
     die "Could not read the wxWidgets DLL list:\n$json" if $?;
     my $paths = JSON::PP::decode_json($json);
     for my $path (@$paths) {
+        if ($trace) {
+            my $long_path = eval { require Win32; Win32::GetLongPathName($path) };
+            $trace->('wxWidgets DLL check', reported_path => $path, resolved_path => Cwd::abs_path($path),
+                long_path => $long_path, environment_root => $env->{root},
+                resolved_root => Cwd::abs_path($env->{root}), exists => -f $path ? 1 : 0,
+                inside_environment => _pcdem_inside($env->{root}, $path) ? 1 : 0);
+        }
         die "Selected wxWidgets DLL is missing or outside its Perl environment: $path\n"
             unless _pcdem_bundled_dll($env, $path) && eval { _pcdem_arg($path) };
     }
@@ -4576,6 +4665,8 @@ sub _scan_project {
     $self->{_scan_operation} = $operation;
     $self->_refresh_run_makefile_button_state();
     $self->_append_io("\n=== Starting pp_autolink scan ===\n\n");
+    $self->_diagnostic_environment('Scan packaging inputs', $pcdem, operation => $operation,
+        cwd => $root, entry => $script, source_digest => $source_digest, source_options => \@source_options);
 
     my $cbin    = $pcdem ? $pcdem->{toolchainBin} : _trim($self->{makefile_cbin}->GetValue // '');
     my $dist    = _trim($self->{makefile_dist}->GetValue // '') || 'dist';
@@ -4590,7 +4681,8 @@ sub _scan_project {
     my $console = ($self->{_build_mode} // '') eq 'console';
     my $q = $self->{_q};
     threads->create(sub {
-        my ($find_only, $script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, $module_dlls, $source_digest, $console, @source_options) = @_;
+        my ($find_only, $script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, $module_dlls, $source_digest, $console, $verbose, @source_options) = @_;
+        my $trace = $verbose ? sub { $qref->enqueue(_diagnostic_line(@_)); } : undef;
 
         $qref->enqueue("[worker] thread started\n\n");
 
@@ -4624,13 +4716,14 @@ sub _scan_project {
         push @cmd, map { ('--link', $_) } @$always_include, @$module_dlls;
         require App::Martha::WxRuntime;
         my ($paths, $missing) = App::Martha::WxRuntime::resolve($env, $ui_cbin, \&_pcdem_inside);
+        $trace->('wxWidgets runtime resolution', scan_directory => "$scan_dir", detected => $paths, missing => $missing) if $trace;
         if (@$missing) {
             my $message = "Could not find the selected environment's wxWidgets DLLs: " . join(', ', @$missing);
             $qref->enqueue("[build] $message. Check the Wx installation in the selected Perl. The existing Makefile was preserved.\n");
             $qref->enqueue({ type => 'DONE', exit_code => 1, error => $message });
             return;
         }
-        my @toolkit = eval { _wx_toolkit_files($env, "$scan_dir") };
+        my @toolkit = eval { _wx_toolkit_files($env, "$scan_dir", $trace) };
         if ($@) {
             $qref->enqueue("[build] $@\n");
             $qref->enqueue({ type => 'DONE', exit_code => 1, error => 'Could not read the selected Wx DLL list. See build output.' });
@@ -4781,8 +4874,10 @@ sub _scan_project {
 
             my $origin = $env->{standalone} ? "# Martha Perl: $env->{perl}\n"
                 : "# PCDEM environment: $env->{id}\n";
+            my $release_label = App::Martha::release_label();
             my $makefile = <<EOF;
 # -- BEGIN MAKEFILE --
+# Generated by $release_label
 $origin# Martha Source: $build_source
 # Martha source digest: $source_digest
 SHELL   := cmd.exe
@@ -4821,7 +4916,7 @@ EOF
         $qref->enqueue({ type => 'DONE', exit_code => 127 });
         return;
     }, $find_only, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command,
-        $root, \@always_include, \@module_dlls, $source_digest, $console, @source_options)->detach();
+        $root, \@always_include, \@module_dlls, $source_digest, $console, $self->{_verbose_diagnostics}, @source_options)->detach();
 }
 
 sub generate_iss_appid_guid {
@@ -5046,9 +5141,10 @@ end;
 CODE
     }
 
+    my $release_label = App::Martha::release_label();
     my $iss = <<"ISS";
 ; ------------------------------------------------------------
-; Generated by wxPerl GUI Helper for Windows (Inno Setup tab)
+; Generated by $release_label (Inno Setup tab)
 ; ------------------------------------------------------------
 $png_guard
 #define MyAppName "$app_name"
@@ -5297,6 +5393,7 @@ sub compile_iss_file {
     $self->_append_io("[iss] ISCC.exe=$iscc ($compiler_info)\n");
     $self->_append_io("[iss] Script=$iss_path\n");
     $self->_append_io("[iss] Expected installer=" . ($installer_path || '(unknown)') . "\n\n");
+    $self->_diagnostic('Compile installer', compiler => $iscc, script => $iss_path, expected_installer => $installer_path);
 
     my $q = $self->{_q};
 
@@ -5635,8 +5732,7 @@ sub start_new_project {
 sub _reset_project {
     my ($self) = @_;
     $self->{perl_script_path}->ChangeValue('') if $self->{perl_script_path};
-    $self->{txt_cmd_io}->SetValue('')          if $self->{txt_cmd_io};
-    $self->{package_output}->ChangeValue('') if $self->{package_output};
+    $self->_replace_output();
     $self->_set_preview_text('');
 
     $self->{_iss_seeded_from_script}   = 0;
@@ -5984,6 +6080,10 @@ sub show_preferences {
         $editor->SetSelection($index) if $editors[$index][0] eq $current;
     }
     $layout->Add($editor, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
+    my $diagnostics = Wx::CheckBox->new($dialog, wxID_ANY, '&Verbose Martha diagnostics');
+    $diagnostics->SetValue($self->{_verbose_diagnostics});
+    $diagnostics->SetToolTip('Record timestamps, tool paths, commands and DLL checks in Martha output.');
+    $layout->Add($diagnostics, 0, wxALL, 8);
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);
     while ($dialog->ShowModal == wxID_OK) {
@@ -6012,9 +6112,15 @@ sub show_preferences {
         $config->Write('ProjectsFolder', $projects);
         $config->Write('ISCC', $compiler);
         $config->Write('Publisher', $publisher);
+        $config->Write('VerboseDiagnostics', $diagnostics->GetValue ? '1' : '0');
         unless ($config->Flush) {
             _message_box('Martha could not save your preferences.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
             next;
+        }
+        my $was_verbose = $self->{_verbose_diagnostics};
+        $self->{_verbose_diagnostics} = $diagnostics->GetValue ? 1 : 0;
+        if ($self->{_verbose_diagnostics} && !$was_verbose) {
+            $self->_diagnostic('Enabled verbose diagnostics', perl => $^X, perl_version => "$^V", wxperl => $Wx::VERSION, os => $^O);
         }
         $self->_show_pcdem_environment();
         last;
@@ -6041,7 +6147,7 @@ sub show_environment_details {
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Environment Details',
         wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
-    my $field = Wx::TextCtrl->new($dialog, wxID_ANY, $details . "\n" . $text,
+    my $field = Wx::TextCtrl->new($dialog, wxID_ANY, _versioned_output($details . "\n" . $text),
         wxDefaultPosition, [700, 360], wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
     my $buttons = Wx::BoxSizer->new(wxHORIZONTAL);
     my $refresh = Wx::Button->new($dialog, wxID_ANY, '&Refresh in PGDEM');
