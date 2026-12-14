@@ -1563,7 +1563,8 @@ sub select_pcdem_environment {
     my $profiles = eval { _local_profiles() };
     my $load_error = $@;
     if (!$profiles) {
-        _message_box($load_error, 'Perl Environments', wxOK | wxICON_ERROR, $self);
+        _message_box($load_error || 'Could not read the saved Perl profile settings.',
+            'Perl Environments', wxOK | wxICON_ERROR, $self);
         return;
     }
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Perl Environments',
@@ -1604,8 +1605,8 @@ sub select_pcdem_environment {
         return unless length $path;
         my $env = eval { _probe_strawberry($path, 'Strawberry Perl') };
         unless ($env && $env->{wxVersion}) {
-            _message_box($@ || $env->{wxError} || 'A working wxPerl installation is required.',
-                'Perl Environments', wxOK | wxICON_ERROR, $dialog);
+            my $probe_error = $@ || ($env && $env->{wxError}) || 'A working wxPerl installation is required.';
+            _message_box($probe_error, 'Perl Environments', wxOK | wxICON_ERROR, $dialog);
             return;
         }
         my $label = Wx::TextEntryDialog->new($dialog, 'Name this Perl environment.',

@@ -1,12 +1,14 @@
 use strict;
 use warnings;
 use Cwd qw(abs_path);
+use Carp qw(confess);
 use File::Spec;
 use File::Temp qw(tempdir);
 use JSON::PP qw(decode_json);
 use Wx;
 
-my ($script, $other_perl) = @ARGV;
+my ($script, $other_perl, $scope) = @ARGV;
+my $settings_only = ($scope // '') eq '--settings-only';
 open my $input, '<:raw', $script or die $!;
 my $code = do { local $/; <$input> };
 close $input;
@@ -41,7 +43,7 @@ sub click {
             ++$reported_failure;
             return Wx::wxOK();
         }
-        die "Unexpected dialog ($_[1]): $_[0]";
+        confess "Unexpected dialog ($_[1]) on opening $opening, save $attempts: <$_[0]>";
     };
     require App::Martha::Strawberry;
     my $test_env = App::Martha::Strawberry::layout($other_perl) or die 'Missing alternate Perl layout';
@@ -108,6 +110,10 @@ sub click {
         };
         $frame->select_pcdem_environment();
         die 'Clearing saved DLL choices did not reach disk' if @{MyFrame::_local_profiles()->[0]{dlls}};
+    }
+    if ($settings_only) {
+        $frame->Destroy;
+        exit 0;
     }
     local *Wx::FileDialog::ShowModal = sub {
         die 'Wrong console Makefile default' unless $_[0]->GetFilename eq 'Martha-console.mk';

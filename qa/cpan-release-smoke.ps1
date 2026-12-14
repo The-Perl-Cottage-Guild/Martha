@@ -38,6 +38,24 @@ $trees | ForEach-Object -ThrottleLimit 2 -Parallel {
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath "$($tree.Root)\portableshell.bat")) {
         throw "Extraction failed for $($tree.Name)"
     }
+}
+$env:MARTHA_TEST_ROOT = $trees[0].Root
+$env:MARTHA_ALT_PERL = Join-Path $trees[1].Root 'perl\bin\perl.exe'
+$env:MARTHA_TEST_DIR = $work
+@'
+@echo off
+setlocal DisableDelayedExpansion
+call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
+if errorlevel 1 exit /b 1
+"%MARTHA_TEST_ROOT%\perl\bin\perl.exe" -I"%MARTHA_CHECKOUT%\lib" "%MARTHA_CHECKOUT%\qa\profile-check.pl" "%MARTHA_CHECKOUT%\bin\martha" "%MARTHA_ALT_PERL%" --settings-only
+exit /b %ERRORLEVEL%
+'@ | Set-Content -LiteralPath "$work\check-settings.cmd" -Encoding Ascii
+& "$work\check-settings.cmd"
+if ($LASTEXITCODE) { throw "Perl profile persistence check failed ($LASTEXITCODE)" }
+$trees | ForEach-Object -ThrottleLimit 2 -Parallel {
+    $ErrorActionPreference = 'Stop'
+    $tree = $_
+    $work = $using:work
     & "$work\install.cmd" $tree.Root
     if ($LASTEXITCODE) {
         $log = Join-Path $tree.Root 'cpanm-install.log'
@@ -46,9 +64,6 @@ $trees | ForEach-Object -ThrottleLimit 2 -Parallel {
     }
     Write-Host "Installed and compiled Martha in $($tree.Name)."
 }
-$env:MARTHA_TEST_ROOT = $trees[0].Root
-$env:MARTHA_ALT_PERL = Join-Path $trees[1].Root 'perl\bin\perl.exe'
-$env:MARTHA_TEST_DIR = $work
 @'
 @echo off
 setlocal DisableDelayedExpansion
