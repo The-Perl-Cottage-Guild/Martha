@@ -5,7 +5,7 @@ use Test::More;
 use File::Spec;
 use Cwd qw(abs_path);
 
-my ($script, $work) = @ARGV;
+my ($script, $work, $scope) = @ARGV;
 open my $file, '<', $script or die $!;
 my $gui = do { local $/; <$file> };
 die 'Missing entry point' unless $gui =~ s/my \$app = MyApp->new\(\);\s*\$app->MainLoop\(\);\s*\z/1;/;
@@ -39,7 +39,7 @@ close $source;
 $frame->_use_perl_script($entry);
 my $env = {name => 'Cancellation fixture', perl => $^X, tools => {cpanm => $fake}};
 
-{
+if (($scope // '') eq '--selection-only') {
     no warnings 'redefine';
     my $found = {module => 'Fixture::Found', required => '0', state => 'Ready'};
     my $missing = {module => 'Fixture::Missing', required => '0', state => 'Missing'};
@@ -82,6 +82,9 @@ my $env = {name => 'Cancellation fixture', perl => $^X, tools => {cpanm => $fake
     is_deeply(\@submitted, [$found], 'Only the explicitly selected Found dependency is submitted for reinstall');
     $frame->_check_project_dependencies(1, {checks => [$missing, $found]});
     is_deeply(\@submitted, [$missing], 'Reinstall off submits only the checked missing dependency');
+    done_testing;
+    $frame->Destroy;
+    exit 0;
 }
 
 for my $action ('title bar', 'button') {

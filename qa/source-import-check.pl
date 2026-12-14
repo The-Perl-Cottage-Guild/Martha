@@ -11,6 +11,7 @@ use JSON::PP;
 use Wx;
 
 my $program = abs_path(shift // 'bin/martha');
+my $folder_only = ($ARGV[0] // '') eq '--folder-only';
 my $standalone = $ENV{MARTHA_TEST_ROOT};
 my $workspace = tempdir('martha Project Space XXXXXXXX', TMPDIR => 1, CLEANUP => 1);
 my $archive = File::Spec->catfile($workspace, 'demo.zip');
@@ -124,7 +125,7 @@ my $ok = eval {
     local *MyFrame::_message_box = sub { die "Martha dialog: $_[0]\n" };
     local *Wx::FileDialog::ShowModal = sub { die "Unexpected file dialog: " . $_[0]->GetTitle . "\n" };
     die 'Wrong selected environment' unless $standalone || ($window->{_pcdem_environment_id} // '') eq $environment{id};
-    {
+    if ($folder_only) {
         my $parent = File::Spec->catdir($workspace, 'Projects');
         my $copy = File::Spec->catdir($parent, 'Imported Project');
         local *MyFrame::_default_projects_folder = sub { $parent };
@@ -156,7 +157,8 @@ my $ok = eval {
         die 'Folder import did not save the source location' unless $saved->{source_origin}{location} eq $root;
         die 'Folder import changed the source' unless -f $module && !-e $project;
         print "Browse Folder copied a project and opened its Perl entry point.\n";
-        $window->_reset_project;
+        $window->Destroy;
+        exit 0;
     }
     $window->_apply_project_state({
         version => 4, source_root => $root, source_origin => { sha256 => $result->{sha256} },

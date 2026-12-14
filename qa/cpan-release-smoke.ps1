@@ -71,6 +71,8 @@ call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
 if errorlevel 1 exit /b 1
 set "PERL=%MARTHA_TEST_ROOT%\perl\bin\perl.exe"
 set "MARTHA=%MARTHA_TEST_ROOT%\perl\site\bin\martha"
+"%PERL%" "%MARTHA_CHECKOUT%\qa\source-import-check.pl" "%MARTHA%" --folder-only || exit /b 1
+"%PERL%" "%MARTHA_CHECKOUT%\qa\stop-dependency-build.pl" "%MARTHA%" "%MARTHA_TEST_DIR%" --selection-only || exit /b 1
 "%PERL%" "%MARTHA_CHECKOUT%\qa\publisher-check.pl" "%MARTHA%" || exit /b 1
 "%PERL%" "%MARTHA_CHECKOUT%\qa\profile-check.pl" "%MARTHA%" "%MARTHA_ALT_PERL%" || exit /b 1
 "%PERL%" "%MARTHA_CHECKOUT%\qa\source-import-check.pl" "%MARTHA%" || exit /b 1
