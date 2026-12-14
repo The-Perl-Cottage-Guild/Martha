@@ -289,6 +289,11 @@ for my $name (qw(shared_libraries_button resources_button button_3 save_makefile
     my (undef, $top) = $frame->{$name}->GetPositionXY;
     is($top, $find_dlls_top, "$name shares the Makefile row");
 }
+my (undef, $copy_top) = $frame->{copy_output_button}->GetPositionXY;
+for my $name (qw(button_1 button_2 button_5)) {
+    my (undef, $top) = $frame->{$name}->GetPositionXY;
+    cmp_ok(abs($top - $copy_top), '<=', 2, "$name shares the Copy All Output row");
+}
 my (undef, $source_top) = $frame->{makefile_source_summary}->GetPositionXY;
 my $icon_right = 0;
 for my $name (qw(button_3 save_makefile_button load_makefile button_1 button_2 button_5)) {

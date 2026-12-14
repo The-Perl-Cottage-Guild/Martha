@@ -307,7 +307,6 @@ sub new {
     $makefile_group->Add($self->{save_makefile_button}, 0, wxLEFT, 6);
 
     $self->{makefile_action_row} = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{makefile_main_sizer}->Add($self->{makefile_action_row}, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
     $self->{button_1} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Edit Makefile");
     $self->{makefile_action_row}->Add($self->{button_1}, 0, 0, 0);
     $self->{button_2} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Run Makefile");
@@ -322,6 +321,7 @@ sub new {
     my $makefile_preview_title = Wx::StaticText->new($self->{makefile_tab}, wxID_ANY, "Makefile / Build Output");
     $makefile_preview_title->SetFont(Wx::Font->new(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, 0, ""));
     $self->{txt_cmd_io_actions}->Add($makefile_preview_title, 1, wxALIGN_CENTER_VERTICAL, 0);
+    $self->{txt_cmd_io_actions}->Add($self->{makefile_action_row}, 0, wxRIGHT|wxALIGN_CENTER_VERTICAL, 12);
     $self->{copy_output_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Copy All Output");
     $self->{txt_cmd_io_actions}->Add($self->{copy_output_button}, 0, 0, 0);
 
@@ -967,8 +967,8 @@ sub _add_makefile_shortcuts {
         });
     }
     $self->{makefile_next_step} = Wx::StaticText->new($self->{makefile_tab}, wxID_ANY, '');
-    # Place the hint after the labeled actions and before the output header.
-    $self->{makefile_main_sizer}->Insert(4, $self->{makefile_next_step}, 0,
+    # Place the hint above the output heading and its action buttons.
+    $self->{makefile_main_sizer}->Insert(3, $self->{makefile_next_step}, 0,
         wxBOTTOM | wxLEFT | wxRIGHT | wxEXPAND, 8);
     $self->{makefile_tab}->Layout();
 }
