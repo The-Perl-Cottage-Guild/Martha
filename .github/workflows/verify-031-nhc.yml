@@ -14,7 +14,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: martha-source
-          run-id: 49394719983
+          run-id: 49395847919
           github-token: ${{ github.token }}
       - name: Prepare portable PDL with 8.3 paths
         shell: pwsh
@@ -26,7 +26,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Could not enable short names on the test volume' }
           $root = Join-Path $env:RUNNER_TEMP 'Martha NHC PDL Strawberry'
           curl.exe -fsSL --max-time 120 -o pdl.zip https://github.com/oodler577/Perl-Dist-Strawberry/releases/download/community-wx-5.42.3.1-2/strawberry-perl-5.42.3.1-64bit-wx-3.011-pdl-portable.zip
-          if ($LASTEXITCODE -or (Get-FileHash pdl.zip).Hash -ne '0354267746FFED1E2AA5EC338F12223C48BD9F85AF6DA322E6179C09E380ABE') { throw 'Invalid PDL archive' }
+          if ($LASTEXITCODE -or (Get-FileHash pdl.zip).Hash -ne '0354267746ffed1e2aa5ec338f12223c48bd9f85afd6da322e6179c09e380abe') { throw 'Invalid PDL archive' }
           New-Item -ItemType Directory -Path $root | Out-Null
           tar.exe -xf pdl.zip -C $root
           if ($LASTEXITCODE) { throw 'Could not extract PDL' }
