@@ -21,9 +21,23 @@ jobs:
           tar.exe -xf $archive -C $root
           if ($LASTEXITCODE) { throw 'Could not extract Strawberry' }
           "MARTHA_TEST_ROOT=$root" >> $env:GITHUB_ENV
+      - name: Mark import test stages
+        shell: pwsh
+        run: |
+          $test = Get-Content qa/source-import-check.pl -Raw
+          $test = $test.Replace('my $app = MyApp->new;', 'print STDERR "TRACE before frame\n"; my $app = MyApp->new; print STDERR "TRACE after frame\n";')
+          $test = $test.Replace('$button->GetEventHandler->ProcessEvent($event);', 'print STDERR "TRACE before button event\n"; $button->GetEventHandler->ProcessEvent($event); print STDERR "TRACE after button event\n";')
+          Set-Content qa/source-import-check.pl -Encoding utf8NoBOM -Value $test
+          $gui = Get-Content bin/martha -Raw
+          $gui = $gui.Replace('$self->_init_recent_projects();', 'print STDERR "TRACE before recent setup\n"; $self->_init_recent_projects(); print STDERR "TRACE after recent setup\n";')
+          $gui = $gui.Replace('unless ($progress->Pulse()) {', 'print STDERR "TRACE before initial Pulse\n"; unless ($progress->Pulse()) {')
+          $gui = $gui.Replace('my $source_kind = $source_folder', 'print STDERR "TRACE after preparing destination\n"; my $source_kind = $source_folder')
+          $gui = $gui.Replace('my $worker_error = $@;', 'print STDERR "TRACE after creating worker\n"; my $worker_error = $@;')
+          $gui = $gui.Replace('my $result = $worker->join;', 'print STDERR "TRACE before join\n"; my $result = $worker->join; print STDERR "TRACE after join\n";')
+          Set-Content bin/martha -Encoding utf8NoBOM -Value $gui
       - name: Open Import from the toolbar and save a working copy
         shell: cmd
-        timeout-minutes: 3
+        timeout-minutes: 1
         run: |
           call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
           if errorlevel 1 exit /b 1
