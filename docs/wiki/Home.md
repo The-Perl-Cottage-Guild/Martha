@@ -36,6 +36,22 @@ Preferences**.
    that installation. Use **Makefile → Shared Libraries** for a project's
    own DLLs. The scan output identifies where each inclusion came from.
 
+## Build through the installer
+
+Use the stage buttons on **Package Application** to test the source, build and
+test the EXE, and then build and test the installer. The text beside each
+button explains its state. The status bar shows the current operation across
+tabs. Save the project to keep the verified workflow.
+
+With the same Perl environment, Makefile recipe, and reviewed Inno Setup
+script, **Build Through Installer** reruns the packaging steps after source
+edits. Martha reuses an unchanged Makefile and asks before overwriting a
+changed recipe. The completed installer can be tested from the same tab.
+
+Generated interactive installers can offer **Launch** on the Finish page.
+The recipient selects it to open the installed application. Silent
+installations skip the launch.
+
 ## Import source and review dependencies
 
 Use the import button next to **Open Project**, or choose

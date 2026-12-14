@@ -374,6 +374,12 @@ for my $name (qw(panel_1 general_config_tab makefile_tab inno_container inno_set
 }
 
 my $startup_log_height = check_package_layout('First paint');
+ok(!$frame->{package_build_through}->IsEnabled, 'An unverified project cannot build through installer');
+like($frame->{packaging_summary}->GetLabel, qr/Select a Perl source/, 'Dashboard tells the user how to start');
+for my $name (qw(package_test_source package_build package_test_exe package_zip package_installer
+                 package_test_installer package_output_folder package_build_through)) {
+    ok($frame->{$name}->GetToolTip->GetTip, "$name describes its action");
+}
 my ($project_left) = $frame->{project_new}->GetPositionXY;
 cmp_ok($project_left, '<=', 24, 'Package Application icons begin at the left margin');
 if (my $path = $ENV{MARTHA_LAYOUT_SCREENSHOT}) {
@@ -398,7 +404,7 @@ my ($tab_left, $tab_top) = $makefile_tab->GetScreenPositionXY;
 my ($tab_width, $tab_height) = $makefile_tab->GetClientSizeWH;
 my $dependency_right = $tab_left;
 for my $row ([qw(review_dependencies_button force_modules_button)],
-        [qw(find_dlls_button shared_libraries_button resources_button button_3 save_makefile_button)]) {
+        [qw(button_3 find_dlls_button shared_libraries_button resources_button save_makefile_button)]) {
     my $previous_right = $dependency_right;
     for my $name (@$row) {
         my $button = $frame->{$name};

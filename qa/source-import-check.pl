@@ -226,7 +226,7 @@ my $ok = eval {
             $_[0]->SetPath($makefile);
             Wx::wxID_OK();
         };
-        $window->save_project_makefile;
+        $window->_save_generated_makefile;
     }
     die 'Save failed' unless -f $makefile && !$window->{_pending_makefile};
 

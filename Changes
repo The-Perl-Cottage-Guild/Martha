@@ -12,6 +12,12 @@ Revision history for App-Martha
       verbose output across the packaging workflow.
     - Put Generate first in the Makefile action group and give both Generate
       controls the same document and gear icon.
+    - Show packaging stage status, activity and the next action on Package
+      Application. Save verification with the project to enable Build
+      Through Installer on later runs.
+    - Reuse unchanged Makefiles and review changed files before overwriting.
+      Offer to run the Makefile after saving and surface Test EXE after build.
+    - Offer an unchecked application launch on the installer Finish page.
 
 0.005_31  2026-12-14
     - Recognize Windows short-path aliases for DLLs in the selected Perl

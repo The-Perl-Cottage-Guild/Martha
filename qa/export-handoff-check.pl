@@ -116,7 +116,7 @@ my $ok = eval {
         my $makefile = $frame->{_pending_makefile};
         die 'Missing source fingerprint or share mapping'
             unless $makefile =~ /^# Martha source digest: [a-f0-9]{64}/m && $makefile =~ /share;share/;
-        $frame->save_project_makefile;
+        $frame->_save_generated_makefile;
         $frame->run_makefile_file;
         wait_for(qr/\[make done\] exit_code=(\d+)/);
         $frame->_export_portable_zip();
@@ -127,9 +127,11 @@ my $ok = eval {
             && $payload->extractMember('app.exe', $exe) == Archive::Zip::AZ_OK();
         check_app($version, $exe);
         $frame->{notebook_1}->SetSelection(2);
-        $frame->{iss_chk_launch}->SetValue(0);
+        $frame->{iss_chk_launch}->SetValue(1);
         $frame->generate_iss_preview;
         my $preview = $frame->_iss_preview_text;
+        die 'Generated installer does not offer an unchecked Finish-page launch'
+            unless $preview =~ /Flags:[^\r\n]*postinstall[^\r\n]*skipifsilent[^\r\n]*unchecked/;
         my ($actual) = $preview =~ /^AppId=([^\r\n]+)$/m;
         die 'Installer identity or scope changed' unless $actual && (!$id || $actual eq $id)
             && $preview =~ /^PrivilegesRequired=lowest$/m;
@@ -137,8 +139,9 @@ my $ok = eval {
         die 'Could not save Martha project' unless $frame->_save_project_to_path($project);
         my $iss = "$root/export.iss";
         die 'Could not save installer script' unless $frame->_write_text_file($iss, $preview);
-        my ($compiler) = MyFrame::_selected_inno_compiler();
-        run($compiler, $iss);
+        $frame->{_iss_saved_path} = $iss;
+        die 'Martha did not start installer compilation' unless $frame->compile_iss_file;
+        wait_for(qr/\[iss compile done\] exit_code=(\d+)/);
         my ($base) = $preview =~ /^OutputBaseFilename=([^\r\n]+)$/m;
         my $setup = "$root/release/$base.exe";
         my @location = $version eq '1.0.0' ? ("/DIR=$recipient") : ();
@@ -148,6 +151,26 @@ my $ok = eval {
             open my $state, '>', "$recipient/preferences.txt" or die $!;
             print {$state} "user preferences\n";
             close $state;
+            my $checks = $frame->_packaging_stage_keys;
+            # These three checks were performed with explicit smoke-test
+            # arguments and an isolated install directory above.
+            $frame->{_packaging_checks}{$_} = $checks->{$_} for qw(source exe install);
+            die 'Could not save verified workflow' unless $frame->_save_project_to_path($project);
+            $frame->_apply_project_state(decode_json(read_file($project)), $project);
+            $frame->{notebook_1}->SetSelection(0);
+            $frame->_refresh_packaging_dashboard;
+            my $button = $frame->{package_build_through};
+            die 'Verified workflow was not restored' unless $button->IsEnabled;
+            my $source = read_file("$root/app.pl") . "\n# Edit the source outside Martha.\n";
+            die 'Could not edit source' unless $frame->_write_text_file("$root/app.pl", $source);
+            $frame->{txt_cmd_io}->ChangeValue('');
+            my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $button->GetId);
+            $click->SetEventObject($button);
+            $button->GetEventHandler->ProcessEvent($click);
+            wait_for(qr/\[iss compile done\] exit_code=(\d+)/);
+            die 'Build Through Installer did not produce a current EXE and installer'
+                unless $frame->_has_current_build && -f $setup;
+            print "Reopened a verified project and built through installer after a source edit.\n";
         }
         print "Passed source, relocated ZIP and installed build $version\n";
     }
