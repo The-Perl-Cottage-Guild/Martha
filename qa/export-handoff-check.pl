@@ -160,7 +160,13 @@ my $ok = eval {
             $frame->{notebook_1}->SetSelection(0);
             $frame->_refresh_packaging_dashboard;
             my $button = $frame->{package_build_through};
-            die 'Verified workflow was not restored' unless $button->IsEnabled;
+            unless ($button->IsEnabled) {
+                my $restored = $frame->_packaging_stage_keys;
+                my @changed = grep { ($frame->{_packaging_checks}{$_} // '') ne $restored->{$_} } sort keys %$restored;
+                die "Verified workflow was not restored. Changed stages: @changed; "
+                    . "installer needs review: " . ($frame->{_review_installer_preview} // 0)
+                    . "; Makefile: $frame->{_makefile_saved_path}; script: $frame->{_iss_saved_path}";
+            }
             my $source = read_file("$root/app.pl") . "\n# Edit the source outside Martha.\n";
             die 'Could not edit source' unless $frame->_write_text_file("$root/app.pl", $source);
             $frame->{txt_cmd_io}->ChangeValue('');

@@ -1040,6 +1040,18 @@ sub _makefile_recipe {
     return $text;
 }
 
+sub _packaging_path_key {
+    my ($path) = @_;
+    return '' unless defined($path) && length($path);
+    require App::Martha::Profiles;
+    my $key = App::Martha::Profiles::canonical_path($path) // File::Spec->canonpath(File::Spec->rel2abs($path));
+    if ($^O eq 'MSWin32') {
+        $key =~ tr{\\}{/};
+        return lc $key;
+    }
+    return $key;
+}
+
 sub _packaging_stage_keys {
     my ($self) = @_;
     require Digest::SHA;
@@ -1049,24 +1061,32 @@ sub _packaging_stage_keys {
         map { ($_ => $environment->{$_}) }
         qw(perl perlVersion wxVersion wxWidgetsVersion pdlVersion architecture)
     } : {};
+    $runtime->{perl} = _packaging_path_key($runtime->{perl}) if defined $runtime->{perl};
     my $source = Digest::SHA::sha256_hex($json->encode([
-        $self->_active_environment_key, $self->{perl_script_path}->GetValue,
+        $self->_active_environment_key, _packaging_path_key($self->{perl_script_path}->GetValue),
         $self->{_environment_requirements} // {}, $runtime,
     ]));
     my $make = $self->_current_makefile_text;
     my $build = Digest::SHA::sha256_hex($json->encode([
-        $source, $self->_makefile_inputs, _makefile_recipe($make),
-        map { $self->{$_} // [] } qw(_package_choices _force_modules _resources _always_include)
+        $source, $self->{_build_mode},
+        map({ _packaging_path_key($_) } ($self->_project_root_path, $self->_built_exe_path,
+            $self->{makefile_cbin}->GetValue, $self->{_makefile_saved_path},
+            $self->_branding_effective_asset('app_icon'))),
+        _makefile_recipe($make),
+        map({ $self->{$_} // [] } qw(_package_choices _force_modules _resources)),
+        [map { _packaging_path_key($_) } @{$self->{_always_include} // []}],
     ]));
     my ($compiler) = eval { _selected_inno_compiler() };
     my @compiler_stat = $compiler ? stat($compiler) : ();
     my $iss = $self->_iss_preview_text;
     my $iss_file = $self->{_iss_saved_path} // '';
     my $installer = Digest::SHA::sha256_hex($json->encode([
-        $build, $compiler, @compiler_stat[7, 9], _normalized_build_text($iss),
+        $build, _packaging_path_key($compiler), @compiler_stat[7, 9], _normalized_build_text($iss),
         map({ $self->{$_}->GetValue } qw(iss_app_name iss_app_version iss_appid iss_app_publisher
-            iss_output_base iss_chk_desktop_icon iss_chk_launch iss_chk_kill_running art_setup_icon)),
-        $self->{iss_install_scope}->GetSelection, $self->_configured_release_path,
+            iss_output_base iss_chk_desktop_icon iss_chk_launch iss_chk_kill_running)),
+        $self->{iss_install_scope}->GetSelection,
+        map({ _packaging_path_key($_) } ($iss_file, $self->_configured_release_path,
+            $self->_branding_effective_asset('setup_icon'))),
         $iss_file && -f $iss_file ? _normalized_build_text($self->_read_text_file($iss_file)) : '',
     ]));
     return { source => $source, build => $build, exe => $build, installer => $installer, install => $installer };
@@ -3209,7 +3229,7 @@ sub _apply_project_state {
     $self->{_build_mode} = ($data->{build_mode} // '') eq 'console' ? 'console' : 'release';
     $self->{_build_modes} = App::Martha::Profiles::read_modes($data->{build_modes});
     my $moved = $data->{build_file_root} &&
-        lc(File::Spec->canonpath($data->{build_file_root})) ne lc(File::Spec->canonpath($data->{source_root} // ''));
+        _packaging_path_key($data->{build_file_root}) ne _packaging_path_key($data->{source_root});
     $self->{_review_installer_preview} = $data->{review_installer_preview} || ($moved && $data->{iss_preview_text});
 
     $self->{_source_root} = _trim($data->{source_root});
