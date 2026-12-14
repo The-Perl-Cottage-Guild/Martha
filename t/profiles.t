@@ -44,7 +44,13 @@ my $dll = $file->('c', 'bin', 'example.dll');
 open my $out, '>', $dll or die $!;
 close $out;
 my $relative = File::Spec->catfile(qw(c bin example.dll));
-is_deeply([App::Martha::Profiles::dlls_for($root, $relative)], [abs_path($dll)], 'profile resolves DLL from its own Perl tree');
+my $expected = abs_path($dll);
+if ($^O eq 'MSWin32') {
+    require Win32;
+    $expected = Win32::GetLongPathName($dll) || $expected;
+    $expected =~ tr{\\}{/};
+}
+is_deeply([App::Martha::Profiles::dlls_for($root, $relative)], [$expected], 'profile resolves DLL to its long path');
 eval { App::Martha::Profiles::dlls_for($root, File::Spec->catfile('..', 'other.dll')) };
 like($@, qr/Invalid path/, 'profile cannot cross outside its Perl tree');
 eval { App::Martha::Profiles::dlls_for($root, 'missing.dll') };

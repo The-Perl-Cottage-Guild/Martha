@@ -99,7 +99,7 @@ sub click {
     die 'Save and Use did not activate the saved Perl' unless $frame->_active_environment_key eq $key;
     my @stored_dlls = $frame->_selected_profile_dlls($frame->_dependency_environment());
     die 'The saved DLL did not resolve from the registered Perl tree'
-        unless @stored_dlls == 1 && lc($stored_dlls[0]) eq lc(abs_path($dll_path));
+        unless @stored_dlls == 1 && lc($stored_dlls[0]) eq lc(App::Martha::Profiles::canonical_path($dll_path));
     print "Verified profile and DLL persistence through Save and Use, retry, and reopen.\n";
     {
         # Leave dependency discovery to the original packaging fixture. The
