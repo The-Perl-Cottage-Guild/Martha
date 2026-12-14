@@ -22,13 +22,17 @@ set "MARTHA=%~1\perl\site\bin\martha"
 "%PERL%" -c "%MARTHA%"
 exit /b %ERRORLEVEL%
 '@ | Set-Content -LiteralPath "$work\install.cmd" -Encoding Ascii
-foreach ($tree in $trees) {
+foreach ($tree in $trees) { $tree.Root = Join-Path $work $tree.Name }
+$trees | ForEach-Object -ThrottleLimit 2 -Parallel {
+    $ErrorActionPreference = 'Stop'
+    $tree = $_
+    $work = $using:work
+    $base = $using:base
     $zip = Join-Path $work $tree.Zip
     & curl.exe --fail --silent --show-error --location --retry 3 -o $zip ($base + $tree.Zip)
     if ($LASTEXITCODE -ne 0 -or (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ne $tree.Hash) {
         throw "Download or hash check failed for $($tree.Zip)"
     }
-    $tree.Root = Join-Path $work $tree.Name
     New-Item -ItemType Directory -Path $tree.Root -Force | Out-Null
     & tar.exe -xf $zip -C $tree.Root
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath "$($tree.Root)\portableshell.bat")) {

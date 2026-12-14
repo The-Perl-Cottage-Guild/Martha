@@ -1837,14 +1837,21 @@ sub _probe_strawberry {
     $env->{name} = $name;
     $env->{edition} = $result->{pdlVersion} ? 'PDL available'
         : $result->{pdlError} ? 'PDL failed to load' : 'PDL absent';
-    if ($result->{wxVersion} && (!$result->{wxXs} || !$result->{alienPrefix}
-            || !_pcdem_inside($env->{root}, $result->{wxXs}) || !_pcdem_inside($env->{root}, $result->{alienPrefix}))) {
-        $result->{wxError} = 'Wx and Alien::wxWidgets must load from the selected Strawberry Perl tree.';
-        delete @{$result}{qw(wxVersion alienVersion alienPrefix wxXs)};
+    if ($result->{wxVersion} && (!_pcdem_inside($env->{root}, $result->{wxPm})
+            || !_pcdem_inside($env->{root}, $result->{alienPm})
+            || ($result->{wxXs} && !_pcdem_inside($env->{root}, $result->{wxXs})))) {
+        $result->{wxError} = "Wx and Alien::wxWidgets must load from $env->{root}.\n"
+            . join("\n", map { "$_: " . ($result->{$_} // 'not reported') } qw(wxPm alienPm wxXs));
+        delete @{$result}{qw(wxVersion alienVersion wxXs)};
     }
     $env->{nativeModules}{Wx} = {version => $result->{wxVersion}, xsPath => $result->{wxXs}};
-    push @{$env->{dllSearchDirs}}, map { File::Spec->catdir($result->{alienPrefix}, $_) } qw(lib bin)
-        if $result->{alienPrefix};
+    # Alien can retain a build-time prefix after a portable tree is moved.
+    # Resolve the live wxWidgets DLLs separately through Wx::Mini.
+    if ($result->{alienPrefix} && _pcdem_inside($env->{root}, $result->{alienPrefix})) {
+        push @{$env->{dllSearchDirs}}, map { File::Spec->catdir($result->{alienPrefix}, $_) } qw(lib bin);
+    } else {
+        delete $result->{alienPrefix};
+    }
     return {%$env, %$result, perl => $env->{perl}};
 }
 

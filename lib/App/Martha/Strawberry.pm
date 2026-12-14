@@ -55,6 +55,8 @@ if (eval { require Wx; require Alien::wxWidgets; 1 }) {
         $result{wxWidgetsVersion} = "$Wx::wxVERSION";
     }
     $result{wxXs} = (grep { m{[\\/]Wx(?:\.xs)?\.dll\z}i } @DynaLoader::dl_shared_objects)[0];
+    $result{wxPm} = $INC{'Wx.pm'};
+    $result{alienPm} = $INC{'Alien/wxWidgets.pm'};
     $result{alienPrefix} = eval { Alien::wxWidgets->prefix };
 } else {
     $result{wxError} = "$@";
