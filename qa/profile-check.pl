@@ -99,6 +99,16 @@ sub click {
     die 'The saved DLL did not resolve from the registered Perl tree'
         unless @stored_dlls == 1 && lc($stored_dlls[0]) eq lc(abs_path($dll_path));
     print "Verified profile and DLL persistence through Save and Use, retry, and reopen.\n";
+    {
+        # Leave dependency discovery to the original packaging fixture. The
+        # compiler DLL used above may share a name with a private wxWidgets DLL.
+        local *Wx::Dialog::ShowModal = sub {
+            click($_[0], 'Clear DLLs');
+            return Wx::wxID_OK();
+        };
+        $frame->select_pcdem_environment();
+        die 'Clearing saved DLL choices did not reach disk' if @{MyFrame::_local_profiles()->[0]{dlls}};
+    }
     local *Wx::FileDialog::ShowModal = sub {
         die 'Wrong console Makefile default' unless $_[0]->GetFilename eq 'Martha-console.mk';
         $_[0]->SetPath(File::Spec->catfile($build_root, 'Martha-console.mk'));
