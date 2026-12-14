@@ -1561,8 +1561,9 @@ sub select_pcdem_environment {
     # end wxGlade
     return if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     my $profiles = eval { _local_profiles() };
+    my $load_error = $@;
     if (!$profiles) {
-        _message_box($@, 'Perl Environments', wxOK | wxICON_ERROR, $self);
+        _message_box($load_error, 'Perl Environments', wxOK | wxICON_ERROR, $self);
         return;
     }
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Perl Environments',
@@ -1688,8 +1689,9 @@ sub select_pcdem_environment {
     while ($dialog->ShowModal == wxID_OK) {
         my $choice = $current->() or next;
         my $changed = eval { _save_local_profiles($profiles) };
-        if ($@) {
-            _message_box($@, 'Perl Environments', wxOK | wxICON_ERROR, $dialog);
+        my $save_error = $@;
+        if ($save_error) {
+            _message_box($save_error, 'Perl Environments', wxOK | wxICON_ERROR, $dialog);
             next;
         }
         if ($changed) {
