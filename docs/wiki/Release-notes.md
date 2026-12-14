@@ -2,6 +2,13 @@
 
 ## 0.005_32
 
+- Use the packaging dashboard to see which step is working, finished, or
+  needs attention. After verifying the individual steps, save the project
+  to enable **Build Through Installer** for later source edits.
+- Review differences before overwriting a saved Makefile. Use **Save As**
+  to keep both versions.
+- Offer an unchecked **Launch** choice on the generated installer Finish page.
+
 - Watch the bottom-right progress bar while Martha finds DLLs or builds the EXE.
 - Use **Verbose output** on either **Makefile** or **Package Application**.
   Both checkboxes reflect the same saved setting.

@@ -26,6 +26,19 @@ sub write_text {
     close $file or die "Cannot close $path: $!";
 }
 
+sub run_isolated {
+    my ($program, $cwd, @arguments) = @_;
+    my $command = join ' ', map { qq{"$_"} } $program, @arguments;
+    Win32::Process::Create(my $process, $program, $command, 0,
+        Win32::Process::NORMAL_PRIORITY_CLASS(), $cwd) or die "Could not start $program: $^E";
+    unless ($process->Wait(90_000)) {
+        $process->Kill(1);
+        die "Timed out running $program";
+    }
+    $process->GetExitCode(my $exit);
+    die "$program exited with $exit" if $exit;
+}
+
 my ($program, $original) = @ARGV;
 my $workspace = tempdir('Martha NHC XXXXXXXX', TMPDIR => 1, CLEANUP => 1);
 my $source = File::Spec->catdir($workspace, 'Local NHC Explorer');
@@ -173,6 +186,23 @@ my $ok = eval {
             unless -f $marker && $frame->{txt_cmd_io}->GetValue =~ /\[exe done\] exit_code=0\b/;
         print "Martha Test EXE opened NHC Explorer\n";
     }
+    $frame->{notebook_1}->SetSelection(2);
+    $frame->{iss_chk_launch}->SetValue(1);
+    $frame->generate_iss_preview;
+    my $preview = $frame->_iss_preview_text;
+    die 'NHC installer is missing the Finish-page launch option'
+        unless $preview =~ /Flags:[^\r\n]*postinstall[^\r\n]*skipifsilent[^\r\n]*unchecked/;
+    $frame->{_iss_saved_path} = File::Spec->catfile($root, 'NHC Explorer.iss');
+    die 'Could not compile the NHC installer' unless $frame->compile_iss_file;
+    my $compile_deadline = time + 120;
+    while (time < $compile_deadline && $frame->{_installer_build_in_progress}) {
+        $app->Yield;
+        $frame->_drain_worker_queue;
+        sleep(0.1);
+    }
+    my $installer = $frame->{_iss_last_installer_path};
+    die 'Martha did not produce the NHC installer' unless $installer && -f $installer;
+
     my $isolated = File::Spec->catdir($workspace, 'Clean launch');
     make_path($isolated);
     my $relocated = File::Spec->catfile($isolated, 'nhc-explorer.exe');
@@ -182,16 +212,24 @@ my $ok = eval {
     local $ENV{PATH} = "$ENV{SystemRoot}\\System32;$ENV{SystemRoot}";
     local @ENV{qw(PERL5LIB PERLLIB PERL5OPT PERL_LOCAL_LIB_ROOT)};
     delete @ENV{qw(PERL5LIB PERLLIB PERL5OPT PERL_LOCAL_LIB_ROOT)};
-    Win32::Process::Create(my $process, $relocated, qq{"$relocated"}, 0,
-        Win32::Process::NORMAL_PRIORITY_CLASS(), $isolated) or die "Could not start NHC Explorer: $^E";
-    unless ($process->Wait(60_000)) {
-        $process->Kill(1);
-        die 'NHC Explorer did not finish the startup check';
-    }
-    $process->GetExitCode(my $exit);
-    die "NHC Explorer did not open with Strawberry Perl off PATH (exit $exit)"
-        unless !$exit && -f $marker && read_text($marker) =~ /\ANHC Explorer started\r?\n\z/;
+    run_isolated($relocated, $isolated);
+    die 'Relocated NHC Explorer did not open without Strawberry Perl'
+        unless -f $marker && read_text($marker) =~ /\ANHC Explorer started\r?\n\z/;
     print "Relocated NHC Explorer opened with Strawberry Perl off PATH\n";
+
+    my $recipient = File::Spec->catdir($workspace, 'Installed NHC Explorer');
+    unlink $marker or die "Could not clear startup marker: $!";
+    run_isolated($installer, $isolated, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$recipient");
+    die 'Silent NHC installation unexpectedly launched the application' if -f $marker;
+    my $installed = File::Spec->catfile($recipient, 'nhc-explorer.exe');
+    die 'NHC Explorer was not installed' unless -f $installed;
+    run_isolated($installed, $recipient);
+    die 'Installed NHC Explorer did not open without Strawberry Perl'
+        unless -f $marker && read_text($marker) =~ /\ANHC Explorer started\r?\n\z/;
+    run_isolated(File::Spec->catfile($recipient, 'unins000.exe'), $isolated,
+        '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART');
+    die 'NHC Explorer remained after uninstall' if -f $installed;
+    print "NHC Explorer passed clean install, launch, and uninstall with Strawberry Perl off PATH\n";
     1;
 };
 my $error = $@;

@@ -9,7 +9,7 @@ on:
       - qa/**
       - t/**
       - Changes
-      - .github/workflows/draft-windows-031.yml
+      - .github/workflows/draft-windows-032.yml
   workflow_dispatch:
 permissions:
   contents: read
@@ -129,7 +129,7 @@ jobs:
           tag=v0.005_32
           name='Martha 0.005_32 for Windows'
           sha256sum App-Martha-0.005_32.tar.gz > SHA256SUMS
-          notes='Adds visual progress during DLL discovery and EXE builds and shares the Verbose output checkbox across both tabs.'
+          notes='Adds the packaging dashboard and verified build-through-installer workflow, with shared verbose output, safe Makefile review, and opt-in launch on the installer Finish page.'
           if gh release view "$tag" >/dev/null 2>&1; then
             test "$(gh release view "$tag" --json isDraft,targetCommitish --jq '[.isDraft,.targetCommitish] | @tsv')" = "$(printf 'true\t%s' "$GITHUB_SHA")"
           else

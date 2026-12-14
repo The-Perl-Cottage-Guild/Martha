@@ -715,7 +715,8 @@ sub new {
     $self->{_play_timer}->Start(1000);
     Wx::Event::EVT_TIMER($self, $self->{_play_timer}, sub {
         $self->_refresh_play_button();
-        $self->_refresh_packaging_dashboard();
+        $self->_refresh_packaging_dashboard if $self->{_packaging_active}
+            || ($self->{notebook_1}->GetSelection == TAB_GENERAL && time % 3 == 0);
     });
 
     # A source may be typed or pasted as well as selected with Browse.
@@ -971,12 +972,7 @@ sub _add_packaging_dashboard {
         [exe => 'package_test_exe', 'Run the current EXE and capture its output and exit code.',
             sub { $self->run_exe_file }],
         [zip => 'package_zip', 'Create a portable ZIP from the current EXE in the RELEASE directory.',
-            sub {
-                $self->_packaging_stage_started('zip', 'Creating portable ZIP...');
-                $tab->Update;
-                $self->_export_portable_zip;
-                $self->_packaging_stage_finished('zip', 0);
-            }],
+            sub { $self->_export_portable_zip(1) }],
         [installer => 'package_installer', 'Compile the installer from the current EXE and the reviewed Inno Setup script.',
             sub { $self->compile_iss_file(undef, 1) }],
         [install => 'package_test_installer', 'Open the current installer so you can test the installation.',
@@ -1462,7 +1458,7 @@ sub _build_project_exe {
 }
 
 sub _export_portable_zip {
-    my ($self) = @_;
+    my ($self, $background) = @_;
     $self->_diagnostic('Export ZIP requested', environment => $self->_active_environment_key);
     my $exe = $self->_built_exe_path();
     die "Build the current EXE before exporting the ZIP.\n" unless $exe && $self->_has_current_build();
@@ -1475,6 +1471,20 @@ sub _export_portable_zip {
     my $filename = File::Basename::basename($exe);
     (my $name = $filename) =~ s/\.exe\z//i;
     my $path = File::Spec->catfile($release, "$name-$version-portable.zip");
+    if ($background) {
+        my $queue = $self->{_q};
+        $self->_packaging_stage_started('zip', 'Creating portable ZIP...');
+        return $self->_start_build_worker('Create Portable ZIP', 'ZIP_DONE', sub {
+            _write_portable_zip(@_);
+            $queue->enqueue({ type => 'ZIP_DONE', exit_code => 0, path => $path });
+        }, $exe, $filename, $path);
+    }
+    _write_portable_zip($exe, $filename, $path);
+    $self->_append_io("[zip] $path\n");
+}
+
+sub _write_portable_zip {
+    my ($exe, $filename, $path) = @_;
     require Archive::Zip;
     require Fcntl;
     my $zip = Archive::Zip->new;
@@ -1488,8 +1498,6 @@ sub _export_portable_zip {
         unlink $path;
         die "Could not finish writing $path.\n";
     }
-    $self->{_dashboard_zip} = $path;
-    $self->_append_io("[zip] $path\n");
 }
 
 sub _append_io {
@@ -1985,6 +1993,12 @@ sub _drain_worker_queue {
                     $self->SetStatusText('Build through installer stopped. See Output.');
                     $self->_append_io("[dashboard] Build through installer stopped. Review the Makefile, EXE or installer settings before retrying.\n");
                 }
+                next;
+            }
+            if (($msg->{type} // '') eq 'ZIP_DONE') {
+                $self->_append_io("[zip] $msg->{path}\n") unless $msg->{exit_code};
+                $self->_packaging_stage_finished('zip', $msg->{exit_code},
+                    $msg->{exit_code} ? 'Portable ZIP failed. See Output.' : 'Portable ZIP created.');
                 next;
             }
             if (($msg->{type} // '') eq 'EXE_DONE') {
@@ -3177,7 +3191,7 @@ sub _apply_project_state {
     $self->_finish_import_draft();
 
     $data ||= {};
-    delete @{$self}{qw(_packaging_checks _packaging_results _dashboard_zip _compiled_package)};
+    delete @{$self}{qw(_packaging_checks _packaging_results _compiled_package)};
     if (ref($data->{packaging_checks}) eq 'HASH') {
         $self->{_packaging_checks} = {
             map { ($_ => $data->{packaging_checks}{$_}) }
@@ -6177,9 +6191,15 @@ sub compile_iss_file {
 
     my $disk = -f $iss_path ? _normalized_build_text($self->_read_text_file($iss_path)) : '';
     my $preview = _normalized_build_text($self->_iss_preview_text());
-    if ($self->{_build_through_installer} && $disk ne $preview) {
-        $self->_append_io("[iss] The saved script changed. Review it on Inno Setup before building.\n");
-        return;
+    if ($disk ne $preview && -f $iss_path) {
+        if ($self->{_build_through_installer}) {
+            $self->_append_io("[iss] The saved script changed. Review it on Inno Setup before building.\n");
+            return;
+        }
+        return unless _message_box(
+            "The installer preview differs from the saved script. Replace the saved script and compile?\n$iss_path",
+            'Review Installer Changes', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self,
+            'Replace and Compile', 'Cancel') == wxYES;
     }
     if ($disk ne $preview && !$self->_save_iss_to_path($iss_path)) {
         _message_box(
@@ -6514,7 +6534,7 @@ sub start_new_project {
 
 sub _reset_project {
     my ($self) = @_;
-    delete @{$self}{qw(_packaging_checks _packaging_results _dashboard_zip _compiled_package)};
+    delete @{$self}{qw(_packaging_checks _packaging_results _compiled_package)};
     $self->_finish_import_draft();
     $self->{perl_script_path}->ChangeValue('') if $self->{perl_script_path};
     $self->_replace_output();
