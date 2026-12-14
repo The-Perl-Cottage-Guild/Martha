@@ -130,18 +130,22 @@ Setup asks about running applications by default. Legacy projects that used
 force close can keep their saved script for inspection, and compiling a script
 that still contains the force-close command asks for confirmation.
 
-## Import a project archive
+## Import project source
 
-In Martha, choose **File → Import Project Source…**. Paste the HTTPS download
-link for a ZIP or tar.gz archive, or use **Browse…** to choose a local archive.
-Choose the parent folder and name the new working directory. If the archive
-contains one top-level directory, Martha opens that directory as the project.
+In Martha, choose **File → Import Project Source…**. Use **Browse Folder…**
+to select a local source directory, **Browse Archive…** to select a ZIP or
+gzip-compressed tar archive, or paste an HTTPS archive link or SourceForge
+SVN page. Choose the projects folder and name the new working directory.
+Martha copies a local folder's contents and keeps its directory layout.
+If an archive has one top-level directory, Martha opens it as the project.
 Choose the program to package or select it later with **Open Perl Source**.
 
-Martha saves a project file in the new folder and remembers the source location
-and SHA-256 of the archive. Use **Open Project** to reopen the local copy
-offline. Edit the extracted files in place. Martha's import does not run
-build scripts or install dependencies.
+Martha saves a project file in the new folder and records the source location
+and, for archives, the SHA-256 checksum. Use **Open Project** to reopen the
+working copy offline. The source stays in place. Folder imports require the
+projects folder to be outside the source and stop if they encounter links or
+Windows redirected items. Build scripts and dependency installation are
+separate actions.
 
 For imported projects, **Generate** uses the project root and includes its
 local `lib/` in the module search path. It adds `share/` to the PAR payload
@@ -153,7 +157,9 @@ when present. The packaged application can read those files with
 
 After import, Martha checks the selected Perl and lists missing or incompatible
 modules in the Makefile output. Use **Review Dependencies** to select modules
-to install through that Perl's cpanm. If a project needs PDL, Martha checks a
+to install through that Perl's cpanm. Entries marked **Found** already satisfy
+the project's requirements. Turn on **Reinstall checked dependencies** to
+select any of those entries for reinstall. If a project needs PDL, Martha checks a
 small calculation and requires a working PDL before offering its add-ons.
 For a missing or broken PDL base, open Martha from a working Strawberry Perl
 PDL shell and recheck the project. The dependency report combines release

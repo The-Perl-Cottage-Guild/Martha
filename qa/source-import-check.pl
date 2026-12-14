@@ -124,6 +124,40 @@ my $ok = eval {
     local *MyFrame::_message_box = sub { die "Martha dialog: $_[0]\n" };
     local *Wx::FileDialog::ShowModal = sub { die "Unexpected file dialog: " . $_[0]->GetTitle . "\n" };
     die 'Wrong selected environment' unless $standalone || ($window->{_pcdem_environment_id} // '') eq $environment{id};
+    {
+        my $parent = File::Spec->catdir($workspace, 'Projects');
+        my $copy = File::Spec->catdir($parent, 'Imported Project');
+        local *MyFrame::_default_projects_folder = sub { $parent };
+        local *MyFrame::_check_project_dependencies = sub {};
+        local *Wx::DirDialog::GetPath = sub { $root };
+        local *Wx::DirDialog::ShowModal = sub {
+            die 'Wrong folder picker' unless $_[0]->GetMessage eq 'Choose Source Folder';
+            return Wx::wxID_OK();
+        };
+        local *Wx::Dialog::ShowModal = sub {
+            my ($dialog) = @_;
+            die 'Unexpected dialog' unless $dialog->GetTitle eq 'Import Project Source';
+            my ($button) = grep { $_->isa('Wx::Button') && $_->GetLabel eq 'Browse Folder...' } $dialog->GetChildren;
+            die 'Missing Browse Folder' unless $button;
+            my $event = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $button->GetId);
+            $event->SetEventObject($button);
+            $button->GetEventHandler->ProcessEvent($event);
+            my @values = map { $_->GetValue } grep { $_->isa('Wx::TextCtrl') } $dialog->GetChildren;
+            die 'Folder selection did not update the source and destination' unless grep { $_ eq $root } @values;
+            die 'Folder selection did not suggest an import destination' unless grep { $_ eq $copy } @values;
+            return Wx::wxID_OK();
+        };
+        $window->import_project_source;
+        my $entry = File::Spec->catfile($copy, 'bin', 'proof.pl');
+        my $wxp = File::Spec->catfile($copy, 'martha-project.wxp');
+        die 'Folder import did not open its Perl entry point' unless -f $entry
+            && File::Spec->canonpath($window->{perl_script_path}->GetValue) eq File::Spec->canonpath($entry);
+        my $saved = decode_json($window->_read_text_file($wxp));
+        die 'Folder import did not save the source location' unless $saved->{source_origin}{location} eq $root;
+        die 'Folder import changed the source' unless -f $module && !-e $project;
+        print "Browse Folder copied a project and opened its Perl entry point.\n";
+        $window->_reset_project;
+    }
     $window->_apply_project_state({
         version => 4, source_root => $root, source_origin => { sha256 => $result->{sha256} },
         perl_script_path => File::Spec->catfile($root, 'bin', 'proof.pl'),

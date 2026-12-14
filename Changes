@@ -1,5 +1,11 @@
 Revision history for App-Martha
 
+0.005_28  2026-12-14
+    - Import local source folders into a new working copy while preserving
+      their directory layout. Keep archive and SourceForge imports available.
+    - Mark satisfied dependencies Found. Enable their checkboxes only when
+      Reinstall checked dependencies is on, and clear them when it is off.
+
 0.005_27  2026-12-14
     - Persist named Perl environments and their DLL selections on Save
       and Use. Keep the dialog open with its edits if saving fails.

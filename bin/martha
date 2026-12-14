@@ -3330,6 +3330,11 @@ sub _probe_project_dependencies {
     return { checks => [@$local, @$checks], log => $log };
 }
 
+sub _dependency_state_label {
+    my ($state) = @_;
+    return $state eq 'Ready' ? 'Found' : $state;
+}
+
 sub _check_project_dependencies {
     my ($self, $show, $result) = @_;
     my $entry = $self->{perl_script_path}->GetValue;
@@ -3363,7 +3368,7 @@ sub _check_project_dependencies {
         $self->_append_io("\n=== Project Dependencies ===\n$message\n");
         $self->_append_io($result->{log}) if length $result->{log};
         for my $check (@checks) {
-            $self->_append_io("  $check->{module} ($check->{required}) - $check->{state}"
+            $self->_append_io("  $check->{module} ($check->{required}) - " . _dependency_state_label($check->{state})
                 . (defined $check->{version} ? " [$check->{version}]" : '') . "\n");
             $self->_append_io($check->{detail} . "\n") if $check->{detail};
         }
@@ -3386,40 +3391,68 @@ sub _check_project_dependencies {
         }
     } elsif (@repair || @installed) {
         my @packages = (@repair, @installed);
-        my @names = map {
-            my $version = $_->{required} eq '0' ? 'any version' : "requires $_->{required}";
-            "$_->{module} ($version) - $_->{state}"
-        } @packages;
         my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Install Project Dependencies'));
         my $layout = Wx::BoxSizer->new(wxVERTICAL);
-        my $label = Wx::StaticText->new($dialog, wxID_ANY, "$message\n\nSelect dependencies to build with cpanm.");
+        my $instruction = @installed ? 'Enable Reinstall checked dependencies to select entries marked Found.'
+            : 'Select dependencies to build with cpanm.';
+        my $label = Wx::StaticText->new($dialog, wxID_ANY, "$message\n\n$instruction");
         $layout->Add($label, 0, wxALL, 10);
-        my $list = Wx::CheckListBox->new($dialog, wxID_ANY, wxDefaultPosition, [440, 155], \@names);
-        $list->Check($_, 1) for 0 .. $#repair;
+
+        my $reinstall;
+        if (@installed) {
+            $reinstall = Wx::CheckBox->new($dialog, wxID_ANY, '&Reinstall checked dependencies');
+            $layout->Add($reinstall, 0, wxLEFT | wxRIGHT, 10);
+        }
+
+        my $list = Wx::ScrolledWindow->new($dialog, wxID_ANY, wxDefaultPosition, [440, 155],
+            wxHSCROLL | wxVSCROLL | wxTAB_TRAVERSAL | wxBORDER_SUNKEN);
+        $list->SetMinSize([440, 155]);
+        $list->SetScrollRate(8, 8);
+        my $items = Wx::BoxSizer->new(wxVERTICAL);
+        my @checks_to_build;
+        for my $package (@packages) {
+            my $version = $package->{required} eq '0' ? 'any version' : "requires $package->{required}";
+            my $status = _dependency_state_label($package->{state});
+            my $check = Wx::CheckBox->new($list, wxID_ANY, "$package->{module} ($version) - $status");
+            $check->SetValue($package->{state} ne 'Ready');
+            $items->Add($check, 0, wxLEFT | wxRIGHT | wxTOP, 4);
+            push @checks_to_build, $check;
+        }
+        $list->SetSizer($items);
         $layout->Add($list, 1, wxALL | wxEXPAND, 10);
 
         my $verbose = Wx::CheckBox->new($dialog, wxID_ANY, 'Verbose output (--verbose)');
         $verbose->SetValue(1);
         my $notest = Wx::CheckBox->new($dialog, wxID_ANY, 'Skip distribution tests (--notest)');
-        my $reinstall = Wx::CheckBox->new($dialog, wxID_ANY, 'Reinstall checked ready dependencies (--reinstall)');
-        $reinstall->SetToolTip('Build a CPAN release that satisfies the project version requirement.');
-        $reinstall->Enable(scalar @installed > 0);
-        $layout->Add($_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10) for ($verbose, $notest, $reinstall);
+        $layout->Add($_, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10) for ($verbose, $notest);
 
         $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 10);
-        $dialog->FindWindow(wxID_OK)->SetLabel('Build Dependencies');
+        my $build = $dialog->FindWindow(wxID_OK);
+        $build->SetLabel('Build Dependencies');
         $dialog->SetSizerAndFit($layout);
+        my $selected = sub {
+            return grep { $checks_to_build[$_]->IsEnabled && $checks_to_build[$_]->GetValue } 0 .. $#packages;
+        };
+        my $update_build = sub { $build->Enable(scalar($selected->()) > 0); };
+        my $update_reinstall = sub {
+            my $allow = $reinstall->GetValue;
+            for my $index (scalar(@repair) .. $#packages) {
+                my $check = $checks_to_build[$index];
+                $check->SetValue(0) unless $allow;
+                $check->Enable($allow);
+            }
+            $update_build->();
+        };
+        Wx::Event::EVT_CHECKBOX($dialog, $_->GetId, $update_build) for @checks_to_build;
+        if ($reinstall) {
+            Wx::Event::EVT_CHECKBOX($dialog, $reinstall->GetId, $update_reinstall);
+            $update_reinstall->();
+        } else {
+            $update_build->();
+        }
         while ($dialog->ShowModal == wxID_OK) {
-            my @selected = grep { $list->IsChecked($_) } 0 .. $#packages;
-            if (!@selected) {
-                _message_box('Select a dependency to build.', 'Project Dependencies', wxOK, $dialog);
-                next;
-            }
-            if (!$reinstall->GetValue && grep { $_ >= @repair } @selected) {
-                _message_box('Enable Reinstall or clear the checked ready dependencies.',
-                    'Project Dependencies', wxOK, $dialog);
-                next;
-            }
+            my @selected = $selected->();
+            next unless @selected;
             my %options = (verbose => $verbose->GetValue, notest => $notest->GetValue);
             $dialog->Destroy;
             my $after = $self->_install_project_dependencies($env, \%options, @packages[@selected]);
@@ -3508,7 +3541,7 @@ sub _install_project_dependencies {
         my %requested = map { $_->{module} => 1 } @packages;
         my %state = map { $_->{module} => $_->{state} } @{$after->{checks}};
         $queue->enqueue("\nDependency status after install\n",
-            map { "  $_: " . ($state{$_} // 'Could not verify') . "\n" } sort keys %requested);
+            map { "  $_: " . _dependency_state_label($state{$_} // 'Could not verify') . "\n" } sort keys %requested);
         $queue->enqueue($after->{log}) if length $after->{log};
         for my $check (@{$after->{checks}}) {
             $queue->enqueue("  $check->{module}: $check->{detail}\n")
@@ -3647,7 +3680,7 @@ sub import_project_source {
     my $update_destination;
     my @fields;
     for my $field (
-        ['SourceForge SVN page, HTTPS archive URL, or local archive', ''],
+        ['SourceForge SVN page, HTTPS archive URL, local archive, or folder', ''],
         ['Projects folder', $initial_parent],
         ['Project folder name', ''],
     ) {
@@ -3657,17 +3690,27 @@ sub import_project_source {
         my $row = Wx::BoxSizer->new(wxHORIZONTAL);
         $row->Add($control, 1, wxEXPAND);
         push @fields, $control;
-        if (@fields < 3) {
+        if (@fields == 1) {
+            my $archive = Wx::Button->new($dialog, wxID_ANY, 'Browse Archive...');
+            $row->Add($archive, 0, wxLEFT, 8);
+            Wx::Event::EVT_BUTTON($dialog, $archive->GetId, sub {
+                my $picker = _rose_window(Wx::FileDialog->new($dialog, 'Open Source Archive', '', '',
+                    'Source archives (*.zip;*.tar.gz;*.tgz;*.gz)|*.zip;*.tar.gz;*.tgz;*.gz',
+                    wxFD_OPEN | wxFD_FILE_MUST_EXIST));
+                $control->SetValue($picker->GetPath) if $picker->ShowModal == wxID_OK;
+                $picker->Destroy;
+            });
+        }
+        if (@fields <= 2) {
             my $pick_source = @fields == 1;
-            my $browse = Wx::Button->new($dialog, wxID_ANY, 'Browse...');
+            my $browse = Wx::Button->new($dialog, wxID_ANY, $pick_source ? 'Browse Folder...' : 'Browse...');
             $row->Add($browse, 0, wxLEFT, 8);
             Wx::Event::EVT_BUTTON($dialog, $browse->GetId, sub {
-                my $picker = $pick_source
-                    ? Wx::FileDialog->new($dialog, 'Open Source Archive', '', '',
-                        'Source archives (*.zip;*.tar.gz;*.tgz)|*.zip;*.tar.gz;*.tgz', wxFD_OPEN | wxFD_FILE_MUST_EXIST)
-                    : Wx::DirDialog->new($dialog, 'Choose Parent Folder', $control->GetValue,
-                        wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
-                _rose_window($picker);
+                my $start = $control->GetValue;
+                $start = $fields[1]->GetValue if $pick_source && !-d $start;
+                my $title = $pick_source ? 'Choose Source Folder' : 'Choose Parent Folder';
+                my $picker = _rose_window(Wx::DirDialog->new($dialog, $title, $start,
+                    wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST));
                 $control->SetValue($picker->GetPath) if $picker->ShowModal == wxID_OK;
                 $picker->Destroy;
             });
@@ -3709,8 +3752,9 @@ sub import_project_source {
     $fields[0]->SetFocus;
     IMPORT: while ($dialog->ShowModal == wxID_OK) {
         my ($input, $parent, $name) = map { _trim($_->GetValue) } @fields;
-        unless ($input =~ m{\Ahttps://}i || -f $input) {
-            _message_box('Paste a SourceForge SVN page or HTTPS archive URL, or choose a local archive.',
+        my $source_folder = -d $input;
+        unless ($input =~ m{\Ahttps://}i || -f $input || $source_folder) {
+            _message_box('Paste a SourceForge SVN page or HTTPS archive URL, or choose a local archive or folder.',
                 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
             next IMPORT;
         }
@@ -3724,6 +3768,10 @@ sub import_project_source {
         if (!$valid || $name =~ m{/} || $name eq '.' || -e $target || -l $target) {
             _message_box('Choose a valid, unused project folder name. Existing files stay in place.',
                 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
+            next IMPORT;
+        }
+        if ($source_folder && !eval { App::Martha::SourceImport::check_folder_destination($input, $parent); 1 }) {
+            _message_box($@, 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
             next IMPORT;
         }
         if (!-d $parent) {
@@ -3740,7 +3788,8 @@ sub import_project_source {
             _message_box("Cannot create a staging folder:\n$@", 'Import Project Source', wxOK | wxICON_ERROR, $self);
             next IMPORT;
         }
-        my $progress = _rose_window(Wx::ProgressDialog->new('Import Project Source', 'Downloading or reading the archive...',
+        my $progress_text = $source_folder ? 'Copying the source folder...' : 'Downloading or reading the archive...';
+        my $progress = _rose_window(Wx::ProgressDialog->new('Import Project Source', $progress_text,
             100, $self, wxPD_APP_MODAL | wxPD_CAN_ABORT));
         my $cancel = Thread::Queue->new();
         my $messages = Thread::Queue->new();
@@ -3759,7 +3808,6 @@ sub import_project_source {
             _message_box("Unable to start import:\n$worker_error", 'Import Project Source', wxOK | wxICON_ERROR, $self);
             next IMPORT;
         }
-        my $progress_text = 'Reading and preparing the source files...';
         until ($worker->is_joinable) {
             $progress_text = $messages->dequeue_nb while $messages->pending;
             if (!$cancel->pending && !$progress->Pulse($progress_text)) {
@@ -3804,7 +3852,8 @@ sub import_project_source {
         $self->{_pcdem_environment_id} = $environment;
         $self->_show_pcdem_environment();
         $self->{_source_root} = $target;
-        $self->{_source_origin} = { location => $input, sha256 => $result->{sha256} };
+        $self->{_source_origin} = { location => $input };
+        $self->{_source_origin}{sha256} = $result->{sha256} if defined $result->{sha256};
         if (length $entry) {
             my $script = File::Spec->catfile($target, split m{/}, $entry);
             $self->{perl_script_path}->ChangeValue($script);

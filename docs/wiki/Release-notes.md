@@ -1,5 +1,13 @@
 # Martha release notes
 
+## 0.005_28
+
+- Import a local directory with **Browse Folder…**. Martha copies it into a
+  new project folder and looks for the Perl entry point there.
+- Dependencies that satisfy the project requirements appear as **Found**.
+  **Reinstall checked dependencies** makes those rows selectable. Turning
+  it off clears those selections.
+
 ## 0.005_27
 
 - Fix **Save and Use** so named Perl profiles and their selected DLLs

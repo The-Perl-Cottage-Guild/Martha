@@ -39,6 +39,51 @@ close $source;
 $frame->_use_perl_script($entry);
 my $env = {name => 'Cancellation fixture', perl => $^X, tools => {cpanm => $fake}};
 
+{
+    no warnings 'redefine';
+    my $found = {module => 'Fixture::Found', required => '0', state => 'Ready'};
+    my $missing = {module => 'Fixture::Missing', required => '0', state => 'Missing'};
+    my @submitted;
+    my $check = sub {
+        my ($control, $value) = @_;
+        $control->SetValue($value);
+        my $event = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_CHECKBOX_CLICKED(), $control->GetId);
+        $event->SetEventObject($control);
+        $control->GetEventHandler->ProcessEvent($event);
+    };
+    local *MyFrame::_dependency_environment = sub { $env };
+    local *MyFrame::_install_project_dependencies = sub { @submitted = @_[3 .. $#_]; return; };
+    local *Wx::Dialog::ShowModal = sub {
+        my ($dialog) = @_;
+        die 'Unexpected dependency dialog' unless $dialog->GetTitle eq 'Install Project Dependencies';
+        my ($reinstall) = grep { $_->isa('Wx::CheckBox') && $_->GetLabel =~ /Reinstall checked/ } $dialog->GetChildren;
+        my ($list) = grep { $_->isa('Wx::ScrolledWindow') } $dialog->GetChildren;
+        my ($found_row) = grep { $_->GetLabel =~ / - Found\z/ } $list->GetChildren;
+        my ($missing_row) = grep { $_->GetLabel =~ / - Missing\z/ } $list->GetChildren;
+        my $build = $dialog->FindWindow(Wx::wxID_OK());
+        ok(!$found_row->IsEnabled && !$found_row->GetValue, 'Found starts disabled and unchecked');
+        is(!!$build->IsEnabled, !!$missing_row, 'Build is available only when something is checked');
+        $check->($reinstall, 1);
+        ok($found_row->IsEnabled && !$found_row->GetValue, 'Reinstall enables Found without selecting it');
+        $check->($found_row, 1);
+        ok($build->IsEnabled, 'Checking a Found dependency enables Build');
+        $check->($reinstall, 0);
+        ok(!$found_row->IsEnabled && !$found_row->GetValue, 'Turning off Reinstall clears and locks Found');
+        if ($missing_row) {
+            ok($missing_row->IsEnabled && $missing_row->GetValue, 'Missing stays selected with Reinstall off');
+        } else {
+            ok(!$build->IsEnabled, 'Clearing the last check disables Build');
+            $check->($reinstall, 1);
+            $check->($found_row, 1);
+        }
+        return Wx::wxID_OK();
+    };
+    $frame->_check_project_dependencies(1, {checks => [$found]});
+    is_deeply(\@submitted, [$found], 'Only the explicitly selected Found dependency is submitted for reinstall');
+    $frame->_check_project_dependencies(1, {checks => [$missing, $found]});
+    is_deeply(\@submitted, [$missing], 'Reinstall off submits only the checked missing dependency');
+}
+
 for my $action ('title bar', 'button') {
     $ENV{MARTHA_TEST_CHILD} = File::Spec->catfile($root, "child-$action.pid");
     my ($pressed, $closed, $copied_during, $copied_after, $clipboard);

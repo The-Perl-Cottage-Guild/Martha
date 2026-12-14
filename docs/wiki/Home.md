@@ -9,7 +9,7 @@ can be registered as named environments. PGDEM remains optional.
 
 Open the intended Strawberry Perl shell and run:
 
-    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_27/releases/App-Martha-0.005_27.tar.gz
+    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_28/releases/App-Martha-0.005_28.tar.gz
     martha
 
 The test archive installs the PAR tools automatically. Install [Inno Setup](https://jrsoftware.org/isdl.php)
@@ -33,6 +33,17 @@ Preferences**.
 5. Use **Choose DLLs** on a named Perl environment to reuse DLLs from
    that installation. Use **Makefile → Shared Libraries** for a project's
    own DLLs. The scan output identifies where each inclusion came from.
+
+## Import source and review dependencies
+
+Use **File → Import Project Source → Browse Folder…** to copy a local source
+tree into a new project folder. **Browse Archive…** opens local ZIP or
+gzip-compressed tar archives. You can also paste an HTTPS archive link or
+SourceForge SVN page.
+
+In **Review Dependencies**, **Found** means the installed module satisfies the
+project's requirements. Turn on **Reinstall checked dependencies** to select
+any of those modules for reinstall.
 
 ## Move a project
 

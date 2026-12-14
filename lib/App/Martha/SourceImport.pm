@@ -6,8 +6,10 @@ use warnings;
 use Archive::Tar ();
 use Archive::Zip ();
 use Compress::Raw::Zlib ();
+use Cwd qw(abs_path);
 use Digest::SHA ();
 use File::Basename qw(basename dirname);
+use Fcntl qw(O_WRONLY O_CREAT O_EXCL);
 use HTML::Form ();
 use HTTP::Cookies ();
 use JSON::PP ();
@@ -135,13 +137,79 @@ sub suggested_name {
     return '' unless length $source;
     my ($tree, $project) = sourceforge_tree($source);
     return $project if $tree;
+    my $folder = -d $source;
     $source =~ s{[?#].*\z}{} if $source =~ m{\Ahttps://}i;
     $source =~ tr{\\}{/};
     my $name = basename($source);
-    $name =~ s/\.(?:zip|tar\.gz|tgz)\z//i;
+    return $name if $folder && length($name) && $name !~ m{\A(?:/|\.{1,2})\z};
+    $name =~ s/\.(?:zip|tar\.gz|tgz|gz)\z//i;
     $name =~ s/-svn-r[0-9]+(?:-.+)?\z//i;
     $name =~ s/[^a-zA-Z0-9._-]+/-/g;
     return $name =~ /[a-zA-Z0-9]/ ? $name : 'imported-project';
+}
+
+sub check_folder_destination {
+    my ($source, $destination) = @_;
+    my $root = abs_path($source) // die "Cannot resolve the source folder: $source\n";
+    # The projects folder may have yet to be created. Check its existing ancestor.
+    while (!-d $destination) {
+        my $parent = dirname($destination);
+        die "Cannot resolve the projects folder: $destination\n" if $destination eq $parent;
+        $destination = $parent;
+    }
+    my $parent = abs_path($destination) // die "Cannot resolve the projects folder: $destination\n";
+    my $relative = File::Spec->abs2rel($parent, $root);
+    die "Choose a projects folder outside the source folder.\n"
+        unless File::Spec->file_name_is_absolute($relative) || $relative =~ m{\A\.\.(?:[/\\]|\z)};
+}
+
+sub _check_link {
+    my ($path) = @_;
+    die "The source folder contains a link: $path\n" if -l $path;
+    if ($^O eq 'MSWin32') {
+        require Win32::File;
+        Win32::File::GetAttributes($path, my $attributes) or die "Cannot inspect $path: $^E\n";
+        # Windows junctions and other reparse points may pass Perl's -d test.
+        die "The source folder contains a linked or redirected item: $path\n" if $attributes & 0x0400;
+    }
+}
+
+sub _copy_folder {
+    my ($source, $root, $staging_name, $check) = @_;
+    $check->();
+    _check_link($source);
+    opendir my $dir, $source or die "Cannot open folder $source: $!\n";
+    my @entries = grep { $_ ne '.' && $_ ne '..' } readdir $dir;
+    closedir $dir or die "Cannot close folder $source: $!\n";
+    mkdir $root or die "Cannot create folder $root: $!\n";
+
+    my $files = 0;
+    for my $entry (@entries) {
+        $check->();
+        my $path = File::Spec->catfile($source, $entry);
+        my $copy = File::Spec->catfile($root, $entry);
+        if (-d $path) {
+            # Also catch the staging folder if Windows exposes it under another path.
+            die "Choose a projects folder outside the source folder.\n" if lc($entry) eq lc($staging_name);
+            $files += _copy_folder($path, $copy, $staging_name, $check);
+            next;
+        }
+        _check_link($path);
+        die "Unsupported source file: $path\n" unless -f $path;
+        open my $input, '<:raw', $path or die "Cannot read $path: $!\n";
+        sysopen my $output, $copy, O_WRONLY | O_CREAT | O_EXCL or die "Cannot create $copy: $!\n";
+        binmode $output or die "Cannot set binary mode for $copy: $!\n";
+        while (1) {
+            $check->();
+            my $size = read($input, my $bytes, 65536);
+            die "Cannot read $path: $!\n" unless defined $size;
+            last unless $size;
+            print {$output} $bytes or die "Cannot write $copy: $!\n";
+        }
+        close $output or die "Cannot finish writing $copy: $!\n";
+        ++$files;
+    }
+    return $files;
 }
 
 sub _sourceforge_archive {
@@ -196,6 +264,33 @@ sub stage {
     my ($source, $staging, $check, $progress) = @_;
     $check ||= sub {};
     $progress ||= sub {};
+    my $root = File::Spec->catdir($staging, 'source');
+    my $checksum;
+    if (-d $source) {
+        check_folder_destination($source, $staging);
+        $progress->('Copying the source folder...');
+        die "The folder contains no source files.\n"
+            unless _copy_folder($source, $root, basename($staging), $check);
+    } else {
+        ($root, $checksum) = _stage_archive($source, $staging, $root, $check, $progress);
+    }
+
+    my @programs;
+    File::Find::find({ no_chdir => 1, wanted => sub {
+        $check->();
+        my $path = $File::Find::name;
+        return unless -f $path;
+        my $relative = File::Spec->abs2rel($path, $root);
+        $relative =~ tr{\\}{/};
+        if ($relative =~ /\.pl\z/i || $relative =~ m{(?:\A|/)(?:bin|script)/[^./]+\z}i) {
+            push @programs, $relative;
+        }
+    }}, $root);
+    return { root => $root, sha256 => $checksum, programs => [sort @programs] };
+}
+
+sub _stage_archive {
+    my ($source, $staging, $root, $check, $progress) = @_;
     my ($tree) = sourceforge_tree($source);
     $source = _sourceforge_archive($tree, $check, $progress) if $tree;
     $progress->('Downloading or reading the archive...');
@@ -237,7 +332,6 @@ sub stage {
     my $checksum = Digest::SHA->new(256)->addfile($digest)->hexdigest;
     close $digest;
 
-    my $root = File::Spec->catdir($staging, 'source');
     mkdir $root or die "Cannot stage project: $!\n";
     _extract($archive, $root, $staging, $check);
     opendir my $dir, $root or die "Cannot inspect extracted project: $!\n";
@@ -248,18 +342,7 @@ sub stage {
         $root = $child if -d $child;
     }
 
-    my @programs;
-    File::Find::find({ no_chdir => 1, wanted => sub {
-        $check->();
-        my $path = $File::Find::name;
-        return unless -f $path;
-        my $relative = File::Spec->abs2rel($path, $root);
-        $relative =~ tr{\\}{/};
-        if ($relative =~ /\.pl\z/i || $relative =~ m{(?:\A|/)(?:bin|script)/[^./]+\z}i) {
-            push @programs, $relative;
-        }
-    }}, $root);
-    return { root => $root, sha256 => $checksum, programs => [sort @programs] };
+    return ($root, $checksum);
 }
 
 1;
