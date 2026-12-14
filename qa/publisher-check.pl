@@ -271,8 +271,7 @@ my ($tab_left, $tab_top) = $makefile_tab->GetScreenPositionXY;
 my ($tab_width, $tab_height) = $makefile_tab->GetClientSizeWH;
 my $dependency_right = $tab_left;
 for my $row ([qw(review_dependencies_button force_modules_button)],
-        [qw(find_dlls_button shared_libraries_button resources_button)],
-        [qw(button_3 save_makefile_button button_4)]) {
+        [qw(find_dlls_button shared_libraries_button resources_button button_3 save_makefile_button)]) {
     my $previous_right = $dependency_right;
     for my $name (@$row) {
         my $button = $frame->{$name};
@@ -285,22 +284,44 @@ for my $row ([qw(review_dependencies_button force_modules_button)],
     }
     $dependency_right = $previous_right if $row->[0] eq 'review_dependencies_button';
 }
+my (undef, $find_dlls_top) = $frame->{find_dlls_button}->GetPositionXY;
+for my $name (qw(shared_libraries_button resources_button button_3 save_makefile_button)) {
+    my (undef, $top) = $frame->{$name}->GetPositionXY;
+    is($top, $find_dlls_top, "$name shares the Makefile row");
+}
 my (undef, $source_top) = $frame->{makefile_source_summary}->GetPositionXY;
 my $icon_right = 0;
-for my $name (qw(button_3 save_makefile_button button_4 button_1 button_2 button_5)) {
+for my $name (qw(button_3 save_makefile_button load_makefile button_1 button_2 button_5)) {
     my $text = $frame->{$name};
     my $button = $frame->{_makefile_shortcuts}{$name};
     my $action = $button->GetName;
-    ok(length($text->GetLabel), "$action retains its text button");
+    if ($name eq 'load_makefile') {
+        ok(!$text && !$frame->{button_4}, 'Load is only available in the icon row');
+    } else {
+        ok(length($text->GetLabel), "$action retains its text button");
+        is($button->IsEnabled, $text->IsEnabled, "$action shortcut mirrors enabled state");
+    }
     ok($button->GetBitmap->IsOk, "$action shortcut displays an icon");
     is($button->GetLabel, '', "$action shortcut has no visible label");
     like($button->GetToolTip->GetTip, qr/^\Q$action\E: .+/, "$action explains the action in its tooltip");
-    is($button->IsEnabled, $text->IsEnabled, "$action shortcut mirrors enabled state");
     my ($left, $top) = $button->GetPositionXY;
     my ($width, $height) = $button->GetSizeWH;
     ok($height >= 40 && $top + $height <= $source_top && $left >= $icon_right,
         "$action shortcut is in the top row");
     $icon_right = $left + $width;
+}
+{
+    no warnings 'redefine';
+    my $opened;
+    local *Wx::FileDialog::ShowModal = sub {
+        $opened = $_[0]->GetTitle;
+        return Wx::wxID_CANCEL();
+    };
+    my $load = $frame->{_makefile_shortcuts}{load_makefile};
+    my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $load->GetId);
+    $click->SetEventObject($load);
+    $load->GetEventHandler->ProcessEvent($click);
+    like($opened // '', qr/Makefile/, 'File-open icon opens the Makefile picker');
 }
 my ($makefile_icon_left) = $frame->{_makefile_shortcuts}{button_3}->GetPositionXY;
 cmp_ok($makefile_icon_left, '<=', 24, 'Makefile shortcuts begin at the left margin');

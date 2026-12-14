@@ -290,28 +290,21 @@ sub new {
     $perl_dependency_group->Add($self->{force_modules_button}, 0, wxLEFT, 6);
 
     my $makefile_group_box = Wx::StaticBox->new($self->{makefile_tab}, wxID_ANY, "Makefile");
-    my $makefile_group = Wx::StaticBoxSizer->new($makefile_group_box, wxVERTICAL);
+    my $makefile_group = Wx::StaticBoxSizer->new($makefile_group_box, wxHORIZONTAL);
     $makefile_toolbar->Add($makefile_group, 0, wxLEFT, 8);
-    my $scan_tools = Wx::BoxSizer->new(wxHORIZONTAL);
-    $makefile_group->Add($scan_tools, 0, 0, 0);
     $self->{find_dlls_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Find DLLs");
     $self->{find_dlls_button}->SetToolTip("Scan for DLLs using the selected Strawberry Perl.");
-    $scan_tools->Add($self->{find_dlls_button}, 0, 0, 0);
+    $makefile_group->Add($self->{find_dlls_button}, 0, 0, 0);
     $self->{shared_libraries_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Shared Libraries...");
-    $scan_tools->Add($self->{shared_libraries_button}, 0, wxLEFT, 6);
+    $makefile_group->Add($self->{shared_libraries_button}, 0, wxLEFT, 6);
     $self->{resources_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Resources...");
-    $scan_tools->Add($self->{resources_button}, 0, wxLEFT, 6);
-    my $file_tools = Wx::BoxSizer->new(wxHORIZONTAL);
-    $makefile_group->Add($file_tools, 0, wxTOP, 6);
+    $makefile_group->Add($self->{resources_button}, 0, wxLEFT, 6);
     $self->{button_3} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Generate");
     $self->{button_3}->SetToolTip("Scan for DLLs and prepare the Makefile.");
-    $file_tools->Add($self->{button_3}, 0, 0, 0);
+    $makefile_group->Add($self->{button_3}, 0, wxLEFT, 6);
     $self->{save_makefile_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Save");
     $self->{save_makefile_button}->SetToolTip("Save the generated Makefile to disk.");
-    $file_tools->Add($self->{save_makefile_button}, 0, wxLEFT, 6);
-    $self->{button_4} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Load");
-    $self->{button_4}->SetToolTip("Load a Makefile from disk.");
-    $file_tools->Add($self->{button_4}, 0, wxLEFT, 6);
+    $makefile_group->Add($self->{save_makefile_button}, 0, wxLEFT, 6);
 
     $self->{makefile_action_row} = Wx::BoxSizer->new(wxHORIZONTAL);
     $self->{makefile_main_sizer}->Add($self->{makefile_action_row}, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
@@ -634,7 +627,6 @@ sub new {
     Wx::Event::EVT_BUTTON($self, $self->{resources_button}->GetId, $self->can('edit_resources'));
     Wx::Event::EVT_BUTTON($self, $self->{button_3}->GetId, $self->can('generate_project_makefile'));
     Wx::Event::EVT_BUTTON($self, $self->{save_makefile_button}->GetId, $self->can('save_project_makefile'));
-    Wx::Event::EVT_BUTTON($self, $self->{button_4}->GetId, $self->can('load_makefile_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_1}->GetId, $self->can('edit_makefile_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_2}->GetId, $self->can('run_makefile_file'));
     Wx::Event::EVT_BUTTON($self, $self->{button_5}->GetId, $self->can('run_exe_file'));
@@ -947,7 +939,7 @@ sub _add_makefile_shortcuts {
             'Generate Makefile: Scan for DLLs and prepare the Makefile for review.'],
         ['save_makefile_button', 'Save Makefile', 'wxART_GO_DOWN',
             'Save Makefile: Write the generated Makefile to disk.'],
-        ['button_4', 'Load Makefile', 'wxART_GO_UP',
+        ['load_makefile', 'Load Makefile', 'wxART_FILE_OPEN',
             'Load Makefile: Open an existing Makefile and read its build settings.'],
         ['button_1', 'Edit Makefile', 'wxART_EDIT',
             'Edit Makefile: Open the Makefile in your configured text editor.'],
@@ -960,9 +952,13 @@ sub _add_makefile_shortcuts {
         my $original = $self->{$key};
         my $button = Wx::Button->new($self->{makefile_tab}, wxID_ANY, '');
         _style_icon_button($button, @style);
-        $button->Enable($original->IsEnabled);
+        $button->Enable($original->IsEnabled) if $original;
         $self->{_makefile_shortcuts}{$key} = $button;
         $toolbar->Add($button, 0, wxRIGHT, 6);
+        if (!$original) {
+            Wx::Event::EVT_BUTTON($self, $button->GetId, $self->can('load_makefile_file'));
+            next;
+        }
         Wx::Event::EVT_BUTTON($self, $button->GetId, sub {
             return unless $original->IsEnabled;
             my $click = Wx::CommandEvent->new(wxEVT_COMMAND_BUTTON_CLICKED, $original->GetId);
@@ -979,7 +975,7 @@ sub _add_makefile_shortcuts {
 
 sub _set_makefile_button_enabled {
     my ($self, $key, $enabled) = @_;
-    $self->{$key}->Enable($enabled);
+    $self->{$key}->Enable($enabled) if $self->{$key};
     my $shortcut = $self->{_makefile_shortcuts}{$key};
     $shortcut->Enable($enabled) if $shortcut;
 }
@@ -1406,7 +1402,7 @@ sub _refresh_run_makefile_button_state {
     my $idle = !$self->{_build_in_progress};
     $self->_set_makefile_button_enabled($_, $idle) for qw(
         find_dlls_button shared_libraries_button resources_button review_dependencies_button
-        force_modules_button button_3 button_4
+        force_modules_button button_3 load_makefile
     );
     $self->_set_makefile_button_enabled('save_makefile_button', $idle && $self->{_pending_makefile} ? 1 : 0);
     $self->_set_makefile_button_enabled('button_1', $idle && ($saved || $self->{_pending_makefile}) ? 1 : 0);
