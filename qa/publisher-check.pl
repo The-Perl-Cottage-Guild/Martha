@@ -155,6 +155,48 @@ for my $name (qw(panel_1 general_config_tab makefile_tab inno_container inno_set
     is_deeply([$colour->Red, $colour->Green, $colour->Blue],
         [$system_gray->Red, $system_gray->Green, $system_gray->Blue], "$name uses the system canvas color");
 }
+{
+    my $old = File::Spec->catfile($dir, 'old-source.pl');
+    my $new = File::Spec->catfile($dir, 'new-source.pl');
+    my $saved_project = File::Spec->catfile($dir, 'discard-test.wxp');
+    ok($frame->_write_text_file($_, "print 1;"), "write source fixture $_") for ($old, $new);
+    $frame->_use_perl_script($old);
+    ok($frame->_save_project_to_path($saved_project), 'save the existing project');
+    my $before = $frame->_read_text_file($saved_project);
+    $frame->{iss_app_version}->SetValue('9.8.7');
+    no warnings 'redefine';
+    local *MyFrame::_choose_perl_script = sub { return $new };
+    my $modal = Wx::Dialog->can('ShowModal');
+    my $choice = Wx::wxID_CANCEL();
+    my $ended;
+    local *Wx::Dialog::ShowModal = sub {
+        my ($dialog) = @_;
+        return Wx::wxID_OK() if $dialog->GetTitle ne 'Unsaved Project';
+        my $timer = Wx::Timer->new($dialog);
+        Wx::Event::EVT_TIMER($dialog, $timer, sub {
+            my $button = $dialog->FindWindow($choice);
+            my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $choice);
+            $click->SetEventObject($button);
+            $button->GetEventHandler->ProcessEvent($click);
+            $ended = !$dialog->IsModal;
+            $dialog->EndModal(Wx::wxID_CANCEL()) unless $ended;
+        });
+        $timer->Start(25, 1);
+        my $result = $modal->($dialog);
+        $timer->Stop;
+        return $result;
+    };
+    $frame->start_new_project;
+    ok($ended, 'Cancel dismisses the unsaved-project dialog');
+    is($frame->{perl_script_path}->GetValue, $old, 'Cancel keeps the old project open');
+    $choice = Wx::wxID_NO();
+    $frame->start_new_project;
+    ok($ended, 'Discard dismisses the unsaved-project dialog');
+    is($frame->{perl_script_path}->GetValue, $new, 'Discard starts the requested new project');
+    is($frame->_read_text_file($saved_project), $before, 'Discard leaves the old project file unchanged');
+    $frame->_reset_project;
+}
+
 my $startup_log_height = check_package_layout('First paint');
 my ($project_left) = $frame->{project_new}->GetPositionXY;
 cmp_ok($project_left, '<=', 24, 'Package Application icons begin at the left margin');

@@ -830,6 +830,13 @@ sub _message_box {
     $dialog->SetSizerAndFit($layout);
     $dialog->FindWindow(wxID_YES)->SetLabel($yes) if defined $yes;
     $dialog->FindWindow(wxID_NO)->SetLabel($no) if defined $no;
+    # A plain wxDialog handles OK and Cancel itself. Wire its Yes/No
+    # buttons explicitly so labeled choices such as Discard end the modal.
+    if ($buttons & wxYES_NO) {
+        for my $id (wxID_YES(), wxID_NO()) {
+            Wx::Event::EVT_BUTTON($dialog, $id, sub { $dialog->EndModal($id); });
+        }
+    }
     if ($style & wxNO_DEFAULT) {
         my $no = $dialog->FindWindow(wxID_NO);
         $no->SetDefault if $no;
