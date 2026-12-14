@@ -56,7 +56,7 @@
                         <handler>show_preferences</handler>
                     </item>
                     <item>
-                        <label>Select Perl Environment…</label>
+                        <label>Perl Environments…</label>
                         <name>menu_environment</name>
                         <handler>select_pcdem_environment</handler>
                     </item>

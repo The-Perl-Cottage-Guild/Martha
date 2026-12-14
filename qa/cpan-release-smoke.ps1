@@ -1,0 +1,58 @@
+[CmdletBinding()]
+param([Parameter(Mandatory=$true)][string]$Tarball)
+$ErrorActionPreference = 'Stop'
+$env:MARTHA_TEST_TARBALL = (Resolve-Path -LiteralPath $Tarball).Path
+$env:MARTHA_CHECKOUT = (Resolve-Path .).Path
+$work = Join-Path $env:RUNNER_TEMP ('Martha CPAN ' + [guid]::NewGuid().ToString('N').Substring(0,8))
+New-Item -ItemType Directory -Path $work -Force | Out-Null
+$base = 'https://github.com/oodler577/Perl-Dist-Strawberry/releases/download/community-wx-5.42.3.1-2/'
+$trees = @(
+    @{ Name = 'Regular Strawberry'; Zip = 'strawberry-perl-5.42.3.1-64bit-wx-3.011-portable.zip'; Hash = 'e6110363cf68f28e55271c744035c6a883dce487df59d7fb9544ad6e98752f05' },
+    @{ Name = 'PDL Strawberry'; Zip = 'strawberry-perl-5.42.3.1-64bit-wx-3.011-pdl-portable.zip'; Hash = '0354267746ffed1e2aa5ec338f12223c48bd9f85afd6da322e6179c09e380abe' }
+)
+@'
+@echo off
+setlocal DisableDelayedExpansion
+call "%~1\portableshell.bat" /SETENV
+if errorlevel 1 exit /b 1
+set "PERL=%~1\perl\bin\perl.exe"
+set "MARTHA=%~1\perl\site\bin\martha"
+"%PERL%" -S cpanm --verbose "%MARTHA_TEST_TARBALL%" || exit /b 1
+"%PERL%" -MApp::Martha -MWx -MPAR::Packer -MWx::Perl::Packager -MApp::PP::Autolink -e "die unless $App::Martha::VERSION eq '0.005_26'" || exit /b 1
+"%PERL%" -c "%MARTHA%"
+exit /b %ERRORLEVEL%
+'@ | Set-Content -LiteralPath "$work\install.cmd" -Encoding Ascii
+foreach ($tree in $trees) {
+    $zip = Join-Path $work $tree.Zip
+    & curl.exe --fail --silent --show-error --location --retry 3 -o $zip ($base + $tree.Zip)
+    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ne $tree.Hash) {
+        throw "Download or hash check failed for $($tree.Zip)"
+    }
+    $tree.Root = Join-Path $work $tree.Name
+    New-Item -ItemType Directory -Path $tree.Root -Force | Out-Null
+    & tar.exe -xf $zip -C $tree.Root
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath "$($tree.Root)\portableshell.bat")) {
+        throw "Extraction failed for $($tree.Name)"
+    }
+    & "$work\install.cmd" $tree.Root
+    if ($LASTEXITCODE) { throw "Fresh cpanm install failed in $($tree.Name)" }
+}
+$env:MARTHA_TEST_ROOT = $trees[0].Root
+$env:MARTHA_ALT_PERL = Join-Path $trees[1].Root 'perl\bin\perl.exe'
+$env:MARTHA_TEST_DIR = $work
+@'
+@echo off
+setlocal DisableDelayedExpansion
+call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
+if errorlevel 1 exit /b 1
+set "PERL=%MARTHA_TEST_ROOT%\perl\bin\perl.exe"
+set "MARTHA=%MARTHA_TEST_ROOT%\perl\site\bin\martha"
+"%PERL%" "%MARTHA_CHECKOUT%\qa\publisher-check.pl" "%MARTHA%" || exit /b 1
+"%PERL%" "%MARTHA_CHECKOUT%\qa\profile-check.pl" "%MARTHA%" "%MARTHA_ALT_PERL%" || exit /b 1
+"%PERL%" "%MARTHA_CHECKOUT%\qa\source-import-check.pl" "%MARTHA%" || exit /b 1
+"%PERL%" "%MARTHA_CHECKOUT%\qa\export-handoff-check.pl" "%MARTHA%" "%MARTHA_CHECKOUT%\share\export-example" || exit /b 1
+"%PERL%" "%MARTHA_CHECKOUT%\qa\stop-dependency-build.pl" "%MARTHA%" "%MARTHA_TEST_DIR%"
+exit /b %ERRORLEVEL%
+'@ | Set-Content -LiteralPath "$work\check.cmd" -Encoding Ascii
+& "$work\check.cmd"
+if ($LASTEXITCODE) { throw "Native Windows acceptance failed ($LASTEXITCODE)" }

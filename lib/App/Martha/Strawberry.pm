@@ -8,6 +8,7 @@ use File::Spec;
 
 sub layout {
     my ($executable) = @_;
+    return unless defined $executable && -f $executable;
     my $perl = abs_path($executable) or return;
     return unless $perl =~ m{[\\/]perl[\\/]bin[\\/]perl\.exe\z}i;
     my $root = dirname(dirname(dirname($perl)));
@@ -22,7 +23,7 @@ sub layout {
         return undef;
     };
     my %tools = (perl => $perl);
-    for my $name (qw(gmake objdump)) {
+    for my $name (qw(gcc gmake objdump)) {
         $tools{$name} = $find->("$name.exe", $bins[2]);
     }
     for my $name (qw(pp pp_autolink wxpar cpanm pvim kephra)) {

@@ -1,25 +1,47 @@
-# App::Martha
+# Martha
 
-## Edit project files
+Martha packages wxPerl applications for Windows. Start from a native
+Strawberry Perl installation with working wxPerl. Both the regular and PDL
+editions of the [community portable builds](https://github.com/oodler577/Perl-Dist-Strawberry/wiki/Portable-wxPerl-build-and-release)
+can be registered as named environments. PGDEM remains optional.
 
-Open **Config → Optional Tools** to install or open Kephra in the Strawberry
-Perl running Martha. **Refresh** detects copies installed with `cpanm Kephra`.
-App::Pvim is installed with Martha. It opens in a console window.
+## Install the test build
 
-Choose an editor in **Config → Preferences → Default text editor**. Use
-**Edit Source** on Package Application, **Edit Makefile** on Makefile,
-or **Edit Script** on Inno Setup. Save in the editor before building.
+Open the intended Strawberry Perl shell and run:
 
-Martha packages wxPerl applications on Windows. Start with [PGDEM](https://github.com/The-Perl-Cottage-Guild/pcdem) to select Strawberry Perl with wxPerl and the packaging tools.
+    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_26/releases/App-Martha-0.005_26.tar.gz
+    martha
 
-This preview includes the rose icon, project save protection, module choices in Always Include, and the Generate, Edit, and Run Makefile workflow. User testing on native Windows produced an NHC Advisory Explorer EXE. Inno Setup testing is pending.
+The test archive installs the PAR tools automatically. Install [Inno Setup](https://jrsoftware.org/isdl.php)
+separately if you want to build installers. Martha can use the installed
+compiler automatically, or you can choose its ISCC.exe under **Config →
+Preferences**.
 
-From the selected Strawberry Perl shell, run:
+## Set up Perl and package an application
 
-    perl -S cpanm --reinstall https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/a8913029a97779dc9dfc5536a54e53e8fe9df8a6/App-Martha-0.005_07.tar.gz
+1. Open **Config → Perl Environments**. Choose **Add**, browse to
+   the other installation's perl.exe, and give it a name. Use **Verify**
+   to see the Perl, wxPerl, PDL, make, and packaging tools Martha found.
+2. Use **Save and Use**, then select the active environment from
+   **Package Application**. The status bar also identifies the selection.
+3. Choose **Release** for a GUI executable or **Console diagnostics**
+   for a build with a console. Their default output folders are distinct.
+   Each remembers which environment you selected.
+4. Use **Test Source**, then **Build EXE**. Test the executable before
+   creating a ZIP or an installer. On the **Makefile** tab, you can inspect
+   generated commands or edit your own Makefile.
+5. Use **Choose DLLs** on a named Perl environment to reuse DLLs from
+   that installation. Use **Makefile → Shared Libraries** for a project's
+   own DLLs. The scan output identifies where each inclusion came from.
 
-[Companion project documentation](https://github.com/The-Perl-Cottage-Guild/pcdem/blob/main/docs/wiki/Home.md)
+## Move a project
 
-## Portable Strawberry Perl and packaging history
+Keep the .wxp alongside the project files. Martha saves paths relative to that
+folder where possible. Copy the folder to the new machine, open the .wxp,
+and select a compatible local Perl if its previous profile is unavailable.
+Restoring a path to a different Perl or missing DLL is an explicit choice.
+Review and regenerate Makefiles and installer scripts for the new location.
+Existing custom files stay in place until you choose to save over them.
 
-The community Strawberry Perl portable wxPerl ZIPs include Wx and wxWidgets, with a PDL edition available. Extract the ZIP and start `portableshell.bat` to work in that Perl. See the standalone Strawberry workflow for Martha's environment selection and packaging prerequisites. Mark Dootson's earlier Citrus Perl and Cava workflow also paired a wxPerl development environment with an application packager. Dootson also authored `wxpar`, the tool Martha uses to build the PAR executable. [Portable wxPerl ZIPs](https://github.com/oodler577/Perl-Dist-Strawberry/wiki/Portable-wxPerl-build-and-release) · [Martha standalone Strawberry workflow](https://github.com/The-Perl-Cottage-Guild/Martha/blob/standalone-strawberry/README.md) · [Citrus Perl and Cava recovery guide](https://github.com/oodler577/Cava-Packager-2/wiki/Citrus-Perl-and-Cava) · [Original wxpar documentation](https://metacpan.org/release/MDOOTSON/Wx-Perl-Packager-0.27/view/bin/wxpar)
+For editor choices and examples, see the [README](../../README.md). For the
+release history, see [Changes](../../Changes).

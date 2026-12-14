@@ -67,7 +67,7 @@ use constant {
     TAB_MAKEFILE => 1,
     TAB_INNO     => 2,
 
-    PROJECT_FORMAT_VERSION => 6,
+    PROJECT_FORMAT_VERSION => 7,
 };
 
 sub new {
@@ -105,7 +105,7 @@ sub new {
     $wxglade_tmp_menu = Wx::Menu->new();
     $self->{menu_optional_tools} = $wxglade_tmp_menu->Append(wxID_ANY, "Optional Tools...", "");
     $self->{menu_preferences} = $wxglade_tmp_menu->Append(wxID_ANY, "Preferences...", "");
-    $self->{menu_environment} = $wxglade_tmp_menu->Append(wxID_ANY, "Select Perl Environment\N{U+2026}", "");
+    $self->{menu_environment} = $wxglade_tmp_menu->Append(wxID_ANY, "Perl Environments\N{U+2026}", "");
     $self->{menu_environment_details} = $wxglade_tmp_menu->Append(wxID_ANY, "Environment Details...", "");
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "Config");
     $wxglade_tmp_menu = Wx::Menu->new();
@@ -865,6 +865,28 @@ sub _bind_package_actions {
         $toolbar->Add($button, 0, wxRIGHT, 6);
         Wx::Event::EVT_BUTTON($self, $button->GetId, $run);
     }
+    my $config = Wx::BoxSizer->new(wxHORIZONTAL);
+    for my $field (['project_environment_choice', 'Perl environment', 240],
+                   ['project_mode_choice', 'Build configuration', 150]) {
+        my ($key, $label, $width) = @$field;
+        my $control = Wx::Choice->new($self->{general_config_tab}, wxID_ANY, wxDefaultPosition, [$width, -1], []);
+        $control->SetName($label);
+        $self->{$key} = $control;
+        $config->Add(Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, $label),
+            0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 6);
+        $config->Add($control, 0, wxRIGHT, 14);
+    }
+    $self->{project_mode_choice}->SetItems(['Release', 'Console diagnostics']);
+    $self->{general_config_sizer}->Insert(1, $config, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    Wx::Event::EVT_CHOICE($self, $self->{project_environment_choice}, sub {
+        my $index = $self->{project_environment_choice}->GetSelection;
+        $self->_select_environment($self->{_environment_keys}[$index]) if $index >= 0;
+        $self->_refresh_environment_selector();
+    });
+    Wx::Event::EVT_CHOICE($self, $self->{project_mode_choice}, sub {
+        $self->_switch_build_mode($self->{project_mode_choice}->GetSelection == 1 ? 'console' : 'release');
+    });
+    $self->_refresh_environment_selector();
     $self->_refresh_play_button();
     $self->{general_config_tab}->Layout();
 
@@ -1456,7 +1478,7 @@ sub _drain_worker_queue {
                 my $exit = $msg->{exit_code};
                 if (!$exit && (!$msg->{exe} || !-f $msg->{exe} || $msg->{exe} ne $self->_built_exe_path()
                         || $msg->{source} ne $self->{perl_script_path}->GetValue
-                        || $msg->{environment_id} ne ($self->{_pcdem_environment_id} // ''))) {
+                        || $msg->{environment_id} ne $self->_active_environment_key())) {
                     $self->_append_io("[makefile] The expected EXE is unavailable or build settings changed.\n");
                     $exit = 1;
                 }
@@ -1537,43 +1559,267 @@ sub select_pcdem_environment {
     my ($self) = @_;
     # wxGlade: MyFrame::select_pcdem_environment <event_handler>
     # end wxGlade
-    my @env = eval { _pcdem_environments() };
-    my $message = 'Choose the Perl environment for this project.';
-    my @choices = ('Use the current Strawberry Perl', map {
-        my $ready = ref($_->{readiness}) eq 'HASH' && $_->{readiness}{packaging}
-            ? 'packaging ready' : 'packaging tools incomplete';
-        join(' | ', $_->{name} // $_->{id}, $ready, $_->{root} // '')
-    } @env);
-    my $dlg = _rose_window(Wx::SingleChoiceDialog->new($self, $message,
-        "Perl Environment", \@choices));
-    my ($current) = grep { $env[$_]{id} eq ($self->{_pcdem_environment_id} // '') } 0 .. $#env;
-    $dlg->SetSelection(defined $current ? $current + 1 : 0);
-    if ($dlg->ShowModal == wxID_OK) {
-        my $i = $dlg->GetSelection;
-        my $choice = $i > 0 ? $env[$i - 1] : undef;
-        $self->{_pcdem_environment_id} = $choice ? $choice->{id} : '';
-        $self->_invalidate_makefile();
-        $self->_show_pcdem_environment();
-        $self->_sync_derived_fields();
-        $self->_append_io("[environment] " . ($choice ? $choice->{root} : $^X) . "\n");
-        $self->_check_project_dependencies(-1) if -f $self->{perl_script_path}->GetValue;
+    return if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
+    my $profiles = eval { _local_profiles() };
+    if (!$profiles) {
+        _message_box($@, 'Perl Environments', wxOK | wxICON_ERROR, $self);
+        return;
     }
-    $dlg->Destroy;
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Perl Environments',
+        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $row = Wx::BoxSizer->new(wxHORIZONTAL);
+    my $list = Wx::ListBox->new($dialog, wxID_ANY, wxDefaultPosition, [350, 130], []);
+    $list->SetName('Perl environments');
+    my $actions = Wx::BoxSizer->new(wxVERTICAL);
+    my @entries;
+    my $details = Wx::TextCtrl->new($dialog, wxID_ANY, '', wxDefaultPosition, [525, 170],
+        wxTE_MULTILINE | wxTE_READONLY);
+    $details->SetName('Selected environment details');
+    my @buttons;
+    my $current = sub { return $list->GetSelection >= 0 ? $entries[$list->GetSelection] : undef; };
+    my $select = sub {
+        my $item = $current->();
+        $details->ChangeValue($item ? "$item->{name}\n$item->{perl}\n"
+            . (exists($item->{dlls}) ? "\nDLLs from this Perl profile:\n" . join("\n", @{$item->{dlls}}) : '') : '');
+        $_->Enable($item && $item->{key} =~ /\Alocal:/ ? 1 : 0) for @buttons;
+    };
+    my $refresh = sub {
+        my ($key) = @_;
+        @entries = (grep({$_->{key} !~ /\Alocal:/ && $_->{perl}} $self->_environment_options()),
+            map { +{%$_, key => "local:$_->{id}"} } @$profiles);
+        $list->SetItems([map { $_->{name} } @entries]);
+        my ($index) = grep { $entries[$_]{key} eq $key } 0 .. $#entries;
+        $list->SetSelection($index // 0);
+        $select->();
+    };
+    my $edit = sub {
+        my ($old) = @_;
+        my $picker = _rose_window(Wx::FileDialog->new($dialog, 'Choose Strawberry perl.exe',
+            $old ? File::Basename::dirname($old->{perl}) : '', 'perl.exe',
+            'Perl executable (perl.exe)|perl.exe', wxFD_OPEN | wxFD_FILE_MUST_EXIST));
+        my $path = $picker->ShowModal == wxID_OK ? $picker->GetPath : '';
+        $picker->Destroy;
+        return unless length $path;
+        my $env = eval { _probe_strawberry($path, 'Strawberry Perl') };
+        unless ($env && $env->{wxVersion}) {
+            _message_box($@ || $env->{wxError} || 'A working wxPerl installation is required.',
+                'Perl Environments', wxOK | wxICON_ERROR, $dialog);
+            return;
+        }
+        my $label = Wx::TextEntryDialog->new($dialog, 'Name this Perl environment.',
+            'Perl Environment Name',
+            $old ? $old->{name} : "Strawberry $env->{perlVersion}" . ($env->{pdlVersion} ? ' with PDL' : ''));
+        my $name = $label->ShowModal == wxID_OK ? _trim($label->GetValue) : '';
+        $label->Destroy;
+        return unless length $name;
+        if (grep { lc($_->{name}) eq lc($name) && (!$old || $_->{id} ne $old->{id}) } @$profiles) {
+            _message_box('That profile name is already in use.', 'Perl Environments', wxOK, $dialog);
+            return;
+        }
+        my $id = $old ? $old->{id} : _new_guid_upper();
+        my $updated = {id => $id, name => $name, perl => $env->{perl}, dlls => ($old ? $old->{dlls} : [])};
+        @$profiles = (grep({$_->{id} ne $id} @$profiles), $updated);
+        $refresh->("local:$id");
+        $details->ChangeValue(_profile_details($env));
+    };
+    for my $action (
+        ['Add...', sub { $edit->() }],
+        ['Edit...', sub { $edit->($current->()) }],
+        ['Choose DLLs...', sub {
+            my $item = $current->() or return;
+            require App::Martha::Strawberry;
+            my $env = App::Martha::Strawberry::layout($item->{perl});
+            return unless $env;
+            my $picker = _rose_window(Wx::FileDialog->new($dialog, 'Choose the complete list of DLLs for this profile',
+                $env->{toolchainBin}, '', 'DLL files (*.dll)|*.dll',
+                wxFD_OPEN | wxFD_FILE_MUST_EXIST | wxFD_MULTIPLE));
+            my @paths = $picker->ShowModal == wxID_OK ? $picker->GetPaths : ();
+            $picker->Destroy;
+            return unless @paths;
+            my @dlls;
+            for my $path (@paths) {
+                my $relative = App::Martha::Profiles::relative_inside($env->{root}, Cwd::abs_path($path));
+                unless (defined $relative && $relative =~ /\.dll\z/i) {
+                    _message_box('Choose DLLs from this Strawberry Perl tree. Use Shared Libraries for project DLLs.',
+                        'Perl Profile DLLs', wxOK, $dialog);
+                    return;
+                }
+                push @dlls, $relative;
+            }
+            my ($profile) = grep { $_->{id} eq $item->{id} } @$profiles;
+            $profile->{dlls} = \@dlls;
+            $refresh->($item->{key});
+        }],
+        ['Clear DLLs', sub {
+            my $item = $current->() or return;
+            my ($profile) = grep { $_->{id} eq $item->{id} } @$profiles;
+            $profile->{dlls} = [];
+            $refresh->($item->{key});
+        }],
+        ['Remove', sub {
+            my $item = $current->() or return;
+            @$profiles = grep { $_->{id} ne $item->{id} } @$profiles;
+            $refresh->('current');
+        }],
+        ['Verify', sub {
+            my $item = $current->() or return;
+            my $env = eval { $item->{key} =~ /\Apgdem:/ ? $item : _probe_strawberry($item->{perl}, $item->{name}) };
+            my $error = $@;
+            $details->ChangeValue($env ? _profile_details($env) . "\n" . ($env->{wxError} // '') : $error);
+        }],
+    ) {
+        my ($label, $callback) = @$action;
+        my $button = Wx::Button->new($dialog, wxID_ANY, $label);
+        push @buttons, $button if $label ne 'Add...' && $label ne 'Verify';
+        $actions->Add($button, 0, wxBOTTOM | wxEXPAND, 5);
+        Wx::Event::EVT_BUTTON($dialog, $button, $callback);
+    }
+    $row->Add($list, 1, wxEXPAND | wxRIGHT, 10);
+    $row->Add($actions, 0);
+    $layout->Add($row, 1, wxALL | wxEXPAND, 10);
+    $layout->Add($details, 1, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 10);
+    $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 10);
+    $dialog->FindWindow(wxID_OK)->SetLabel('Save and Use');
+    Wx::Event::EVT_LISTBOX($dialog, $list, $select);
+    $refresh->($self->_active_environment_key());
+    $dialog->SetSizerAndFit($layout);
+    my $selected = $dialog->ShowModal == wxID_OK ? $current->() : undef;
+    $dialog->Destroy;
+    return unless $selected;
+
+    my $settings = _preferences_config();
+    my $before = $settings->Read('PerlProfiles', '[]');
+    my $after = JSON::PP->new->canonical->ascii->encode($profiles);
+    if ($before ne $after) {
+        unless ($settings->Write('PerlProfiles', $after) && $settings->Flush()) {
+            _message_box('Could not save the Perl profile settings.', 'Perl Environments', wxOK | wxICON_ERROR, $self);
+            return;
+        }
+        delete $self->{_standalone_environment};
+        $self->_invalidate_makefile();
+    }
+    # Explicitly choosing a relocated or replaced Perl permits re-verification.
+    local $self->{_reselect_environment} = 1;
+    $self->_select_environment($selected->{key});
+    $self->_show_pcdem_environment();
+}
+
+sub _local_profiles {
+    require App::Martha::Profiles;
+    return App::Martha::Profiles::decode_profiles(_preferences_config()->Read('PerlProfiles', '[]'));
+}
+
+sub _active_environment_key {
+    my ($self) = @_;
+    return 'local:' . $self->{_local_environment_id} if $self->{_local_environment_id};
+    return 'pgdem:' . $self->{_pcdem_environment_id} if $self->{_pcdem_environment_id};
+    return 'current';
+}
+
+sub _environment_options {
+    my ($self) = @_;
+    my $profiles = eval { _local_profiles() } // [];
+    my @choices = ({key => 'current', name => 'Current Strawberry Perl', perl => $^X},
+        map { +{%$_, key => "local:$_->{id}"} } @$profiles);
+    push @choices, map { +{%$_, key => "pgdem:$_->{id}", name => ($_->{name} // $_->{id})} }
+        eval { _pcdem_environments() };
+    my $active = $self->_active_environment_key();
+    if (!grep { $_->{key} eq $active } @choices) {
+        push @choices, {key => $active, name => ($self->{_environment_name} || 'Saved Perl') . ' (unavailable)'};
+    }
+    return @choices;
+}
+
+sub _refresh_environment_selector {
+    my ($self) = @_;
+    my $choice = $self->{project_environment_choice} or return;
+    my @choices = $self->_environment_options();
+    $self->{_environment_keys} = [map { $_->{key} } @choices];
+    $choice->SetItems([map { $_->{name} } @choices]);
+    my ($index) = grep { $choices[$_]{key} eq $self->_active_environment_key() } 0 .. $#choices;
+    $choice->SetSelection($index // 0);
+    $self->{project_mode_choice}->SetSelection(($self->{_build_mode} // '') eq 'console' ? 1 : 0)
+        if $self->{project_mode_choice};
+}
+
+sub _select_environment {
+    my ($self, $key) = @_;
+    return if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
+    return if $key eq $self->_active_environment_key() && !$self->{_reselect_environment};
+    my ($profile) = grep { $_->{key} eq $key && $_->{perl} } $self->_environment_options();
+    return unless $profile;
+    my $env = eval {
+        $key =~ /\Apgdem:/ ? $profile : _probe_strawberry($profile->{perl}, $profile->{name});
+    };
+    unless ($env && ($key =~ /\Apgdem:/ || $env->{wxVersion})) {
+        my $detail = $@ || ($env && $env->{wxError}) || 'wxPerl could not be loaded.';
+        _message_box("$profile->{name}\n\n$detail", 'Perl Environment', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    if ($self->{_environment_requirements} && keys %{$self->{_environment_requirements}}
+            && $env->{standalone}
+            && !App::Martha::Profiles::matches_environment($self->{_environment_requirements}, $env)) {
+        return unless _message_box(
+            "The selected Perl differs from the project's saved Perl or wxPerl requirements.\n\n"
+            . _profile_details($env) . "\n\nUse this environment for the project?",
+            'Change Perl Environment', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self,
+            'Use Environment', 'Cancel') == wxYES;
+    }
+    $self->{_local_environment_id} = $key =~ /\Alocal:(.+)\z/ ? $1 : '';
+    $self->{_pcdem_environment_id} = $key =~ /\Apgdem:(.+)\z/ ? $1 : '';
+    $self->{_environment_name} = $profile->{name};
+    $self->{_environment_requirements} = App::Martha::Profiles::fingerprint($env);
+    $self->{_standalone_environment} = $env->{standalone} ? $env : undef;
+    $self->{_review_installer_preview} ||= length(_trim($self->_iss_preview_text())) > 0;
+    delete $self->{_dependency_checks};
+    $self->_invalidate_makefile();
+    $self->_show_pcdem_environment();
+    $self->_sync_derived_fields();
+    $self->_append_io("[environment] $profile->{name}: $profile->{perl}\n");
 }
 
 sub _use_current_pcdem {
     my ($self) = @_;
     $self->{_pcdem_environment_id} = '';
-    delete $self->{_standalone_environment};
+    $self->{_local_environment_id} = '';
+    delete @{$self}{qw(_standalone_environment _environment_requirements _environment_name)};
     $self->_show_pcdem_environment();
+}
+
+sub _profile_details {
+    my ($env) = @_;
+    return join "\n", "Perl: $env->{perl}",
+        "Perl version: " . ($env->{perlVersion} // 'Unavailable'),
+        "Architecture: " . ($env->{architecture} // 'Unavailable'),
+        "wxPerl: " . ($env->{wxVersion} // 'Unavailable'),
+        "wxWidgets: " . ($env->{wxWidgetsVersion} // 'Unavailable'),
+        "PDL: " . ($env->{pdlVersion} // 'Unavailable'),
+        map { "$_: " . ($env->{tools}{$_} // 'Missing') } qw(gcc gmake pp pp_autolink);
 }
 
 sub _standalone_environment {
     my ($self) = @_;
+    require App::Martha::Profiles;
     return $self->{_standalone_environment} if $self->{_standalone_environment};
+    my $id = $self->{_local_environment_id};
+    my ($profile) = $id ? grep { $_->{id} eq $id } @{_local_profiles()} : ();
+    die "The saved Perl profile is unavailable. Choose a local Perl on Package Application.\n"
+        if $id && !$profile;
+    my $env = _probe_strawberry($profile ? $profile->{perl} : $^X,
+        $profile ? $profile->{name} : 'Strawberry Perl');
+    my $required = $self->{_environment_requirements} // {};
+    die "The selected Perl changed since the project was saved. Verify it in Config > Perl Environments and select it again.\n"
+        unless App::Martha::Profiles::matches_environment($required, $env);
+    return $self->{_standalone_environment} = $env;
+}
+
+sub _probe_strawberry {
+    my ($perl, $name) = @_;
+    require App::Martha::Profiles;
     require App::Martha::Strawberry;
-    my $env = App::Martha::Strawberry::layout($^X)
-        or die "Launch Martha from a Strawberry Perl environment.\n";
+    my $env = App::Martha::Strawberry::layout($perl)
+        or die "Choose perl.exe from a native Strawberry Perl installation.\n$perl\n";
     my $dir = File::Temp->newdir('martha-perl-XXXXXX', TMPDIR => 1);
     my $probe = File::Spec->catfile("$dir", 'probe.pl');
     open my $file, '>:raw', $probe or die "Cannot create the Perl probe: $!\n";
@@ -1588,14 +1834,18 @@ sub _standalone_environment {
     my $expected = $env->{perl};
     tr{\\}{/} for ($reported, $expected);
     die "The probe ran under $reported instead of $expected.\n" unless lc($reported) eq lc($expected);
-    $env->{name} = 'Strawberry Perl';
+    $env->{name} = $name;
     $env->{edition} = $result->{pdlVersion} ? 'PDL available'
         : $result->{pdlError} ? 'PDL failed to load' : 'PDL absent';
+    if ($result->{wxVersion} && (!$result->{wxXs} || !$result->{alienPrefix}
+            || !_pcdem_inside($env->{root}, $result->{wxXs}) || !_pcdem_inside($env->{root}, $result->{alienPrefix}))) {
+        $result->{wxError} = 'Wx and Alien::wxWidgets must load from the selected Strawberry Perl tree.';
+        delete @{$result}{qw(wxVersion alienVersion alienPrefix wxXs)};
+    }
     $env->{nativeModules}{Wx} = {version => $result->{wxVersion}, xsPath => $result->{wxXs}};
     push @{$env->{dllSearchDirs}}, map { File::Spec->catdir($result->{alienPrefix}, $_) } qw(lib bin)
         if $result->{alienPrefix};
-    %$env = (%$env, %$result, perl => $env->{perl});
-    return $self->{_standalone_environment} = $env;
+    return {%$env, %$result, perl => $env->{perl}};
 }
 
 sub _inno_bundle {
@@ -1685,7 +1935,8 @@ sub _show_pcdem_environment {
     my $id = $self->{_pcdem_environment_id} // '';
     my ($entry) = $id ? grep { $_->{id} eq $id } eval { _pcdem_environments() } : ();
     $entry = eval { $self->_standalone_environment() } unless $id;
-    my $description = $id ? 'Saved PGDEM environment unavailable' : "Current Perl $^V";
+    my $description = $id || $self->{_local_environment_id}
+        ? 'Saved Perl environment unavailable' : "Current Perl $^V";
     if ($entry) {
         my $wx = ref($entry->{nativeModules}) eq 'HASH'
             && ref($entry->{nativeModules}{Wx}) eq 'HASH' ? $entry->{nativeModules}{Wx}{version} : '';
@@ -1699,6 +1950,7 @@ sub _show_pcdem_environment {
         $self->{makefile_cbin}->ChangeValue($entry->{toolchainBin} // '');
     }
     $self->SetStatusText($description, 1);
+    $self->_refresh_environment_selector();
 }
 
 sub _pcdem_arg {
@@ -1778,6 +2030,11 @@ sub _pcdem_command {
     my @command = ($file, @args);
     unshift @command, $env->{perl} if $env->{standalone} && $tool =~ /\A(?:pp|pp_autolink|wxpar)\z/;
     my $setup = 'set "NoDefaultCurrentDirectoryInExePath=1" && set "PERLLIB=" && ';
+    if ($env->{standalone}) {
+        $setup .= 'set "PATH=%SystemRoot%\System32;%SystemRoot%" && '
+            . 'set "PERL_LOCAL_LIB_ROOT=" && set "PERL_MM_OPT=" && set "PERL_MB_OPT=" && '
+            . 'set "PERL5LIB=" && set "PERL5OPT=" && ';
+    }
     if ($env->{activation}) {
         my $argument = $env->{standalone} ? ' /SETENV' : '';
         $setup .= 'call ' . _pcdem_arg($env->{activation}) . $argument . ' && ';
@@ -2248,11 +2505,64 @@ my @package_choices = (
     ['IO::Socket::SSL', 'IO::Socket::SSL'],
 );
 
-sub _project_state_hash {
+sub _build_mode_settings {
     my ($self) = @_;
-
     return {
+        (map { $_ => $self->_path_for_project_field($self->{"makefile_$_"}->GetValue) } qw(dist release exe)),
+        local_environment_id => ($self->{_local_environment_id} // ''),
+        pcdem_environment_id => ($self->{_pcdem_environment_id} // ''),
+        environment_name => ($self->{_environment_name} // ''),
+        environment_requirements => ($self->{_environment_requirements} // {}),
+    };
+}
+
+sub _switch_build_mode {
+    my ($self, $mode) = @_;
+    my $previous = $self->{_build_mode} // 'release';
+    if ($previous eq $mode || $self->{_build_in_progress} || $self->{_installer_build_in_progress}) {
+        $self->_refresh_environment_selector();
+        return;
+    }
+    my $settings = $self->_build_mode_settings();
+    $self->{_build_modes}{$previous} = $settings;
+    my $next = $self->{_build_modes}{$mode} // {
+        %$settings,
+        dist => $mode eq 'console' ? 'dist-console' : 'dist',
+        release => $mode eq 'console' ? 'release-console' : 'release',
+    };
+    $self->{_build_mode} = $mode;
+    for my $field (qw(dist release exe)) {
+        $self->{"makefile_$field"}->ChangeValue($next->{$field} // '');
+    }
+    for my $field (qw(local_environment_id pcdem_environment_id environment_name environment_requirements)) {
+        $self->{"_$field"} = $next->{$field};
+    }
+    delete @{$self}{qw(_standalone_environment _dependency_checks)};
+    $self->_invalidate_makefile();
+    # Keep the other configuration's files on disk. The next Generate action
+    # gets a separate default Makefile name and its own output directory.
+    delete @{$self}{qw(_makefile_saved_path)};
+    $self->{_review_installer_preview} ||= length(_trim($self->_iss_preview_text())) > 0;
+    $self->_show_pcdem_environment();
+    $self->_sync_derived_fields();
+    $self->_append_io("[build] Configuration: " . ($mode eq 'console' ? 'Console diagnostics' : 'Release') . "\n");
+}
+
+sub _project_state_hash {
+    my ($self, $path) = @_;
+    require App::Martha::Profiles;
+    $path //= $self->{_project_saved_path};
+    my $active = $self->{_build_mode} // 'release';
+    my %modes = (%{$self->{_build_modes} // {}}, $active => $self->_build_mode_settings());
+
+    my $data = {
         format              => 'wxperl-helper-project',
+        build_mode          => $active,
+        build_modes         => \%modes,
+        local_environment_id => ($self->{_local_environment_id} // ''),
+        environment_name     => ($self->{_environment_name} // ''),
+        environment_requirements => ($self->{_environment_requirements} // {}),
+        review_installer_preview => ($self->{_review_installer_preview} ? 1 : 0),
         pcdem_environment_id => ($self->{_pcdem_environment_id} // ''),
         version             => PROJECT_FORMAT_VERSION,
         makefile_stale      => $self->{_scan_failed} ? 1 : 0,
@@ -2289,13 +2599,25 @@ sub _project_state_hash {
             kill_running  => ($self->{iss_chk_kill_running}->GetValue ? 1 : 0),
         },
     };
+    return App::Martha::Profiles::encode_project_paths($data, $path, $self->_project_root_path());
 }
 
 sub _apply_project_state {
     my ($self, $data, $path) = @_;
 
     $data ||= {};
+    require App::Martha::Profiles;
+    $data = App::Martha::Profiles::decode_project_paths($data, $path);
     my $version = $data->{version} // 1;
+    delete @{$self}{qw(_standalone_environment _dependency_checks)};
+    $self->{_local_environment_id} = _trim($data->{local_environment_id});
+    $self->{_environment_name} = _trim($data->{environment_name});
+    $self->{_environment_requirements} = App::Martha::Profiles::read_fingerprint($data->{environment_requirements});
+    $self->{_build_mode} = ($data->{build_mode} // '') eq 'console' ? 'console' : 'release';
+    $self->{_build_modes} = App::Martha::Profiles::read_modes($data->{build_modes});
+    my $moved = $data->{build_file_root} &&
+        lc(File::Spec->canonpath($data->{build_file_root})) ne lc(File::Spec->canonpath($data->{source_root} // ''));
+    $self->{_review_installer_preview} = $data->{review_installer_preview} || ($moved && $data->{iss_preview_text});
 
     $self->{_source_root} = _trim($data->{source_root});
     $self->{_source_origin} = $data->{source_origin};
@@ -2391,7 +2713,7 @@ sub _apply_project_state {
     $self->{_makefile_saved_path} = _trim($data->{makefile_saved_path});
     $self->{_iss_saved_path}      = _trim($data->{iss_saved_path});
     $self->{_project_saved_path}  = _trim($path);
-    $self->{_scan_failed} = $data->{makefile_stale} ? 1 : 0;
+    $self->{_scan_failed} = ($data->{makefile_stale} || ($moved && $makefile_text)) ? 1 : 0;
     my %choices = map { $_ => 1 } @{ref($data->{package_choices}) eq 'ARRAY' ? $data->{package_choices} : []};
     $self->{_package_choices} = [grep { $choices{$package_choices[$_][0]} } 0 .. $#package_choices];
     $self->{_always_include} = ref($data->{always_include}) eq 'ARRAY'
@@ -2405,6 +2727,9 @@ sub _apply_project_state {
     $self->_show_pcdem_environment();
 
     $self->_set_preview_text($data->{iss_preview_text} // '');
+    if ($moved) {
+        $self->_append_io("[project] Project folder moved. Review or regenerate the build files for this location.\n");
+    }
     $self->{package_output}->ChangeValue($self->{txt_cmd_io}->GetValue) if $self->{package_output};
     $self->_append_io("[installer] The older project enabled force close. Review the existing preview or regenerate it.\n")
         if $iss->{kill_running};
@@ -2474,7 +2799,7 @@ sub _save_project_to_path {
     $self->_sync_derived_fields();
 
     my $json = JSON::PP->new->ascii->pretty->canonical->encode(
-        $self->_project_state_hash
+        $self->_project_state_hash($path)
     );
     return 0 if !$self->_write_text_file($path, $json);
 
@@ -2756,6 +3081,14 @@ sub edit_force_modules {
     $dialog->Destroy;
 }
 
+sub _selected_profile_dlls {
+    my ($self, $env) = @_;
+    my $id = $self->{_local_environment_id} or return;
+    my ($profile) = grep { $_->{id} eq $id } @{_local_profiles()};
+    die "The selected Perl profile was removed. Select another environment.\n" unless $profile;
+    return App::Martha::Profiles::dlls_for($env->{root}, @{$profile->{dlls}});
+}
+
 sub edit_shared_libraries {
     my ($self) = @_;
     $self->_edit_packaging_paths('Shared Libraries', '_always_include');
@@ -2778,6 +3111,16 @@ sub _edit_packaging_paths {
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, $title));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
     if ($dlls) {
+        my (@profile, $profile_error);
+        if ($self->{_local_environment_id}) {
+            @profile = eval { $self->_selected_profile_dlls($self->_dependency_environment()) };
+            $profile_error = $@;
+        }
+        if (@profile || $profile_error) {
+            $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'From the selected Perl profile'), 0, wxALL, 8);
+            $layout->Add(Wx::TextCtrl->new($dialog, wxID_ANY, $profile_error || join("\n", @profile),
+                wxDefaultPosition, [600, 65], wxTE_MULTILINE | wxTE_READONLY), 0, wxALL | wxEXPAND, 8);
+        }
         my $report = $self->{_dll_report};
         my $text = $report ? join("\n", @$report)
             : 'Use Find DLLs to see what Martha detects for this project.';
@@ -2785,7 +3128,7 @@ sub _edit_packaging_paths {
         $layout->Add(Wx::TextCtrl->new($dialog, wxID_ANY, $text, wxDefaultPosition,
             [600, 125], wxTE_MULTILINE | wxTE_READONLY), 1, wxALL | wxEXPAND, 8);
     }
-    my $help = $dlls ? 'DLLs to include explicitly'
+    my $help = $dlls ? 'DLLs to include for this project'
         : "Martha includes the project's share/ folder automatically. This list shows only\n"
         . "extra files and folders you add. Each keeps its path relative to the project root.";
     $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $help), 0, wxALL, 8);
@@ -3796,8 +4139,8 @@ sub _save_generated_makefile {
     my ($self) = @_;
     my $makefile = $self->{_pending_makefile} or return;
     my $default_dir  = $self->_project_root_path() || '';
-    my $default_name = ($self->{_source_root} || -f File::Spec->catfile($default_dir, 'Makefile'))
-        ? 'Martha.mk' : 'Makefile';
+    my $default_name = ($self->{_build_mode} // '') eq 'console' ? 'Martha-console.mk'
+        : ($self->{_source_root} || -f File::Spec->catfile($default_dir, 'Makefile')) ? 'Martha.mk' : 'Makefile';
 
     if ($self->{_makefile_saved_path}) {
         $default_dir  = File::Basename::dirname($self->{_makefile_saved_path});
@@ -3949,7 +4292,7 @@ sub run_makefile_file {
             source => $source, environment_id => $environment_id, source_digest => $source_digest });
         return;
     }, $make_dir, $q, $pcdem, $makefile_path, $make_arg, $self->_built_exe_path(),
-        $self->{perl_script_path}->GetValue, $self->{_pcdem_environment_id} // '', $source_digest)->detach();
+        $self->{perl_script_path}->GetValue, $self->_active_environment_key(), $source_digest)->detach();
 }
 
 sub find_project_dlls {
@@ -3975,7 +4318,7 @@ sub _packaging_source_digest {
 sub _makefile_inputs {
     my ($self) = @_;
     return join "\n", map { $_ // '' } (
-        $self->{_pcdem_environment_id}, $self->_project_root_path(),
+        $self->_active_environment_key(), $self->{_build_mode}, $self->_project_root_path(),
         map { $self->{$_}->GetValue } qw(
             perl_script_path makefile_cbin makefile_dist makefile_release makefile_exe art_app_icon
         )
@@ -4112,7 +4455,14 @@ sub _scan_project {
     $self->_append_io("[build] Forced modules: " . join(', ', @modules) . "\n") if @modules;
     $self->_append_io("[build] Module DLL: $_\n") for @module_dlls;
     push @source_options, map { ('-M', $_) } @modules;
-    my @always_include = @{$self->{_always_include} // []};
+    my @profile_dlls = eval { $self->_selected_profile_dlls($pcdem) };
+    if ($@) {
+        _message_box($@, 'Perl Profile DLLs', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    $self->_append_io("[build] Perl profile DLL: $_\n") for @profile_dlls;
+    $self->_append_io("[build] Project DLL: $_\n") for @{$self->{_always_include} // []};
+    my @always_include = (@profile_dlls, @{$self->{_always_include} // []});
     for my $dll (@always_include, @module_dlls) {
         unless ($dll =~ /\.dll\z/i && File::Spec->file_name_is_absolute($dll) && -f $dll && eval { _pcdem_arg($dll) }) {
             $self->_append_io("[build] Explicit DLL missing or invalid: $dll\n");
@@ -4157,9 +4507,10 @@ sub _scan_project {
     $self->_sync_derived_fields();
 
     $self->{_scan_inputs} = $self->_makefile_inputs();
+    my $console = ($self->{_build_mode} // '') eq 'console';
     my $q = $self->{_q};
     threads->create(sub {
-        my ($find_only, $script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, $module_dlls, $source_digest, @source_options) = @_;
+        my ($find_only, $script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, $module_dlls, $source_digest, $console, @source_options) = @_;
 
         $qref->enqueue("[worker] thread started\n\n");
 
@@ -4334,7 +4685,8 @@ sub _scan_project {
             $source_for_make =~ s{\\}{/}g;
             my $build_source = $source_for_make;
             $source_for_make =~ s/\$/\$\$/g if $root;
-            $pack_command .= qq{ "$source_for_make" --gui};
+            $pack_command .= qq{ "$source_for_make"};
+            $pack_command .= ' --gui' unless $console;
 
             $qref->enqueue("\n=== Makefile with PAR::Packer command ===\n\n");
 
@@ -4389,7 +4741,7 @@ EOF
         $qref->enqueue({ type => 'DONE', exit_code => 127 });
         return;
     }, $find_only, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command,
-        $root, \@always_include, \@module_dlls, $source_digest, @source_options)->detach();
+        $root, \@always_include, \@module_dlls, $source_digest, $console, @source_options)->detach();
 }
 
 sub generate_iss_appid_guid {
@@ -4697,6 +5049,7 @@ ISS3
     $iss .= "\n";
     $iss .= $code_block if $code_block;
 
+    $self->{_review_installer_preview} = 0;
     $self->_set_preview_text($iss);
     $self->{_q}->enqueue("[iss] Preview generated.\n");
 }
@@ -4774,6 +5127,11 @@ sub compile_iss_file {
     }
 
     return if $self->{_installer_build_in_progress};
+    if ($self->{_review_installer_preview}) {
+        _message_box('The project location, Perl, or build configuration changed. Generate a fresh installer script, or load your reviewed script.',
+            'Compile .iss', wxOK | wxICON_INFORMATION, $self);
+        return;
+    }
     $self->generate_iss_preview(undef) unless _trim($self->_iss_preview_text());
 
     if (my $edit = $self->{_external_iss_edit}) {
@@ -4925,6 +5283,7 @@ sub load_iss_file {
         my $text = $self->_read_text_file($path);
 
         if ($text ne '') {
+            $self->{_review_installer_preview} = 0;
             $self->_set_preview_text($text);
             $self->_load_iss_into_form($text, $path);
             $self->{_iss_has_compiled}       = 0;
@@ -5206,6 +5565,9 @@ sub _reset_project {
     $self->{_proj_root}                = '';
     $self->{_source_root}              = '';
     $self->{_source_origin}            = undef;
+    $self->{_build_mode}                = 'release';
+    $self->{_build_modes}               = {};
+    $self->{_review_installer_preview}  = 0;
     $self->{_scan_failed}              = 0;
     $self->{_pending_makefile}          = '';
     $self->{_always_include}           = [];

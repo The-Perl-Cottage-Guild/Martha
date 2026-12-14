@@ -1,0 +1,63 @@
+Revision history for App-Martha
+
+0.005_26  2026-12-14
+    - Add named local Strawberry Perl profiles and an environment selector on
+      Package Application. Keep the existing PGDEM environments available.
+    - Add Release and Console diagnostics configurations with separate output
+      folders and environment choices. Allow explicit DLLs to be reused by
+      projects that select the same Perl profile.
+    - Save project-relative source, output, and artwork paths where possible.
+      Continue to open earlier .wxp files. Flag unavailable environments and
+      generated build files that need review after a project moves.
+    - Prepare a smaller CPAN test distribution with Changes, repository
+      metadata, and both wxPerl examples. Inno Setup is installed separately.
+
+0.005_25  2026-12-14
+    - Declare the PAR packer, DLL scan tool, and wxPerl packaging helper as
+      installation prerequisites.
+    - Show and lock the modules required by the HTTPS bundle. Restore each
+      independent choice when the bundle is removed.
+    - Distinguish current EXEs from older builds and track resource changes.
+    - Fix Save, Discard, and Cancel in the unsaved-project dialog. Explain
+      resources and group the Makefile actions with the build log.
+    - Add the design philosophy and show Luke 10:38–42 in one paragraph
+      with red superscript verse numbers.
+
+0.005_23  2026-12-13
+    - Add a project toolbar, a status-bar environment readout, and a direct
+      wxPerl export example. Move the bundled Inno license to Help.
+    - Separate DLL scans, Makefile generation and saving, and explicit
+      module, DLL, and resource selections.
+
+0.005_17  2026-12-13
+    - Make Kephra an optional editor and install App::Pvim with Martha.
+      Apply the chosen editor to source, Makefiles, and Inno scripts.
+
+0.005_15  2026-12-11
+    - Add Package Application with Test Source, portable ZIP export, and
+      installer version checks.
+
+0.005_14  2026-12-10
+    - Stop and copy dependency-install output. Closing the window stops
+      the running dependency build.
+
+0.005_13  2026-12-10
+    - Show the bundled Inno Setup compiler version and upstream license.
+
+0.005_12  2026-12-10
+    - Set a default installer publisher in Preferences, with a project override.
+
+0.005_11  2026-12-09
+    - Add a Windows Setup installer for Martha.
+
+0.005_07  2026-12-08
+    - Preview packaging with PGDEM environments and project-save protection.
+
+0.004  2026-12-07
+    - Give the wxGlade example a standard window and launch instructions.
+
+0.003  2026-11-26
+    - Provide an editable wxGlade project through martha --example.
+
+0.002  2026-11-26
+    - Publish the initial wxGlade round-trip example.

@@ -12,10 +12,19 @@ Choose Notepad, PVim, Kephra, or an executable under **Config → Preferences �
 Default text editor**. That choice applies to **Edit Source**, **Edit Makefile**,
 and **Edit Script** across projects. Save in the editor before building.
 
+## Install the Windows test build
+
+Use the [test tarball and environment setup instructions](https://github.com/The-Perl-Cottage-Guild/Martha/blob/master/docs/wiki/Home.md).
+The CPAN-style tarball requires native Windows Strawberry Perl with wxPerl
+already working. It installs the executable-packaging CPAN tools. Install
+Inno Setup separately if you plan to compile installers.
+
 ## Package an application for Windows
 
-On **Package Application**, choose the entry script and check the selected
-Strawberry Perl shown in the bottom status bar. Use **Test Source**, then **Build EXE**.
+Register additional Strawberry Perl installations under **Config → Perl
+Environments**. Choose the entry script, environment, and Release or Console
+diagnostics configuration on **Package Application**. The status bar reports
+the active Perl. Named environments can carry reusable DLL selections. Use **Test Source**, then **Build EXE**.
 Martha runs the saved Makefile or generates one and asks where to save it.
 After the EXE builds, test it, export a portable ZIP, or build the installer
 from the same screen. The portable ZIP contains the packed EXE. Use
@@ -34,10 +43,9 @@ the [export example](share/export-example/README.md).
 
 ## Try a wxGlade round trip
 
-In the selected Strawberry Perl command prompt, install the release and create a working copy in a new directory:
+After installing Martha, create a working copy in a new directory:
 
 ```bat
-perl -S cpanm https://github.com/The-Perl-Cottage-Guild/Martha/releases/download/v0.004/App-Martha-0.004.tar.gz
 perl -MApp::Martha -MWx -e "print qq(Perl: $^X\nMartha: $App::Martha::VERSION at $INC{'App/Martha.pm'}\nWx: $Wx::VERSION\n)"
 martha --example roundtrip
 cd roundtrip
@@ -89,11 +97,11 @@ example, where `app.pl` keeps the behavior in a separate file.
 ## Build and brand a Windows application
 
 For a portable Strawberry Perl tree, launch its portableshell.bat and start
-Martha from that prompt. General Config shows the running Perl and wxPerl.
+Martha from that prompt. The status bar shows the selected Perl and wxPerl.
 **Config → Environment Details** shows the paths and PDL status. Install
 PAR::Packer, App::PP::Autolink, and Wx::Perl::Packager in that same Perl if
 Martha reports a missing packaging tool. Older projects with a saved PGDEM
-selection can still use it. **Config → Select Perl Environment** switches
+selection can still use it. **Perl environment** on Package Application switches
 back to the Perl running Martha.
 
 Set your artwork in **Branding**. Choose one application icon to reuse it
