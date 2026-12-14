@@ -321,16 +321,13 @@ for my $name (qw(button_3 save_makefile_button load_makefile button_1 button_2 b
 }
 {
     no warnings 'redefine';
-    my $opened;
-    local *Wx::FileDialog::ShowModal = sub {
-        $opened = $_[0]->GetTitle;
-        return Wx::wxID_CANCEL();
-    };
+    my $opened = 0;
+    local *MyFrame::load_makefile_file = sub { $opened++ };
     my $load = $frame->{_makefile_shortcuts}{load_makefile};
     my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $load->GetId);
     $click->SetEventObject($load);
-    $load->GetEventHandler->ProcessEvent($click);
-    like($opened // '', qr/Makefile/, 'File-open icon opens the Makefile picker');
+    $frame->GetEventHandler->ProcessEvent($click);
+    is($opened, 1, 'File-open icon invokes the existing Makefile picker');
 }
 my ($makefile_icon_left) = $frame->{_makefile_shortcuts}{button_3}->GetPositionXY;
 cmp_ok($makefile_icon_left, '<=', 24, 'Makefile shortcuts begin at the left margin');

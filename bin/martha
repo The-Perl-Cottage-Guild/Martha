@@ -954,7 +954,7 @@ sub _add_makefile_shortcuts {
         $self->{_makefile_shortcuts}{$key} = $button;
         $toolbar->Add($button, 0, wxRIGHT, 6);
         if (!$original) {
-            Wx::Event::EVT_BUTTON($self, $button->GetId, $self->can('load_makefile_file'));
+            Wx::Event::EVT_BUTTON($self, $button->GetId, sub { $self->load_makefile_file(); });
             next;
         }
         Wx::Event::EVT_BUTTON($self, $button->GetId, sub {
