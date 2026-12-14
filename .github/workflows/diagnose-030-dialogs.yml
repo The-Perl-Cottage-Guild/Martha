@@ -49,5 +49,6 @@ jobs:
         run: |
           call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
           if errorlevel 1 exit /b 1
+          perl -S cpanm --notest Perl::PrereqScanner || exit /b 1
           perl -Ilib qa\publisher-check.pl bin\martha
           exit /b %ERRORLEVEL%
