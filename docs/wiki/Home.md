@@ -23,7 +23,8 @@ Preferences**.
    the other installation's perl.exe, and give it a name. Use **Verify**
    to see the Perl, wxPerl, PDL, make, and packaging tools Martha found.
 2. Use **Save and Use**, then select the active environment from
-   **Package Application**. The status bar also identifies the selection.
+   **Package Application**. The bottom status bar shows the active environment
+   by name, including **Current Strawberry Perl** when using Martha's own Perl.
 3. Under **Start up Behavior**, choose **Hide console** (the default) or
    **Show console**. Their default output folders are distinct.
    Each remembers which environment you selected.

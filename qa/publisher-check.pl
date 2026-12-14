@@ -303,7 +303,7 @@ my (undef, $notebook_top) = $frame->{notebook_1}->GetPositionXY;
 is($notebook_top, 0, 'Notebook starts at the top of the content panel');
 my $status = $frame->GetStatusBar;
 my $environment = $status->GetStatusText(1);
-like($environment, qr/Perl/, 'Environment appears in the right status field');
+like($environment, qr/\ACurrent Strawberry Perl \| /, 'The active environment name appears in the bottom status bar');
 $frame->SetStatusText('Build status check');
 is($status->GetStatusText(0), 'Build status check', 'Left status field still receives messages');
 is($status->GetStatusText(1), $environment, 'Build status preserves the environment field');

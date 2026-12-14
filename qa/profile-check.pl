@@ -97,6 +97,8 @@ sub click {
     my $profile_id = $disk->[0]{id};
     my $key = "local:$profile_id";
     die 'Save and Use did not activate the saved Perl' unless $frame->_active_environment_key eq $key;
+    die 'The status bar did not show the saved profile name'
+        unless $frame->GetStatusBar->GetStatusText(1) =~ /\A\Q$profile_name\E \| /;
     my @stored_dlls = $frame->_selected_profile_dlls($frame->_dependency_environment());
     die 'The saved DLL did not resolve from the registered Perl tree'
         unless @stored_dlls == 1 && lc($stored_dlls[0]) eq lc(App::Martha::Profiles::canonical_path($dll_path));
@@ -164,6 +166,8 @@ sub click {
         && $saved->{perl_script_path} eq 'app.pl' && $saved->{local_environment_id} eq $profile_id;
     $frame->_switch_build_mode('release');
     die 'Release lost its own Perl' unless $frame->_active_environment_key eq 'current';
+    die 'Release status did not identify Current Strawberry Perl'
+        unless $frame->GetStatusBar->GetStatusText(1) =~ /\ACurrent Strawberry Perl \| /;
     die 'Release output collided with diagnostics' unless $frame->_configured_dist_path =~ /[\\\/]dist$/;
     $frame->_switch_build_mode('console');
     die 'Console lost the selected profile' unless $frame->_active_environment_key eq $key;
@@ -172,6 +176,8 @@ sub click {
     $frame->_write_text_file(File::Spec->catfile($moved, 'app.pl'), 'print 1;') or die $!;
     $frame->_apply_project_state($saved, File::Spec->catfile($moved, 'app.wxp'));
     die 'Moved project did not resolve its files' unless $frame->{perl_script_path}->GetValue =~ /Moved project[\\\/]app\.pl$/;
+    die 'Reopened project status lost the saved Perl profile name'
+        unless $frame->GetStatusBar->GetStatusText(1) =~ /\A\Q$profile_name\E \| /;
     die 'Moved project kept an old Makefile runnable' unless $frame->{_scan_failed};
     $build_root = $moved;
     $frame->{txt_cmd_io}->ChangeValue('');

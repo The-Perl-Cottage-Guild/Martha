@@ -5,6 +5,7 @@ Revision history for App-Martha
       the EXE, including when Build EXE is started on Package Application.
     - Add Verbose output on Makefile and synchronize it with the saved
       preference on Package Application.
+    - Show the active Perl environment's name in the bottom status bar.
 
 0.005_31  2026-12-14
     - Recognize Windows short-path aliases for DLLs in the selected Perl

@@ -73,6 +73,7 @@ use constant {
     TAB_MAKEFILE => 1,
     TAB_INNO     => 2,
 
+    CURRENT_PERL_NAME => 'Current Strawberry Perl',
     PROJECT_FORMAT_VERSION => 7,
 };
 
@@ -692,7 +693,7 @@ sub new {
     $self->{_q}     = Thread::Queue->new();
     $self->{_timer} = Wx::Timer->new($self, wxID_ANY);
     my $status = $self->CreateStatusBar(3);
-    $status->SetStatusWidths(-2, -1, 0);
+    $status->SetStatusWidths(-3, -2, 0);
     my $activity = $self->{build_activity} = Wx::Gauge->new($status, wxID_ANY, 100);
     $activity->SetName('Build activity');
     $activity->Hide;
@@ -1319,7 +1320,8 @@ sub _verbose_output_checkbox {
 sub _set_verbose_output {
     my ($self, $enabled) = @_;
     my $config = _preferences_config();
-    my $saved = $config->Write('VerboseDiagnostics', $enabled ? '1' : '0') && $config->Flush;
+    $config->Write('VerboseDiagnostics', $enabled ? '1' : '0');
+    my $saved = $config->Flush;
     $self->{_verbose_diagnostics} = $enabled ? 1 : 0 if $saved;
     $self->{$_}->SetValue($self->{_verbose_diagnostics}) for qw(verbose_output makefile_verbose_output);
     unless ($saved) {
@@ -1626,14 +1628,14 @@ sub _set_build_activity {
     if (defined $phase) {
         $status->SetStatusText($phase);
         $activity->SetToolTip($phase);
-        $status->SetStatusWidths(-2, -1, 12 * $status->GetCharWidth);
+        $status->SetStatusWidths(-3, -2, 12 * $status->GetCharWidth);
         $self->_position_build_activity;
         $activity->Show;
         $activity->Pulse;
     } else {
         $activity->SetValue(0);
         $activity->Hide;
-        $status->SetStatusWidths(-2, -1, 0);
+        $status->SetStatusWidths(-3, -2, 0);
     }
 }
 
@@ -1950,7 +1952,7 @@ sub _active_environment_key {
 sub _environment_options {
     my ($self) = @_;
     my $profiles = eval { _local_profiles() } // [];
-    my @choices = ({key => 'current', name => 'Current Strawberry Perl', perl => $^X},
+    my @choices = ({key => 'current', name => CURRENT_PERL_NAME, perl => $^X},
         map { +{%$_, key => "local:$_->{id}"} } @$profiles);
     push @choices, map { +{%$_, key => "pgdem:$_->{id}", name => ($_->{name} // $_->{id})} }
         eval { _pcdem_environments() };
@@ -2038,7 +2040,7 @@ sub _standalone_environment {
     die "The saved Perl profile is unavailable. Choose a local Perl on Package Application.\n"
         if $id && !$profile;
     my $env = _probe_strawberry($profile ? $profile->{perl} : $^X,
-        $profile ? $profile->{name} : 'Strawberry Perl');
+        $profile ? $profile->{name} : CURRENT_PERL_NAME);
     my $required = $self->{_environment_requirements} // {};
     die "The selected Perl changed since the project was saved. Verify it in Config > Perl Environments and select it again.\n"
         unless App::Martha::Profiles::matches_environment($required, $env);
@@ -2174,7 +2176,8 @@ sub _show_pcdem_environment {
     my ($entry) = $id ? grep { $_->{id} eq $id } eval { _pcdem_environments() } : ();
     $entry = eval { $self->_standalone_environment() } unless $id;
     my $description = $id || $self->{_local_environment_id}
-        ? 'Saved Perl environment unavailable' : "Current Perl $^V";
+        ? ($self->{_environment_name} || 'Saved Perl environment') . ' (unavailable)'
+        : CURRENT_PERL_NAME . " | Perl $^V";
     if ($entry) {
         my $wx = ref($entry->{nativeModules}) eq 'HASH'
             && ref($entry->{nativeModules}{Wx}) eq 'HASH' ? $entry->{nativeModules}{Wx}{version} : '';

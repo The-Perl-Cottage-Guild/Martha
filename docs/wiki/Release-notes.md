@@ -5,6 +5,7 @@
 - Watch the bottom-right progress bar while Martha finds DLLs or builds the EXE.
 - Use **Verbose output** on either **Makefile** or **Package Application**.
   Both checkboxes reflect the same saved setting.
+- Find the active Perl environment's name in the bottom status bar.
 
 ## 0.005_31
 
