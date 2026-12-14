@@ -1,0 +1,49 @@
+name: Verify NHC short-path fix on portable PDL
+on:
+  push:
+    branches: [verify-nhc-short-paths-031]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  nhc:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: martha-source
+          run-id: 49394719983
+          github-token: ${{ github.token }}
+      - name: Prepare portable PDL with 8.3 paths
+        shell: pwsh
+        run: |
+          $drive = (Get-Item -LiteralPath $env:RUNNER_TEMP).PSDrive.Name + ':'
+          fsutil 8dot3name set 2
+          if ($LASTEXITCODE) { throw 'Could not enable per-volume short names' }
+          fsutil 8dot3name set $drive 0
+          if ($LASTEXITCODE) { throw 'Could not enable short names on the test volume' }
+          $root = Join-Path $env:RUNNER_TEMP 'Martha NHC PDL Strawberry'
+          curl.exe -fsSL --max-time 120 -o pdl.zip https://github.com/oodler577/Perl-Dist-Strawberry/releases/download/community-wx-5.42.3.1-2/strawberry-perl-5.42.3.1-64bit-wx-3.011-pdl-portable.zip
+          if ($LASTEXITCODE -or (Get-FileHash pdl.zip).Hash -ne '0354267746FFED1E2AA5EC338F12223C48BD9F85AF6DA322E6179C09E380ABE') { throw 'Invalid PDL archive' }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          tar.exe -xf pdl.zip -C $root
+          if ($LASTEXITCODE) { throw 'Could not extract PDL' }
+          curl.exe -fsSL --max-time 60 -o nhc-explorer.pl https://raw.githubusercontent.com/StormSurgeLive/nhc-advisory-gui/b3f8d971fd3f30d56ed9a156f760282fbb3d718b/nhc-explorer.pl
+          if ($LASTEXITCODE) { throw 'Could not download NHC source' }
+          "MARTHA_PDL_ROOT=$root" >> $env:GITHUB_ENV
+      - name: Install the build and NHC dependencies
+        shell: cmd
+        run: |
+          call "%MARTHA_PDL_ROOT%\portableshell.bat" /SETENV
+          if errorlevel 1 exit /b 1
+          perl -S cpanm --notest App-Martha-0.005_31.tar.gz PDL::NetCDF Util::H2O::More
+          exit /b %ERRORLEVEL%
+      - name: Find DLLs, build, and start NHC Explorer
+        shell: cmd
+        run: |
+          call "%MARTHA_PDL_ROOT%\portableshell.bat" /SETENV
+          if errorlevel 1 exit /b 1
+          perl qa\nhc-short-path-check.pl "%MARTHA_PDL_ROOT%\perl\site\bin\martha" nhc-explorer.pl
+          exit /b %ERRORLEVEL%
