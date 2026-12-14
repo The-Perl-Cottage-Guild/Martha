@@ -1,0 +1,39 @@
+name: Check Martha 0.005_30 dialogs
+on:
+  push:
+    branches: [verify-0.005_30-ui]
+permissions:
+  contents: read
+jobs:
+  dialogs:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract regular Strawberry Perl with wxPerl
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'Martha dialog checks'
+          $archive = Join-Path $env:RUNNER_TEMP 'martha-wx.zip'
+          curl.exe -fsSL --retry 2 --max-time 100 -o $archive https://github.com/oodler577/Perl-Dist-Strawberry/releases/download/community-wx-5.42.3.1-2/strawberry-perl-5.42.3.1-64bit-wx-3.011-portable.zip
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne 'E6110363CF68F28E55271C744035C6A883DCE487DF59D7FB9544AD6E98752F05') { throw 'Strawberry archive failed validation' }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          tar.exe -xf $archive -C $root
+          if ($LASTEXITCODE) { throw 'Could not extract Strawberry' }
+          "MARTHA_TEST_ROOT=$root" >> $env:GITHUB_ENV
+      - name: Open Import from the toolbar and save a working copy
+        shell: cmd
+        timeout-minutes: 3
+        run: |
+          call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
+          if errorlevel 1 exit /b 1
+          perl -Ilib qa\source-import-check.pl bin\martha --folder-only
+          exit /b %ERRORLEVEL%
+      - name: Check recent projects, help, output, and safe exit
+        shell: cmd
+        timeout-minutes: 4
+        run: |
+          call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
+          if errorlevel 1 exit /b 1
+          perl -Ilib qa\publisher-check.pl bin\martha
+          exit /b %ERRORLEVEL%
