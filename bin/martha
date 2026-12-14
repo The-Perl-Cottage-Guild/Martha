@@ -110,7 +110,6 @@ sub new {
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "Config");
     $wxglade_tmp_menu = Wx::Menu->new();
     $self->{Aboutt} = $wxglade_tmp_menu->Append(wxID_ANY, "About", "");
-    $self->{menu_copy_output} = $wxglade_tmp_menu->Append(wxID_ANY, "Copy All Output", "");
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "Help");
     $self->SetMenuBar($self->{frame_menubar});
 
@@ -614,7 +613,6 @@ sub new {
     Wx::Event::EVT_MENU($self, $self->{menu_environment}->GetId, $self->can('select_pcdem_environment'));
     Wx::Event::EVT_MENU($self, $self->{menu_environment_details}->GetId, $self->can('show_environment_details'));
     Wx::Event::EVT_MENU($self, $self->{Aboutt}->GetId, $self->can('show_license_dialog'));
-    Wx::Event::EVT_MENU($self, $self->{menu_copy_output}->GetId, $self->can('copy_all_output'));
     Wx::Event::EVT_BUTTON($self, $self->{button_browse_pl}->GetId, $self->can('select_perl_script'));
     Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_cbin}->GetId, $self->can('select_makefile_cbin'));
     Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_dist}->GetId, $self->can('select_makefile_dist'));

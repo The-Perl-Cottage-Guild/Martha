@@ -289,6 +289,10 @@ for my $name (qw(shared_libraries_button resources_button button_3 save_makefile
     my (undef, $top) = $frame->{$name}->GetPositionXY;
     is($top, $find_dlls_top, "$name shares the Makefile row");
 }
+my $menu_bar = $frame->GetMenuBar;
+my $help_menu = $menu_bar->GetMenu($menu_bar->FindMenu('Help'));
+ok($help_menu->FindItem('Copy All Output') == Wx::wxNOT_FOUND(), 'Help omits Copy All Output');
+is($frame->{copy_output_button}->GetLabel, 'Copy All Output', 'Output keeps its Copy button');
 my (undef, $copy_top) = $frame->{copy_output_button}->GetPositionXY;
 for my $name (qw(button_1 button_2 button_5)) {
     my (undef, $top) = $frame->{$name}->GetPositionXY;

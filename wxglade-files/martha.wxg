@@ -72,11 +72,6 @@
                         <name>Aboutt</name>
                         <handler>show_license_dialog</handler>
                     </item>
-                    <item>
-                        <label>Copy All Output</label>
-                        <name>menu_copy_output</name>
-                        <handler>copy_all_output</handler>
-                    </item>
                 </menu>
             </menus>
         </object>
