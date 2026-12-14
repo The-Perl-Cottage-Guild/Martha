@@ -119,6 +119,8 @@ my $ok = eval {
         $frame->_save_generated_makefile;
         $frame->run_makefile_file;
         wait_for(qr/\[make done\] exit_code=(\d+)/);
+        die 'A successful build did not verify its Makefile'
+            unless ($frame->{_packaging_checks}{build} // '') eq $frame->_packaging_stage_keys->{build};
         $frame->_export_portable_zip();
         my $payload = Archive::Zip->new;
         my $exe = "$portable/app.exe";

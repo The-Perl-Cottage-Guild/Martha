@@ -1044,7 +1044,15 @@ sub _packaging_path_key {
     my ($path) = @_;
     return '' unless defined($path) && length($path);
     require App::Martha::Profiles;
-    my $key = App::Martha::Profiles::canonical_path($path) // File::Spec->canonpath(File::Spec->rel2abs($path));
+    my $key = App::Martha::Profiles::canonical_path($path);
+    unless (defined $key) {
+        my $absolute = File::Spec->canonpath(File::Spec->rel2abs($path));
+        my $parent = File::Basename::dirname($absolute);
+        # The output directory and EXE may both be missing before a build.
+        # Resolve the existing ancestor so creation does not change the key.
+        $key = $absolute eq $parent ? $absolute
+            : File::Spec->catfile(_packaging_path_key($parent), File::Basename::basename($absolute));
+    }
     if ($^O eq 'MSWin32') {
         $key =~ tr{\\}{/};
         return lc $key;

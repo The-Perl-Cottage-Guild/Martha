@@ -20,6 +20,13 @@ my $root = tempdir('Martha profiles XXXXXXXX', TMPDIR => 1, CLEANUP => 1);
 my $entry = File::Spec->catfile($root, 'app.pl');
 my $project = File::Spec->catfile($root, 'app.wxp');
 my $build_root = $root;
+my $output_dir = File::Spec->catdir($root, 'Fresh output folder');
+my $output_exe = File::Spec->catfile($output_dir, 'example.exe');
+my $before_build = MyFrame::_packaging_path_key($output_exe);
+mkdir $output_dir or die "Cannot create test output directory: $!";
+$frame->_write_text_file($output_exe, 'fixture') or die 'Cannot write test output';
+die 'Creating the output directory and EXE changed the dashboard path key'
+    unless MyFrame::_packaging_path_key($output_exe) eq $before_build;
 $frame->_write_text_file($entry, <<'PERL') or die 'Cannot write fixture';
 print "PROFILE SOURCE ", $^X, "\n";
 if ($ENV{MARTHA_TEST_EXE_FAILURE}) {
