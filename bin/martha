@@ -177,7 +177,7 @@ sub new {
     $self->{makefile_vars_grid}->Add($self->{makefile_cbin_row}, 1, wxEXPAND, 0);
 
     $self->{makefile_cbin} = Wx::TextCtrl->new($self->{general_config_tab}, wxID_ANY, "");
-    $self->{makefile_cbin}->SetToolTip("Directory containing the Strawberry Perl and wxWidgets DLLs used by pp_autolink and wxpar.");
+    $self->{makefile_cbin}->SetToolTip("Directory containing the Strawberry Perl and wxWidgets DLLs used by pp_autolink and PAR::Packer.");
     $self->{makefile_cbin_row}->Add($self->{makefile_cbin}, 1, wxEXPAND, 0);
 
     $self->{makefile_btn_browse_cbin} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Browse\N{U+2026}");
@@ -820,11 +820,12 @@ sub _message_box {
     $dialog->SetSizerAndFit($layout);
     $dialog->FindWindow(wxID_YES)->SetLabel($yes) if defined $yes;
     $dialog->FindWindow(wxID_NO)->SetLabel($no) if defined $no;
-    # A plain wxDialog handles OK and Cancel itself. Wire its Yes/No
-    # buttons explicitly so labeled choices such as Discard end the modal.
+    # Use the actual controls so custom Save, Discard and Cancel actions
+    # return their own dialog result on Windows.
     if ($buttons & wxYES_NO) {
-        for my $id (wxID_YES(), wxID_NO()) {
-            Wx::Event::EVT_BUTTON($dialog, $id, sub { $dialog->EndModal($id); });
+        for my $id (wxID_YES(), wxID_NO(), ($buttons & wxCANCEL ? wxID_CANCEL() : ())) {
+            my $button = $dialog->FindWindow($id);
+            Wx::Event::EVT_BUTTON($button, $id, sub { $dialog->EndModal($id); });
         }
     }
     if ($style & wxNO_DEFAULT) {
@@ -882,6 +883,7 @@ sub _bind_package_actions {
         ['package_test_exe', sub { $self->run_exe_file() }],
         ['package_zip', sub { $self->_export_portable_zip() }],
         ['package_installer', sub {
+            die "Build the current EXE before building the installer.\n" unless $self->_has_current_build();
             $self->{notebook_1}->SetSelection(TAB_INNO);
             $self->{inno_pages}->SetSelection(0);
             $self->compile_iss_file();
@@ -1020,7 +1022,7 @@ sub _play_project {
     return if $self->{_build_in_progress};
     my $exe = $self->_playable_project_exe();
     my $has_source = -f _trim($self->{perl_script_path}->GetValue);
-    return $self->_launch_project_exe($exe) if $exe && ($self->{_makefile_has_run} || !$has_source);
+    return $self->_launch_project_exe($exe) if $exe && ($self->_has_current_build() || !$has_source);
 
     if (!$has_source) {
         $self->_refresh_play_button();
@@ -1031,7 +1033,7 @@ sub _play_project {
 
     if ($exe) {
         my $answer = _message_box(
-            "Martha has not built this executable in the current session.\n\n$exe\n\nWhat would you like to run?",
+            "This EXE is from an earlier build or the project has changed.\n\n$exe\n\nWhat would you like to run?",
             'Play', wxYES_NO | wxCANCEL | wxNO_DEFAULT, $self, 'Run EXE', 'Run Source');
         return $self->_launch_project_exe($exe) if $answer == wxYES;
         return unless $answer == wxNO;
@@ -1075,21 +1077,20 @@ sub _build_project_exe {
     my ($self) = @_;
     die "A build is already running.\n" if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     die "Select an existing Perl entry script.\n" unless -f $self->{perl_script_path}->GetValue;
-    if ($self->{_pending_makefile}) {
-        return $self->run_makefile_file() if $self->_save_generated_makefile();
-        return;
-    }
-    if ($self->{_makefile_saved_path} && !$self->{_scan_failed}) {
-        my $text = $self->_current_makefile_text();
+    if (!$self->{_scan_failed} || $self->{_pending_makefile}) {
+        my $text = $self->{_pending_makefile} || $self->_current_makefile_text();
         my ($snapshot) = $text =~ /^# Martha source digest: ([a-f0-9]{64})\r?$/m;
-        if (defined $snapshot && $snapshot ne _packaging_source_digest(
-                $self->_project_root_path(), $self->{perl_script_path}->GetValue)) {
+        if (defined $snapshot && $snapshot ne $self->_packaging_source_digest()) {
             return unless _message_box(
-                'The application source changed. Rescan dependencies and generate a fresh Makefile?',
+                'The source or resources changed. Generate a fresh Makefile for this build?',
                 'Refresh packaging inputs', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self) == wxYES;
             return $self->_scan_project('build');
         }
-        return $self->run_makefile_file();
+        if ($self->{_pending_makefile}) {
+            return $self->run_makefile_file() if $self->_save_generated_makefile();
+            return;
+        }
+        return $self->run_makefile_file() if $self->{_makefile_saved_path};
     }
     $self->_scan_project('build');
 }
@@ -1097,7 +1098,7 @@ sub _build_project_exe {
 sub _export_portable_zip {
     my ($self) = @_;
     my $exe = $self->_built_exe_path();
-    die "Build the EXE first.\n" unless $self->{_makefile_has_run} && $exe && -f $exe;
+    die "Build the current EXE before exporting the ZIP.\n" unless $exe && $self->_has_current_build();
     my $version = _trim($self->{iss_app_version}->GetValue);
     die "Enter a version such as 1.0.0.\n" unless $version =~ /\A[0-9]+(?:\.[0-9]+)*\z/;
     my $release = $self->_configured_release_path();
@@ -1349,6 +1350,7 @@ sub _reset_run_exe_state {
 
     $self->{_makefile_has_run}    = 0;
     $self->{_last_make_exit_code} = undef;
+    delete $self->{_built_inputs};
     $self->_set_run_exe_button_state(0);
 }
 
@@ -1358,6 +1360,14 @@ sub _mark_makefile_run_complete {
     $self->{_last_make_exit_code} = $exit_code;
     $self->{_makefile_has_run}    = ($exit_code // 1) == 0 ? 1 : 0;
     $self->_set_run_exe_button_state($self->{_makefile_has_run});
+}
+
+sub _has_current_build {
+    my ($self) = @_;
+    return 0 unless $self->{_makefile_has_run} && $self->_playable_project_exe();
+    my $built = $self->{_built_inputs} or return 0;
+    my $current = eval { $self->_packaging_source_digest() };
+    return defined($current) && $built eq $current;
 }
 
 sub _mark_iss_compile_complete {
@@ -1451,6 +1461,7 @@ sub _drain_worker_queue {
                     $exit = 1;
                 }
                 $self->_append_io("\n[make done] exit_code=$exit\n");
+                $self->{_built_inputs} = $msg->{source_digest} unless $exit;
                 $self->_mark_makefile_run_complete($exit);
                 $self->_append_io("[makefile] EXE: $msg->{exe}\n") unless $exit;
                 $self->_refresh_run_makefile_button_state();
@@ -1706,10 +1717,31 @@ sub _pcdem_build_environment {
             unless $env->{wxVersion} && $env->{alienVersion};
         my %providers = (gmake => 'Strawberry Perl', pp => 'PAR::Packer',
             pp_autolink => 'App::PP::Autolink');
-        for my $tool (sort keys %providers) {
+        my @missing = grep {
+            my $path = $env->{tools}{$_};
+            !$path || !-f $path || !_pcdem_inside($env->{root}, $path);
+        } sort keys %providers;
+        return $env unless @missing;
+        die "Could not find gmake in $env->{root}. Choose a complete Strawberry Perl installation.\n"
+            if grep { $_ eq 'gmake' } @missing;
+
+        my @packages = map { { module => $providers{$_}, required => 0, state => 'Missing' } } @missing;
+        my $details = join "\n", map { "$_ ($providers{$_})" } @missing;
+        $self->_append_io("[build] Missing packaging tools in $env->{perl}\n$details\n");
+        return unless _message_box(
+            "Build EXE needs these tools in $env->{perl}:\n\n$details\n\n"
+            . 'You can still test the source. Install the missing packaging tools now?',
+            'Packaging Tools', wxYES_NO | wxNO_DEFAULT | wxICON_INFORMATION, $self,
+            'Install Tools', 'Cancel') == wxYES;
+        my $result = $self->_install_project_dependencies($env,
+            {optional_tool => 1, verbose => 1}, @packages);
+        return unless $result && defined $result->{exit} && $result->{exit} == 0;
+        delete $self->{_standalone_environment};
+        $env = $self->_standalone_environment();
+        for my $tool (@missing) {
             my $path = $env->{tools}{$tool};
-            die "Missing $tool in $env->{root}. Install it from $providers{$tool} in this Perl environment.\n"
-                unless $path && _pcdem_inside($env->{root}, $path);
+            die "The install finished, but $tool is still missing in $env->{root}. See the install log.\n"
+                unless $path && -f $path && _pcdem_inside($env->{root}, $path);
         }
         return $env;
     }
@@ -2213,6 +2245,7 @@ my @package_choices = (
     ['Net::SSLeay', 'Net::SSLeay'],
     ['HTTP::Tiny', 'HTTP::Tiny'],
     ['HTTP::Tiny with HTTPS', 'HTTP::Tiny', 'IO::Socket::SSL', 'Net::SSLeay'],
+    ['IO::Socket::SSL', 'IO::Socket::SSL'],
 );
 
 sub _project_state_hash {
@@ -2459,46 +2492,67 @@ sub DoQuit {
 }
 
 sub _justified_passage {
-    my ($parent, $passage, $font, $width) = @_;
+    my ($parent, $verses, $first_verse, $font, $width) = @_;
     my $panel = Wx::Panel->new($parent, wxID_ANY);
-    $panel->SetName($passage);
+    my $verse_font = $parent->GetFont;
+    $verse_font->SetPointSize(int($font->GetPointSize * 0.75 + 0.5) || 1);
+    $panel->SetName(join ' ', map { ($first_verse + $_) . " $verses->[$_]" } 0 .. $#$verses);
     $panel->SetFont($font);
     my $measure = Wx::ClientDC->new($panel);
     $measure->SetFont($font);
     my ($gap) = $measure->GetTextExtent(' ');
     my (undef, $line_height) = $measure->GetTextExtent('Ag');
+    my $number_gap = int($gap / 2) || 1;
     my @lines;
+    my @line;
+    my $ink_width = 0;
 
-    for my $paragraph (split /\n\n/, $passage) {
-        my @line;
-        my $ink_width = 0;
-        for my $word (split /\s+/, $paragraph) {
+    for my $verse (@$verses) {
+        my $number = '' . $first_verse++;
+        $measure->SetFont($verse_font);
+        my ($number_width) = $measure->GetTextExtent($number);
+        $measure->SetFont($font);
+        for my $word (split /\s+/, $verse) {
             my ($word_width) = $measure->GetTextExtent($word);
-            if (@line && $ink_width + @line * $gap + $word_width > $width) {
-                push @lines, [1, $ink_width, [@line]];
+            my $prefix = length($number) ? $number_width + $number_gap : 0;
+            my $word_span = $word_width + $prefix;
+            if (@line && $ink_width + @line * $gap + $word_span > $width) {
+                push @lines, [$ink_width, [@line]];
                 @line = ();
                 $ink_width = 0;
             }
-            push @line, [$word, $word_width];
-            $ink_width += $word_width;
+            push @line, [$word, $word_span, $number, $prefix];
+            $ink_width += $word_span;
+            $number = '';
         }
-        push @lines, [0, $ink_width, [@line]];
     }
+    push @lines, [$ink_width, [@line]];
     undef $measure;
     $panel->SetMinSize(Wx::Size->new($width, $line_height * @lines));
     Wx::Event::EVT_PAINT($panel, sub {
         my $dc = Wx::PaintDC->new($panel);
-        $dc->SetFont($font);
-        $dc->SetTextForeground($panel->GetForegroundColour);
+        my $ink = $panel->GetForegroundColour;
+        my $background = $panel->GetBackgroundColour;
+        my $light = 299 * $background->Red + 587 * $background->Green + 114 * $background->Blue >= 128_000;
+        my $red = $light ? Wx::Colour->new(175, 0, 0) : Wx::Colour->new(255, 125, 125);
         my ($actual_width) = $panel->GetClientSizeWH;
         my $y = 0;
-        for my $line (@lines) {
-            my ($justify, $ink_width, $words) = @$line;
-            my $spacing = $justify && @$words > 1 ? ($actual_width - $ink_width) / (@$words - 1) : $gap;
+        for my $i (0 .. $#lines) {
+            my ($ink_width, $words) = @{$lines[$i]};
+            my $spacing = $i < $#lines && @$words > 1
+                ? ($actual_width - $ink_width) / (@$words - 1) : $gap;
             my $x = 0;
             for my $word (@$words) {
-                $dc->DrawText($word->[0], int($x + 0.5), $y);
-                $x += $word->[1] + $spacing;
+                my ($body, $span, $number, $prefix) = @$word;
+                if (length $number) {
+                    $dc->SetFont($verse_font);
+                    $dc->SetTextForeground($red);
+                    $dc->DrawText($number, int($x + 0.5), $y);
+                }
+                $dc->SetFont($font);
+                $dc->SetTextForeground($ink);
+                $dc->DrawText($body, int($x + $prefix + 0.5), $y);
+                $x += $span + $spacing;
             }
             $y += $line_height;
         }
@@ -2580,19 +2634,17 @@ sub show_license_dialog {
     $layout->Add($credits, 0, wxLEFT | wxRIGHT | wxBOTTOM, 16);
 
     # Public-domain Douay–Rheims text, Luke 10:38–42.
-    my $passage = <<'PASSAGE';
+    my @verses = split /\n/, <<'PASSAGE';
 Now it came to pass as they went, that he entered into a certain town: and a certain woman named Martha, received him into her house.
 And she had a sister called Mary, who sitting also at the Lord's feet, heard his word.
 But Martha was busy about much serving. Who stood and said: Lord, hast thou no care that my sister hath left me alone to serve? speak to her therefore, that she help me.
-
 And the Lord answering, said to her: Martha, Martha, thou art careful, and art troubled about many things:
 But one thing is necessary. Mary hath chosen the best part, which shall not be taken away from her.
 PASSAGE
-    chomp $passage;
     my $italic = $dialog->GetFont;
     $italic->SetStyle(wxFONTSTYLE_ITALIC);
     my $scale = $dialog->can('GetDPIScaleFactor') ? $dialog->GetDPIScaleFactor : 1;
-    my $scripture = _justified_passage($dialog, $passage, $italic, int(560 * $scale));
+    my $scripture = _justified_passage($dialog, \@verses, 38, $italic, int(560 * $scale));
     $layout->Add($scripture, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 16);
 
     my $citation = Wx::HyperlinkCtrl->new($dialog, wxID_ANY, "Luke 10:38\N{U+2013}42 (DRBO.org)",
@@ -2629,11 +2681,49 @@ sub edit_force_modules {
     my ($self) = @_;
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Force Include Modules'));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
-    my @labels = map { $_->[0] } @package_choices;
-    my $presets = Wx::CheckListBox->new($dialog, wxID_ANY, wxDefaultPosition, [400, 95], \@labels);
-    $presets->Check($_, 1) for @{$self->{_package_choices} // []};
-    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Common packaging choices'), 0, wxALL, 8);
-    $layout->Add($presets, 0, wxALL | wxEXPAND, 8);
+    my %selected = map { $_ => 1 } @{$self->{_package_choices} // []};
+    my @bundles = grep { @{$package_choices[$_]} > 2 } 0 .. $#package_choices;
+    my %individual = map { $package_choices[$_][1] => $_ }
+        grep { @{$package_choices[$_]} == 2 } 0 .. $#package_choices;
+    my @modules = sort keys %{{ map { $_ => 1 } map { @$_[1 .. $#$_] } @package_choices }};
+    my (%module_box, %reason);
+    my $refresh = sub {
+        my %required_by;
+        for my $idx (@bundles) {
+            next unless $selected{$idx};
+            my ($label, @members) = @{$package_choices[$idx]};
+            push @{$required_by{$_}}, "$label Support" for @members;
+        }
+        for my $module (@modules) {
+            my $idx = $individual{$module};
+            my $requires = $required_by{$module};
+            $module_box{$module}->SetValue($requires || (defined($idx) && $selected{$idx}) ? 1 : 0);
+            $module_box{$module}->Enable(!$requires && defined $idx);
+            my $explanation = $requires ? 'Required by ' . join(', ', @$requires) : '';
+            $reason{$module}->SetLabel($explanation);
+            $module_box{$module}->SetToolTip($explanation);
+        }
+        $dialog->Layout;
+    };
+    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Bundles'), 0, wxALL, 8);
+    for my $idx (@bundles) {
+        my $box = Wx::CheckBox->new($dialog, wxID_ANY, "$package_choices[$idx][0] Support");
+        $box->SetValue($selected{$idx} ? 1 : 0);
+        $layout->Add($box, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        Wx::Event::EVT_CHECKBOX($dialog, $box, sub { $selected{$idx} = $box->GetValue; $refresh->(); });
+    }
+    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Individual modules'), 0, wxALL, 8);
+    for my $module (@modules) {
+        my $idx = $individual{$module};
+        my $box = $module_box{$module} = Wx::CheckBox->new($dialog, wxID_ANY, $module);
+        my $why = $reason{$module} = Wx::StaticText->new($dialog, wxID_ANY,
+            'Required by HTTP::Tiny with HTTPS Support');
+        my $row = Wx::BoxSizer->new(wxHORIZONTAL);
+        $row->Add($box, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+        $row->Add($why, 0, wxALIGN_CENTER_VERTICAL);
+        $layout->Add($row, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        Wx::Event::EVT_CHECKBOX($dialog, $box, sub { $selected{$idx} = $box->GetValue; }) if defined $idx;
+    }
     $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Additional Perl module names, one per line'),
         0, wxALL, 8);
     my $names = Wx::TextCtrl->new($dialog, wxID_ANY, join("\n", @{$self->{_force_modules} // []}),
@@ -2641,6 +2731,7 @@ sub edit_force_modules {
     $layout->Add($names, 1, wxALL | wxEXPAND, 8);
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);
+    $refresh->();
 
     while ($dialog->ShowModal == wxID_OK) {
         my %seen;
@@ -2651,7 +2742,7 @@ sub edit_force_modules {
                 'Force Include Modules', wxOK | wxICON_ERROR, $dialog);
             next;
         }
-        my @presets = grep { $presets->IsChecked($_) } 0 .. $#package_choices;
+        my @presets = grep { $selected{$_} } 0 .. $#package_choices;
         my $changed = join("\n", @names) ne join("\n", @{$self->{_force_modules} // []})
             || join(',', @presets) ne join(',', @{$self->{_package_choices} // []});
         if ($changed) {
@@ -3530,9 +3621,9 @@ sub run_exe_file {
     # wxGlade: MyFrame::run_exe_file <event_handler>
     # end wxGlade
 
-    if (!$self->{_makefile_has_run}) {
+    if (!$self->_has_current_build()) {
         _message_box(
-            "Please run the Makefile successfully before testing the EXE.",
+            "Build the current EXE before testing it. Play can open an earlier build.",
             "Test EXE",
             wxOK | wxICON_INFORMATION,
             $self
@@ -3780,6 +3871,7 @@ sub run_makefile_file {
         _message_box("$@", "Perl Environment", wxOK | wxICON_ERROR, $self);
         return;
     }
+    return unless $pcdem;
     return if -f $self->{perl_script_path}->GetValue && !$self->_check_project_dependencies(0);
 
     my ($generated_perl) = $makefile_text =~ /^# Martha Perl: ([^\r\n]+)\r?$/m;
@@ -3812,6 +3904,18 @@ sub run_makefile_file {
         return;
     }
 
+    my $source_digest = eval { $self->_packaging_source_digest() };
+    if (!defined $source_digest) {
+        _message_box($@, 'Run Makefile', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    my ($snapshot) = $makefile_text =~ /^# Martha source digest: ([a-f0-9]{64})\r?$/m;
+    if (defined($snapshot) && $snapshot ne $source_digest) {
+        _message_box('The source or resources changed. Generate and save a fresh Makefile.',
+            'Run Makefile', wxOK | wxICON_INFORMATION, $self);
+        return;
+    }
+
     $self->_set_makefile_button_enabled('button_2', 0);
     $self->_reset_run_exe_state();
     $self->{_build_in_progress} = 1;
@@ -3824,7 +3928,7 @@ sub run_makefile_file {
     my $q = $self->{_q};
 
     threads->create(sub {
-        my ($dir, $qref, $env, $makefile, $make_arg, $exe, $source, $environment_id) = @_;
+        my ($dir, $qref, $env, $makefile, $make_arg, $exe, $source, $environment_id, $source_digest) = @_;
 
         my $exit = 0;
         $qref->enqueue("[worker] current directory: $dir\n");
@@ -3842,10 +3946,10 @@ sub run_makefile_file {
         }
 
         $qref->enqueue({ type => 'MAKE_DONE', exit_code => $exit, exe => $exe,
-            source => $source, environment_id => $environment_id });
+            source => $source, environment_id => $environment_id, source_digest => $source_digest });
         return;
     }, $make_dir, $q, $pcdem, $makefile_path, $make_arg, $self->_built_exe_path(),
-        $self->{perl_script_path}->GetValue, $self->{_pcdem_environment_id} // '')->detach();
+        $self->{perl_script_path}->GetValue, $self->{_pcdem_environment_id} // '', $source_digest)->detach();
 }
 
 sub find_project_dlls {
@@ -3859,28 +3963,13 @@ sub generate_project_makefile {
 }
 
 sub _packaging_source_digest {
-    my ($root, $entry) = @_;
+    my ($self) = @_;
     require App::Martha::Dependencies;
-    require Digest::SHA;
-    require File::Find;
-    $root = App::Martha::Dependencies::application_root($root, $entry);
-    my @files = (Cwd::abs_path($entry) // $entry);
-    push @files, grep { -f $_ } map { File::Spec->catfile($root, $_) } qw(META.json META.yml);
-    my $lib = File::Spec->catdir($root, 'lib');
-    if (-d $lib) {
-        File::Find::find({ no_chdir => 1, wanted => sub {
-            push @files, $_ if -f $_ && /[.]pm\z/i;
-        } }, $lib);
-    }
-    my $digest = Digest::SHA->new(256);
-    $digest->add(-d File::Spec->catdir($root, 'share') ? 'share-present' : 'no-share');
-    @files = map { Cwd::abs_path($_) // $_ } @files;
-    for my $file (sort @files) {
-        open my $fh, '<:raw', $file or die "Cannot read packaging input $file: $!\n";
-        my $bytes_digest = Digest::SHA->new(256)->addfile($fh)->hexdigest;
-        $digest->add($file, "\0", $bytes_digest, "\0");
-    }
-    return $digest->hexdigest;
+    require App::Martha::Resources;
+    my $project = $self->_project_root_path();
+    my $entry = $self->{perl_script_path}->GetValue;
+    my $root = App::Martha::Dependencies::application_root($project, $entry);
+    return App::Martha::Resources::packaging_digest($project, $root, $entry, @{$self->{_resources} // []});
 }
 
 sub _makefile_inputs {
@@ -3968,7 +4057,7 @@ sub _scan_project {
 
     require App::Martha::Dependencies;
     my $root = App::Martha::Dependencies::application_root($self->_project_root_path, $script);
-    my $source_digest = $find_only ? '' : eval { _packaging_source_digest($root, $script) };
+    my $source_digest = $find_only ? '' : eval { $self->_packaging_source_digest() };
     unless (defined $source_digest) {
         _message_box($@, $title, wxOK | wxICON_ERROR, $self);
         return;
@@ -4001,6 +4090,7 @@ sub _scan_project {
         _message_box("$@", "Perl Environment", wxOK | wxICON_ERROR, $self);
         return;
     }
+    return unless $pcdem;
     my @modules = $self->_package_modules();
     my %selected = map { $_ => 1 } @modules;
     my @module_dlls = map { @{$_->{runtimeFiles} // []} }

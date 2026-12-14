@@ -2,6 +2,8 @@
 
 Run `martha` in a wxPerl-enabled Strawberry Perl environment to open the Windows packaging helper. The existing File menu opens or saves a Martha packaging project. A wxGlade design is a separate file.
 
+See [Martha’s design philosophy](DESIGN_PHILOSOPHY.md) for the principles behind the workflow and guidance for contributors.
+
 Martha installs App::Pvim 0.1.18 or newer as a dependency. Run `pvim file.pl` in the same Strawberry Perl shell to edit a source file.
 
 Under **Config → Optional Tools**, install Kephra into Martha's Strawberry
@@ -24,8 +26,8 @@ Keep the existing installer AppId and scope. Check the version and output
 filename on the Inno Setup tab before compiling a previously saved script.
 
 The large **New Project**, **Open Project**, and **Save Project** buttons use
-the same actions as the File menu. **Play** runs an existing Windows executable
-at **Built EXE Path**, including after reopening a project.
+the same actions as the File menu. **Play** runs a current build or offers to run the source. When reopening a
+project with an existing EXE, you can choose which one to run.
 
 For a wxPerl export with a generated frame, handwritten handler, and PNG, see
 the [export example](share/export-example/README.md).

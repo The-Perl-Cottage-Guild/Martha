@@ -26,4 +26,26 @@ eval { App::Martha::Resources::packaging_paths($root, '../sample.txt') };
 like($@, qr/Invalid project resource path/, 'reject traversal in saved settings');
 eval { App::Martha::Resources::packaging_paths($root, 'My Assets/missing.txt') };
 like($@, qr/Resource is missing/, 'missing resource blocks generation');
+my $entry = File::Spec->catfile($root, 'app.pl');
+my $share = File::Spec->catdir($root, 'share');
+make_path($share);
+my $automatic = File::Spec->catfile($share, 'logo.txt');
+sub write_fixture {
+    my ($path, $body) = @_;
+    open my $out, '>:raw', $path or die $!;
+    print {$out} $body or die $!;
+    close $out or die $!;
+}
+write_fixture($entry, 'print 1;');
+write_fixture($automatic, 'logo');
+my $digest = sub { App::Martha::Resources::packaging_digest($root, $root, $entry, 'My Assets') };
+my $initial = $digest->();
+write_fixture($automatic, 'LOGO');
+isnt($digest->(), $initial, 'content changes in automatic share resources affect build freshness');
+my $after_share = $digest->();
+write_fixture($file, "another sample\n");
+isnt($digest->(), $after_share, 'content changes inside a manually included folder affect freshness');
+my $after_file = $digest->();
+unlink $file or die $!;
+isnt($digest->(), $after_file, 'deleting a resource affects freshness');
 done_testing;

@@ -1,29 +1,51 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Setup)
+param(
+    [Parameter(Mandatory=$true)][string]$Setup,
+    [string]$Tarball,
+    [switch]$Pdl
+)
 $ErrorActionPreference = 'Stop'
 $setupExe = (Resolve-Path -LiteralPath $Setup).Path
+if ($Tarball) { $Tarball = (Resolve-Path -LiteralPath $Tarball).Path }
 $work = Join-Path $env:RUNNER_TEMP ('Martha native test ' + [guid]::NewGuid().ToString('N').Substring(0,8))
 $root = Join-Path $work 'Strawberry Perl'
 New-Item -ItemType Directory -Path $root -Force | Out-Null
-$archive = 'strawberry-perl-5.42.3.1-64bit-wx-3.011-portable.zip'
+$archive = if ($Pdl) { 'strawberry-perl-5.42.3.1-64bit-wx-3.011-pdl-portable.zip' }
+    else { 'strawberry-perl-5.42.3.1-64bit-wx-3.011-portable.zip' }
+$expectedHash = if ($Pdl) { '0354267746ffed1e2aa5ec338f12223c48bd9f85afd6da322e6179c09e380abe' }
+    else { 'e6110363cf68f28e55271c744035c6a883dce487df59d7fb9544ad6e98752f05' }
 $url = 'https://github.com/oodler577/Perl-Dist-Strawberry/releases/download/community-wx-5.42.3.1-2/' + $archive
 $zip = Join-Path $work $archive
 & curl.exe --fail --show-error --silent --location --retry 3 --output $zip $url
 if ($LASTEXITCODE -ne 0) { throw "Downloading $archive failed ($LASTEXITCODE)" }
-if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne 'e6110363cf68f28e55271c744035c6a883dce487df59d7fb9544ad6e98752f05') { throw 'Portable ZIP SHA-256 mismatch' }
+if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $expectedHash) { throw 'Portable ZIP SHA-256 mismatch' }
 & tar.exe -xf $zip -C $root
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath "$root\portableshell.bat")) { throw "Portable extraction failed in $root" }
 $setupLog = Join-Path $work 'setup.log'
-$arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PERLROOT="' + $root + '" /LOG="' + $setupLog + '"'
-$installer = Start-Process -Wait -PassThru -FilePath $setupExe -ArgumentList $arguments
-if ($installer.ExitCode -ne 0) {
-    if (Test-Path -LiteralPath $setupLog) { Get-Content -LiteralPath $setupLog -Tail 80 }
-    Get-ChildItem "$env:LOCALAPPDATA\Martha\Logs" -Filter '*.log' -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content -Tail 100
-    throw "Martha setup exited with $($installer.ExitCode)"
+if ($Tarball) {
+    $env:MARTHA_TEST_TARBALL = $Tarball
+    @'
+@echo off
+setlocal DisableDelayedExpansion
+call "%~1\portableshell.bat" /SETENV
+if errorlevel 1 exit /b 1
+"%~1\perl\bin\perl.exe" -S cpanm --verbose "%MARTHA_TEST_TARBALL%"
+exit /b %ERRORLEVEL%
+'@ | Set-Content -LiteralPath "$work\install-archive.cmd" -Encoding Ascii
+    & "$work\install-archive.cmd" $root
+    if ($LASTEXITCODE -ne 0) { throw "Martha cpanm installation failed ($LASTEXITCODE)" }
+} else {
+    $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PERLROOT="' + $root + '" /LOG="' + $setupLog + '"'
+    $installer = Start-Process -Wait -PassThru -FilePath $setupExe -ArgumentList $arguments
+    if ($installer.ExitCode -ne 0) {
+        if (Test-Path -LiteralPath $setupLog) { Get-Content -LiteralPath $setupLog -Tail 80 }
+        Get-ChildItem "$env:LOCALAPPDATA\Martha\Logs" -Filter '*.log' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content -Tail 100
+        throw "Martha setup exited with $($installer.ExitCode)"
+    }
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Martha\Martha.lnk'
+    if (!(Test-Path -LiteralPath $shortcut)) { throw "Missing Start Menu shortcut: $shortcut" }
 }
-$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Martha\Martha.lnk'
-if (!(Test-Path -LiteralPath $shortcut)) { throw "Missing Start Menu shortcut: $shortcut" }
 
 # Run the installed scripts through the activated tree, including its DLL search path.
 $env:MARTHA_CHECKOUT = (Resolve-Path .).Path
@@ -44,7 +66,7 @@ sub canonical {
 }
 my $root = canonical($ENV{MARTHA_TEST_ROOT});
 die "Wrong perl: $^X" unless canonical($^X) eq "$root/perl/bin/perl.exe";
-die "Wrong Martha: $App::Martha::VERSION" unless $App::Martha::VERSION eq '0.005_24';
+die "Wrong Martha: $App::Martha::VERSION" unless $App::Martha::VERSION eq '0.005_25';
 die "Wrong Wx: $Wx::VERSION" unless $Wx::VERSION eq '3.011';
 my $loaded = canonical($INC{'App/Martha.pm'});
 die "Wrong module: $loaded" unless index($loaded, "$root/perl/site/lib/") == 0;
@@ -90,7 +112,7 @@ set "MARTHA=%MARTHA_TEST_ROOT%\perl\site\bin\martha"
 "%PERL%" "%MARTHA%" --signing-helper > "%MARTHA_TEST_DIR%\signing-helper.txt" || exit /b 1
 "%PERL%" "%MARTHA_CHECKOUT%\qa\publisher-check.pl" "%MARTHA%" || exit /b 1
 "%PERL%" "%MARTHA_CHECKOUT%\qa\optional-tools-check.pl" "%MARTHA%" "%MARTHA_TEST_DIR%" || exit /b 1
-"%PERL%" -S cpanm --notest PAR::Packer App::PP::Autolink Wx::Perl::Packager || exit /b 1
+"%PERL%" -MPAR::Packer -MApp::PP::Autolink -MWx::Perl::Packager -e "exit 0" || exit /b 1
 "%PERL%" "%MARTHA_CHECKOUT%\qa\source-import-check.pl" "%MARTHA%" || exit /b 1
 "%PERL%" "%MARTHA_CHECKOUT%\qa\export-handoff-check.pl" "%MARTHA%" "%MARTHA_CHECKOUT%\share\export-example" || exit /b 1
 "%PERL%" "%MARTHA%" --example "%MARTHA_TEST_DIR%\Example project" || exit /b 1
@@ -104,7 +126,8 @@ $helper = (Get-Content -LiteralPath "$work/signing-helper.txt" -Raw).Trim()
 if ((Get-FileHash -LiteralPath $helper).Hash -ne '02c1b78b61c7532a95fa42bed4b7d6e70d90560cf13cc5abc92ec32666e4164b') {
     throw 'The installed signing helper differs from the qualified source'
 }
-Write-Host "Passed native installer and wxPerl example checks. Inno log: $setupLog"
+if ($Tarball) { Write-Host 'Passed cpanm installation and native wxPerl example checks.' }
+else { Write-Host "Passed native installer and wxPerl example checks. Inno log: $setupLog" }
 
 # Move the entire environment before invoking the installed UI and compiler.
 $relocated = Join-Path $work 'Moved Martha With Spaces'

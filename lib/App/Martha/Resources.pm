@@ -48,4 +48,40 @@ sub packaging_paths {
     } sort keys %files;
 }
 
+sub packaging_digest {
+    my ($project, $root, $entry, @extra) = @_;
+    require Digest::SHA;
+    require File::Find;
+    my $digest = Digest::SHA->new(256);
+    my @files;
+    push @files, $entry if length $entry;
+    if ($root) {
+        push @files, grep { -f $_ } map { File::Spec->catfile($root, $_) } qw(META.json META.yml);
+        my $lib = File::Spec->catdir($root, 'lib');
+        if (-d $lib) {
+            File::Find::find({ no_chdir => 1, wanted => sub {
+                push @files, $_ if -f $_ && /[.]pm\z/i;
+            } }, $lib);
+        }
+        my $share = File::Spec->catdir($root, 'share');
+        my @paths = (-d $share ? ([$share, 'share']) : (), packaging_paths($project, @extra));
+        for my $resource (@paths) {
+            my ($path, $destination) = @$resource;
+            $digest->add($destination, "\0");
+            if (-d $path) {
+                File::Find::find({ no_chdir => 1, wanted => sub { push @files, $_ if -f $_ } }, $path);
+            } else {
+                push @files, $path;
+            }
+        }
+    }
+    my %seen;
+    for my $file (sort grep { !$seen{$_}++ } map { abs_path($_) // $_ } @files) {
+        open my $fh, '<:raw', $file or die "Cannot read packaging input $file: $!\n";
+        my $bytes = Digest::SHA->new(256)->addfile($fh)->hexdigest;
+        $digest->add($file, "\0", $bytes, "\0");
+    }
+    return $digest->hexdigest;
+}
+
 1;

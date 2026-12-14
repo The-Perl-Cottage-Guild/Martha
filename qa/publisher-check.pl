@@ -97,6 +97,9 @@ ok(!$frame->{project_play}->IsEnabled, 'Play starts disabled');
         my ($passage) = grep { $_->isa('Wx::Panel') && $_->GetName =~ /Now it came to pass/ } @children;
         like($passage->GetName, qr/received him.*left me alone.*best part/s,
             'About includes the expanded passage');
+        unlike($passage->GetName, qr/\r|\n/, 'Scripture is one paragraph');
+        like($passage->GetName, qr/\A38 Now.*39 And she.*40 But Martha.*41 And the Lord.*42 But one/s,
+            'all five verse numbers are attached to their verse');
         is($passage->GetFont->GetStyle, Wx::wxFONTSTYLE_ITALIC(), 'passage is italic');
         my ($reference) = grep { $_->isa('Wx::HyperlinkCtrl') && $_->GetLabel =~ /Luke 10:38/ } @children;
         is($reference->GetURL, 'https://drbo.org/cgi-bin/d?b=drb&bk=49&ch=10&l=38-42#x',
@@ -104,6 +107,45 @@ ok(!$frame->{project_play}->IsEnabled, 'Play starts disabled');
         return Wx::wxID_OK();
     };
     $frame->show_license_dialog;
+}
+
+{
+    no warnings 'redefine';
+    local $frame->{_package_choices} = [1];
+    local $frame->{_force_modules} = ['Net::SSLeay'];
+    my $visits = 0;
+    local *Wx::Dialog::ShowModal = sub {
+        my ($dialog) = @_;
+        $visits++;
+        my %boxes = map { $_->GetLabel => $_ } grep { $_->isa('Wx::CheckBox') } $dialog->GetChildren;
+        my $bundle = $boxes{'HTTP::Tiny with HTTPS Support'};
+        my @members = qw(HTTP::Tiny IO::Socket::SSL Net::SSLeay);
+        my $toggle = sub {
+            $bundle->SetValue($_[0]);
+            my $event = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_CHECKBOX_CLICKED(), $bundle->GetId);
+            $event->SetEventObject($bundle);
+            $bundle->GetEventHandler->ProcessEvent($event);
+        };
+        if ($visits == 1) {
+            $toggle->(1);
+        }
+        ok($boxes{$_}->GetValue && !$boxes{$_}->IsEnabled, "$_ is checked and locked with HTTPS")
+            for @members;
+        if ($visits == 2) {
+            $toggle->(0);
+            ok($boxes{'HTTP::Tiny'}->GetValue && $boxes{'HTTP::Tiny'}->IsEnabled,
+                'removing HTTPS restores prior independent HTTP::Tiny choice');
+            ok(!$boxes{'IO::Socket::SSL'}->GetValue && $boxes{'IO::Socket::SSL'}->IsEnabled,
+                'removing HTTPS unlocks IO::Socket::SSL');
+        }
+        return Wx::wxID_OK();
+    };
+    $frame->edit_force_modules();
+    is_deeply([sort $frame->_package_modules()], [qw(HTTP::Tiny IO::Socket::SSL Net::SSLeay)],
+        'all bundle modules are passed to packaging once');
+    $frame->edit_force_modules();
+    is_deeply([sort $frame->_package_modules()], [qw(HTTP::Tiny Net::SSLeay)],
+        'independent module choices survive removal of the bundle');
 }
 
 if ($^O eq 'MSWin32') {
@@ -145,7 +187,7 @@ if ($^O eq 'MSWin32') {
 
         $answer = Wx::wxNO();
         $frame->_play_project;
-        like($prompt, qr/has not built this executable/, 'Play identifies an existing EXE from outside the current build');
+        like($prompt, qr/from an earlier build/, 'Play identifies an existing EXE from outside the current build');
         is($source_runs, 1, 'Run Source uses the source runner');
         ok(!$exe_runs, 'Run Source skips the existing EXE');
 
@@ -153,10 +195,17 @@ if ($^O eq 'MSWin32') {
         $frame->_play_project;
         is($exe_runs, 1, 'Run EXE can still launch an existing binary');
         $prompt = undef;
+        $frame->{_built_inputs} = $frame->_packaging_source_digest();
         $frame->_mark_makefile_run_complete(0);
         $frame->_play_project;
         is($exe_runs, 2, 'Play runs a freshly built executable directly');
         ok(!defined $prompt, 'Play does not ask about a newly built EXE');
+        ok($frame->_write_text_file($source, 'print 2;'), 'edit the source after building');
+        $answer = Wx::wxCANCEL();
+        $frame->_play_project;
+        like($prompt, qr/project has changed/, 'Play prompts when the source changes');
+        is($exe_runs, 2, 'cancel leaves the earlier EXE alone');
+        $answer = Wx::wxYES();
 
         unlink $exe or die $!;
         $frame->_refresh_play_button;
@@ -222,17 +271,20 @@ for my $name (qw(panel_1 general_config_tab makefile_tab inno_container inno_set
         my ($dialog) = @_;
         return Wx::wxID_OK() if $dialog->GetTitle ne 'Unsaved Project';
         my $timer = Wx::Timer->new($dialog);
+        my $timeout = Wx::Timer->new($dialog);
         Wx::Event::EVT_TIMER($dialog, $timer, sub {
             my $button = $dialog->FindWindow($choice);
             my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $choice);
             $click->SetEventObject($button);
             $button->GetEventHandler->ProcessEvent($click);
-            $ended = !$dialog->IsModal;
-            $dialog->EndModal(Wx::wxID_CANCEL()) unless $ended;
         });
+        Wx::Event::EVT_TIMER($dialog, $timeout, sub { $dialog->EndModal(Wx::wxID_ABORT()); });
         $timer->Start(25, 1);
+        $timeout->Start(1500, 1);
         my $result = $modal->($dialog);
         $timer->Stop;
+        $timeout->Stop;
+        $ended = ($result == $choice);
         return $result;
     };
     $frame->start_new_project;
