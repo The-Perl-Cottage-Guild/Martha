@@ -64,12 +64,13 @@ $| = 1;
 my $command = MyFrame->can('_pcdem_command');
 my $alias_probe = <<'PERL';
 require Win32;
-my $short = Win32::GetShortPathName($paths[0]);
+my $long = Win32::GetLongPathName($paths[0]) or die "No long path for $paths[0]\n";
+my $short = Win32::GetShortPathName($long);
 die "No 8.3 alias for $paths[0]\n" unless defined($short) && $short =~ /~/ && -f $short;
-my $original = $paths[0];
-$original =~ tr{\\}{/};
+(my $original = $long) =~ tr{\\}{/};
 (my $normalized = $short) =~ tr{\\}{/};
 die "Expected a different alias for $paths[0]\n" if lc($original) eq lc($normalized);
+$paths[0] = $long;
 unshift @paths, $short;
 PERL
 
@@ -81,7 +82,7 @@ my $ok = eval {
         my (undef, $tool, $probe) = @_;
         if ($tool eq 'perl' && defined($probe) && $probe =~ /[\\\/]wx-toolkit\.pl\z/) {
             my $probe_source = read_text($probe);
-            $probe_source =~ s/(?=^print JSON::PP::encode_json\(\@paths\))/\n$alias_probe\n/m
+            $probe_source =~ s/^(print JSON::PP::encode_json.*)$/$alias_probe\n$1/m
                 or die 'Missing toolkit probe output';
             write_text($probe, $probe_source);
         }
