@@ -89,9 +89,8 @@ like($save_item->GetItemLabel, qr/\tCtrl\+S$/i, 'Save Project has the Ctrl+S acc
 }
 {
     no warnings 'redefine';
-    my $history = $frame->{_project_history};
     my $prefs = File::Spec->catfile($dir, 'recent-projects.ini');
-    local *MyFrame::_recent_projects_config = sub {
+    local *MyFrame::_preferences_config = sub {
         Wx::FileConfig->new('Martha', 'PerlCommunity.org', $prefs, '', Wx::wxCONFIG_USE_LOCAL_FILE());
     };
     local *MyFrame::_message_box = sub {
@@ -106,17 +105,15 @@ like($save_item->GetItemLabel, qr/\tCtrl\+S$/i, 'Save Project has the Ctrl+S acc
         ok($frame->_write_text_file($path, encode_json($frame->_project_state_hash($path))), 'wrote a recent project fixture');
         $frame->_remember_project($path);
     }
-    is($history->GetCount, 6, 'Recent Projects is capped at six');
-    is(File::Spec->canonpath($history->GetHistoryFile(0)), $projects[6], 'most recent appears first');
-    my $reloaded = Wx::FileHistory->new(6);
-    $reloaded->Load(MyFrame::_recent_projects_config());
-    is($reloaded->GetCount, 6, 'recent projects reload from preferences');
-    my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_MENU_SELECTED(), $history->GetBaseId + 1);
+    is(scalar @{$frame->{_recent_projects}}, 6, 'Recent Projects is capped at six');
+    is($frame->{_recent_projects}[0], $projects[6], 'most recent appears first');
+    is_deeply(MyFrame::_load_recent_projects(), $frame->{_recent_projects}, 'recent projects reload from preferences');
+    my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_MENU_SELECTED(), $frame->{_recent_project_ids}[1]);
     $click->SetEventObject($frame->GetMenuBar);
     $frame->GetEventHandler->ProcessEvent($click);
     is(File::Spec->canonpath($frame->{_project_saved_path}), $projects[5], 'the menu reopens the selected project');
-    is(File::Spec->canonpath($history->GetHistoryFile(0)), $projects[5], 'reopening moves a project to the top');
-    is($history->GetCount, 6, 'reopening does not add a duplicate');
+    is($frame->{_recent_projects}[0], $projects[5], 'reopening moves a project to the top');
+    is(scalar @{$frame->{_recent_projects}}, 6, 'reopening does not add a duplicate');
     $frame->_reset_project;
 }
 {
