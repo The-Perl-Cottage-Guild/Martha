@@ -1044,7 +1044,7 @@ sub _packaging_path_key {
     my ($path) = @_;
     return '' unless defined($path) && length($path);
     require App::Martha::Profiles;
-    my $key = App::Martha::Profiles::canonical_path($path);
+    my $key = -e $path ? App::Martha::Profiles::canonical_path($path) : undef;
     unless (defined $key) {
         my $absolute = File::Spec->canonpath(File::Spec->rel2abs($path));
         my $parent = File::Basename::dirname($absolute);
