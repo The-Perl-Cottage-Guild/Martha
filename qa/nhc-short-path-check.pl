@@ -62,6 +62,7 @@ my $frame = $app->GetTopWindow;
 $| = 1;
 
 my $command = MyFrame->can('_pcdem_command');
+my $fail_probe;
 my $alias_probe = <<'PERL';
 require Win32;
 my $long = Win32::GetLongPathName($paths[0]) or die "No long path for $paths[0]\n";
@@ -81,6 +82,7 @@ my $ok = eval {
     local *MyFrame::_pcdem_command = sub {
         my (undef, $tool, $probe) = @_;
         if ($tool eq 'perl' && defined($probe) && $probe =~ /[\\\/]wx-toolkit\.pl\z/) {
+            die "Simulated toolkit probe failure\n" if $fail_probe;
             my $probe_source = read_text($probe);
             $probe_source =~ s/^(print JSON::PP::encode_json.*)$/$alias_probe\n$1/m
                 or die 'Missing toolkit probe output';
@@ -98,30 +100,55 @@ my $ok = eval {
     write_text($outside, 'Outside the Perl installation');
     my $outside_alias = Win32::GetShortPathName($outside) or die 'Could not get the outside DLL alias';
     die 'Accepted a DLL outside the Perl installation' if MyFrame::_pcdem_inside($env->{root}, $outside_alias);
-    for my $steps (['Find DLLs', 'find_dlls_button', qr/\[done\] exit_code=(\d+)/],
-                   ['Build EXE', 'package_build', qr/\[make done\] exit_code=(\d+)/]) {
-        my ($label, $name, $pattern) = @$steps;
+    my $activity = $frame->{build_activity};
+    my $status = $frame->GetStatusBar;
+    die 'Build indicator is visible while idle' if $activity->IsShown;
+    for my $steps (['Find DLLs error', 'find_dlls_button', 1, qr/\[done\] exit_code=(\d+)/, 1],
+                   ['Find DLLs', 'find_dlls_button', 1, qr/\[done\] exit_code=(\d+)/, 0],
+                   ['Build EXE', 'package_build', 0, qr/\[make done\] exit_code=(\d+)/, 0]) {
+        my ($label, $name, $tab, $pattern, $expected_exit) = @$steps;
+        $fail_probe = $expected_exit;
+        $frame->{notebook_1}->SetSelection($tab);
         $frame->{txt_cmd_io}->ChangeValue('');
         my $button = $frame->{$name};
         my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $button->GetId);
         $click->SetEventObject($button);
         $button->GetEventHandler->ProcessEvent($click);
+        my ($gauge_x, $gauge_y) = $activity->GetPositionXY;
+        my ($gauge_width, $gauge_height) = $activity->GetSizeWH;
+        my $field = $status->GetFieldRect(2);
+        die "$label did not show progress in the bottom-right status field"
+            unless $activity->IsShownOnScreen && $status->GetStatusText eq 'Finding DLLs...'
+                && $gauge_width > 0 && $gauge_height > 0
+                && $gauge_x >= $field->GetX && $gauge_y >= $field->GetY
+                && $gauge_x + $gauge_width <= $field->GetX + $field->GetWidth
+                && $gauge_y + $gauge_height <= $field->GetY + $field->GetHeight;
         my $deadline = time + 150;
         my $done;
+        my $showed_build_phase;
         while (time < $deadline) {
             $frame->_drain_worker_queue;
             my ($exit) = $frame->{txt_cmd_io}->GetValue =~ $pattern;
             if (defined $exit) {
-                die "$label exited with $exit" if $exit;
+                die "$label exited with $exit (expected $expected_exit)" if $exit != $expected_exit;
                 $done = 1;
                 last;
             }
+            $showed_build_phase ||= $activity->IsShownOnScreen && $status->GetStatusText eq 'Building EXE...';
             my ($failure) = $frame->{txt_cmd_io}->GetValue =~ /\[done\] exit_code=([1-9][0-9]*)/;
             die "DLL scan exited with $failure" if $failure;
             $app->Yield;
             sleep(0.1);
         }
         die "$label did not complete" unless $done;
+        die "$label left the build indicator visible" if $activity->IsShown;
+        if ($expected_exit) {
+            die 'Expected toolkit probe failure was not logged'
+                unless $frame->{txt_cmd_io}->GetValue =~ /Simulated toolkit probe failure/;
+            print "$label cleared the build indicator\n";
+            next;
+        }
+        die 'Build EXE did not show progress after finding DLLs' if !$tab && !$showed_build_phase;
         die "$label did not accept a short toolkit path"
             unless $frame->{txt_cmd_io}->GetValue =~ /"inside_environment":1,"reported_path":"[^"\r\n]*~/;
         print "$label passed with a real 8.3 alias\n";

@@ -9,7 +9,7 @@ can be registered as named environments. PGDEM remains optional.
 
 Open the intended Strawberry Perl shell and run:
 
-    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_31/releases/App-Martha-0.005_31.tar.gz
+    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_32/releases/App-Martha-0.005_32.tar.gz
     martha
 
 The test archive installs the PAR tools automatically. Install [Inno Setup](https://jrsoftware.org/isdl.php)
@@ -28,8 +28,9 @@ Preferences**.
    **Show console**. Their default output folders are distinct.
    Each remembers which environment you selected.
 4. Use **Test Source**, then **Build EXE**. Test the executable before
-   creating a ZIP or an installer. On the **Makefile** tab, you can inspect
-   generated commands or edit your own Makefile.
+   creating a ZIP or an installer. The bottom-right progress bar shows when
+   Martha is finding DLLs or building the EXE. On the **Makefile** tab, you
+   can inspect generated commands or edit your own Makefile.
 5. Use **Choose DLLs** on a named Perl environment to reuse DLLs from
    that installation. Use **Makefile → Shared Libraries** for a project's
    own DLLs. The scan output identifies where each inclusion came from.
@@ -53,10 +54,11 @@ any of those modules for reinstall.
 
 ## Collect diagnostics
 
-Use **Copy All Output** to include the exact Martha version with the log.
-Turn on **Verbose output** on **Package Application** to record tool paths,
-timestamps, DLL checks, and worker results. This preference applies across
-Martha and starts off. Repeat the action before copying the updated output.
+Use **Copy Output** on **Package Application** or **Copy All Output** on
+**Makefile** to include the exact Martha version with the log. Turn on
+**Verbose output** on either tab to record tool paths, timestamps, DLL checks,
+and worker results. Both checkboxes reflect the same saved preference, which
+starts off. Repeat the action before copying the updated output.
 
 ## Move a project
 

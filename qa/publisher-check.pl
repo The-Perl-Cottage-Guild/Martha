@@ -525,8 +525,7 @@ sub set_publisher {
 }
 
 sub set_verbose_output {
-    my ($enabled) = @_;
-    my $checkbox = $frame->{verbose_output};
+    my ($checkbox, $enabled) = @_;
     $checkbox->SetValue($enabled);
     my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_CHECKBOX_CLICKED(), $checkbox->GetId);
     $click->SetEventObject($checkbox);
@@ -537,18 +536,23 @@ my $release = App::Martha::release_label();
 for my $pane (qw(txt_cmd_io package_output)) {
     like($frame->{$pane}->GetValue, qr/\A\Q$release\E\r?\n/, "$pane includes the exact Martha release");
 }
-ok(!$frame->{verbose_output}->GetValue, 'verbose output starts off');
+my $package_verbose = $frame->{verbose_output};
+my $makefile_verbose = $frame->{makefile_verbose_output};
+is($makefile_verbose->GetLabel, 'Verbose output', 'Makefile offers Verbose output');
+ok(!$package_verbose->GetValue && !$makefile_verbose->GetValue, 'verbose output starts off on both tabs');
 my $fixture = "$release\nVersioned fixture";
 is(MyFrame::_versioned_output($fixture), $fixture, 'copying versioned text does not repeat the header');
 $frame->_diagnostic('Silent fixture');
 unlike($frame->{txt_cmd_io}->GetValue, qr/Silent fixture/, 'diagnostics are quiet by default');
-set_verbose_output(1);
+set_verbose_output($package_verbose, 1);
+ok($makefile_verbose->GetValue, 'turning verbose output on in Package Application updates Makefile');
 is(MyFrame::_preferences_config()->Read('VerboseDiagnostics', '0'), '1', 'verbose preference is saved');
 $frame->_diagnostic('Detailed fixture', path => 'C:/Perl/bin/perl.exe');
 like($frame->{txt_cmd_io}->GetValue, qr/\[diagnostics \Q$release\E [^]]+\] Detailed fixture \{"path":"C:\/Perl\/bin\/perl\.exe"\}/,
     'verbose diagnostic includes version, time, event and detail');
 like($frame->{package_output}->GetValue, qr/Detailed fixture/, 'verbose output reaches the main output box too');
-set_verbose_output(0);
+set_verbose_output($makefile_verbose, 0);
+ok(!$package_verbose->GetValue, 'turning verbose output off in Makefile updates Package Application');
 is(MyFrame::_preferences_config()->Read('VerboseDiagnostics', '1'), '0', 'turning off verbose output is saved');
 $frame->_diagnostic('Disabled fixture');
 unlike($frame->{txt_cmd_io}->GetValue, qr/Disabled fixture/, 'turning off verbose diagnostics takes effect immediately');

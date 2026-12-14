@@ -6,7 +6,7 @@ use warnings;
 use File::Copy qw(copy);
 use File::Spec;
 
-our $VERSION = '0.005_31';
+our $VERSION = '0.005_32';
 
 sub release_label { return "Martha $VERSION"; }
 

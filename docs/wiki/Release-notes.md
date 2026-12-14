@@ -1,5 +1,11 @@
 # Martha release notes
 
+## 0.005_32
+
+- Watch the bottom-right progress bar while Martha finds DLLs or builds the EXE.
+- Use **Verbose output** on either **Makefile** or **Package Application**.
+  Both checkboxes reflect the same saved setting.
+
 ## 0.005_31
 
 - Find and package wxWidgets DLLs when wxPerl reports their Windows short paths.

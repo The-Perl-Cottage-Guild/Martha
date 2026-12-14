@@ -1,5 +1,11 @@
 Revision history for App-Martha
 
+0.005_32  2026-12-14
+    - Show a status bar progress indicator while finding DLLs and building
+      the EXE, including when Build EXE is started on Package Application.
+    - Add Verbose output on Makefile and synchronize it with the saved
+      preference on Package Application.
+
 0.005_31  2026-12-14
     - Recognize Windows short-path aliases for DLLs in the selected Perl
       installation and merge short and long references to the same DLL.

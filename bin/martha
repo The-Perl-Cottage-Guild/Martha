@@ -691,9 +691,20 @@ sub new {
     # Background worker communications.
     $self->{_q}     = Thread::Queue->new();
     $self->{_timer} = Wx::Timer->new($self, wxID_ANY);
-    Wx::Event::EVT_TIMER($self, $self->{_timer}, sub { $self->_drain_worker_queue });
+    my $status = $self->CreateStatusBar(3);
+    $status->SetStatusWidths(-2, -1, 0);
+    my $activity = $self->{build_activity} = Wx::Gauge->new($status, wxID_ANY, 100);
+    $activity->SetName('Build activity');
+    $activity->Hide;
+    Wx::Event::EVT_SIZE($status, sub {
+        $_[1]->Skip;
+        $self->_position_build_activity if $activity->IsShown;
+    });
+    Wx::Event::EVT_TIMER($self, $self->{_timer}, sub {
+        $self->_drain_worker_queue;
+        $activity->Pulse if $activity->IsShown;
+    });
 
-    $self->CreateStatusBar(2)->SetStatusWidths(-2, -1);
     $self->_apply_safe_default_paths();
     $self->_use_current_pcdem();
     $self->_bind_canonical_field_events();
@@ -907,9 +918,7 @@ sub _bind_package_actions {
     });
     $self->_refresh_environment_selector();
     $self->_refresh_play_button();
-    my $verbose = $self->{verbose_output} = Wx::CheckBox->new($self->{general_config_tab}, wxID_ANY, 'Verbose output');
-    $verbose->SetValue($self->{_verbose_diagnostics});
-    $verbose->SetToolTip('Show detailed diagnostics in all output windows. This preference is saved.');
+    my $verbose = $self->{verbose_output} = $self->_verbose_output_checkbox($self->{general_config_tab});
     my $layout = $self->{general_config_sizer};
     $layout->Detach($self->{package_output});
     my $output_actions = Wx::BoxSizer->new(wxHORIZONTAL);
@@ -918,9 +927,6 @@ sub _bind_package_actions {
     $output_actions->Add($copy, 0, 0, 0);
     $layout->Add($output_actions, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 8);
     $layout->Add($self->{package_output}, 1, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 8);
-    Wx::Event::EVT_CHECKBOX($self, $verbose->GetId, sub {
-        $self->_set_verbose_output($verbose->GetValue);
-    });
     Wx::Event::EVT_BUTTON($self, $copy->GetId, sub {
         $self->_copy_text($self->{package_output}->GetValue);
     });
@@ -990,6 +996,8 @@ sub _style_icon_button {
 
 sub _add_makefile_shortcuts {
     my ($self) = @_;
+    my $verbose = $self->{makefile_verbose_output} = $self->_verbose_output_checkbox($self->{makefile_tab});
+    $self->{txt_cmd_io_actions}->Insert(1, $verbose, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 12);
     my $toolbar = Wx::BoxSizer->new(wxHORIZONTAL);
     $self->{makefile_main_sizer}->Insert(0, $toolbar, 0, wxTOP | wxLEFT | wxRIGHT, 8);
     for my $action (
@@ -1297,16 +1305,27 @@ sub _diagnostic_environment {
         tools => { map { $_ => $tools->{$_} } grep { defined $tools->{$_} } qw(gcc gmake pp pp_autolink wxpar cpanm objdump) });
 }
 
+sub _verbose_output_checkbox {
+    my ($self, $parent) = @_;
+    my $checkbox = Wx::CheckBox->new($parent, wxID_ANY, 'Verbose output');
+    $checkbox->SetValue($self->{_verbose_diagnostics});
+    $checkbox->SetToolTip('Show detailed diagnostics in all output windows. This preference is saved.');
+    Wx::Event::EVT_CHECKBOX($self, $checkbox->GetId, sub {
+        $self->_set_verbose_output($checkbox->GetValue);
+    });
+    return $checkbox;
+}
+
 sub _set_verbose_output {
     my ($self, $enabled) = @_;
     my $config = _preferences_config();
-    $config->Write('VerboseDiagnostics', $enabled ? '1' : '0');
-    unless ($config->Flush) {
-        $self->{verbose_output}->SetValue($self->{_verbose_diagnostics});
+    my $saved = $config->Write('VerboseDiagnostics', $enabled ? '1' : '0') && $config->Flush;
+    $self->{_verbose_diagnostics} = $enabled ? 1 : 0 if $saved;
+    $self->{$_}->SetValue($self->{_verbose_diagnostics}) for qw(verbose_output makefile_verbose_output);
+    unless ($saved) {
         _message_box('Martha could not save your output preference.', 'Verbose output', wxOK | wxICON_ERROR, $self);
         return;
     }
-    $self->{_verbose_diagnostics} = $enabled ? 1 : 0;
     $self->_diagnostic('Enabled verbose output', perl => $^X, perl_version => "$^V", wxperl => $Wx::VERSION, os => $^O);
 }
 
@@ -1592,6 +1611,32 @@ sub _refresh_run_makefile_button_state {
     $self->_refresh_play_button();
 }
 
+sub _position_build_activity {
+    my ($self) = @_;
+    my $bounds = $self->GetStatusBar->GetFieldRect(2);
+    return unless $bounds && $bounds->GetWidth > 4 && $bounds->GetHeight > 4;
+    $self->{build_activity}->SetSize($bounds->GetX + 2, $bounds->GetY + 2,
+        $bounds->GetWidth - 4, $bounds->GetHeight - 4);
+}
+
+sub _set_build_activity {
+    my ($self, $phase) = @_;
+    my $status = $self->GetStatusBar;
+    my $activity = $self->{build_activity};
+    if (defined $phase) {
+        $status->SetStatusText($phase);
+        $activity->SetToolTip($phase);
+        $status->SetStatusWidths(-2, -1, 12 * $status->GetCharWidth);
+        $self->_position_build_activity;
+        $activity->Show;
+        $activity->Pulse;
+    } else {
+        $activity->SetValue(0);
+        $activity->Hide;
+        $status->SetStatusWidths(-2, -1, 0);
+    }
+}
+
 sub _drain_worker_queue {
     my ($self) = @_;
     my $q = $self->{_q} or return;
@@ -1603,6 +1648,7 @@ sub _drain_worker_queue {
                     error => $msg->{error}, dll_count => scalar @{$msg->{dlls} // []});
                 $self->_append_io("\n[done] exit_code=$msg->{exit_code}\n");
                 $self->{_build_in_progress} = 0;
+                $self->_set_build_activity;
                 my $operation = delete $self->{_scan_operation};
                 my $inputs = delete $self->{_scan_inputs};
                 if ($inputs ne $self->_makefile_inputs()) {
@@ -1630,6 +1676,7 @@ sub _drain_worker_queue {
             }
             if (($msg->{type} // '') eq 'MAKE_DONE') {
                 $self->{_build_in_progress} = 0;
+                $self->_set_build_activity;
                 my $exit = $msg->{exit_code};
                 $self->_diagnostic('Makefile worker finished', exit_code => $exit, expected_exe => $msg->{exe},
                     source_digest => $msg->{source_digest}, exe_exists => $msg->{exe} && -f $msg->{exe} ? 1 : 0);
@@ -1642,6 +1689,7 @@ sub _drain_worker_queue {
                 $self->_append_io("\n[make done] exit_code=$exit\n");
                 $self->{_built_inputs} = $msg->{source_digest} unless $exit;
                 $self->_mark_makefile_run_complete($exit);
+                $self->SetStatusText($exit ? 'Build failed. See build output.' : 'EXE built.');
                 $self->_append_io("[makefile] EXE: $msg->{exe}\n") unless $exit;
                 $self->_refresh_run_makefile_button_state();
                 next;
@@ -4781,6 +4829,7 @@ sub run_makefile_file {
     }, $make_dir, $q, $pcdem, $makefile_path, $make_arg, $self->_built_exe_path(),
         $self->{perl_script_path}->GetValue, $self->_active_environment_key(), $source_digest,
         $self->{_verbose_diagnostics})->detach();
+    $self->_set_build_activity('Building EXE...');
 }
 
 sub find_project_dlls {
@@ -5254,6 +5303,7 @@ EOF
         return;
     }, $find_only, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command,
         $root, \@always_include, \@module_dlls, $source_digest, $console, $self->{_verbose_diagnostics}, @source_options)->detach();
+    $self->_set_build_activity('Finding DLLs...');
 }
 
 sub generate_iss_appid_guid {
