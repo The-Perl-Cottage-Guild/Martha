@@ -3078,26 +3078,23 @@ sub _save_project_to_path {
 
 sub _init_recent_projects {
     my ($self) = @_;
-    require Wx::DocView;
     my $bar = $self->GetMenuBar;
     my $file = $bar->GetMenu($bar->FindMenu('File'));
-    my $recent = Wx::Menu->new();
+    my $recent = $self->{_recent_projects_menu} = Wx::Menu->new();
     my $exit = $file->GetMenuItemCount - 1;
     $file->InsertSeparator($exit++);
     $self->{_recent_projects_item} = $file->InsertSubMenu($exit++, wxID_ANY, 'Recent Projects', $recent);
     $file->InsertSeparator($exit);
 
-    my $history = $self->{_project_history} = Wx::FileHistory->new(6);
-    $history->Load(_recent_projects_config());
-    $history->UseMenu($recent);
-    $history->AddFilesToMenu();
-    $self->{_recent_projects_item}->Enable($history->GetCount > 0);
-    for my $index (0 .. $history->GetMaxFiles - 1) {
-        Wx::Event::EVT_MENU($self, $history->GetBaseId + $index, sub {
-            return if $index >= $history->GetCount;
-            my $path = $history->GetHistoryFile($index);
+    my @ids = map { Wx::NewId() } 1 .. 6;
+    $self->{_recent_project_ids} = \@ids;
+    $self->{_recent_projects} = _load_recent_projects();
+    $self->_refresh_recent_projects();
+    for my $index (0 .. $#ids) {
+        Wx::Event::EVT_MENU($self, $ids[$index], sub {
+            my $path = $self->{_recent_projects}[$index] or return;
             if (!-f $path) {
-                $history->RemoveFileFromHistory($index);
+                splice @{$self->{_recent_projects}}, $index, 1;
                 $self->_save_recent_projects();
                 _message_box("This project is unavailable and was removed from Recent Projects:\n$path",
                     'Recent Projects', wxOK | wxICON_INFORMATION, $self);
@@ -3108,25 +3105,45 @@ sub _init_recent_projects {
     }
 }
 
-sub _recent_projects_config {
+sub _load_recent_projects {
     my $config = _preferences_config();
-    $config->SetPath('/RecentProjects');
-    return $config;
+    my $recent = eval { JSON::PP::decode_json($config->Read('RecentProjectFiles', '[]')) };
+    return [] unless ref($recent) eq 'ARRAY';
+    my %seen;
+    my @paths = grep { defined && !ref && File::Spec->file_name_is_absolute($_) && !$seen{lc $_}++ } @$recent;
+    splice @paths, 6 if @paths > 6;
+    return \@paths;
 }
 
 sub _remember_project {
     my ($self, $path) = @_;
-    $self->{_project_history}->AddFileToHistory(File::Spec->canonpath(File::Spec->rel2abs($path)));
+    $path = File::Spec->canonpath(File::Spec->rel2abs($path));
+    my @recent = ($path, grep { lc($_) ne lc($path) } @{$self->{_recent_projects}});
+    splice @recent, 6 if @recent > 6;
+    $self->{_recent_projects} = \@recent;
     $self->_save_recent_projects();
 }
 
 sub _save_recent_projects {
     my ($self) = @_;
-    my $history = $self->{_project_history};
-    my $config = _recent_projects_config();
-    $history->Save($config);
+    my $config = _preferences_config();
+    $config->Write('RecentProjectFiles', JSON::PP->new->ascii->encode($self->{_recent_projects}));
     $self->_append_io("[project] Could not save the recent projects list.\n") unless $config->Flush;
-    $self->{_recent_projects_item}->Enable($history->GetCount > 0);
+    $self->_refresh_recent_projects();
+}
+
+sub _refresh_recent_projects {
+    my ($self) = @_;
+    my $menu = $self->{_recent_projects_menu};
+    $menu->DestroyId($_->GetId) for $menu->GetMenuItems;
+    my $paths = $self->{_recent_projects};
+    for my $index (0 .. $#$paths) {
+        my $path = $paths->[$index];
+        my $label = $path;
+        $label =~ s/&/&&/g;
+        $menu->Append($self->{_recent_project_ids}[$index], '&' . ($index + 1) . " $label", $path);
+    }
+    $self->{_recent_projects_item}->Enable(@$paths > 0);
 }
 
 sub DoQuit {

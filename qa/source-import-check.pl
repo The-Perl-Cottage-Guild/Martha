@@ -177,7 +177,7 @@ my $ok = eval {
         my $saved = decode_json($window->_read_text_file($wxp));
         die 'Folder import did not save the source location' unless $saved->{source_origin}{location} eq $root;
         die 'Folder import did not enter Recent Projects' unless
-            File::Spec->canonpath($window->{_project_history}->GetHistoryFile(0)) eq File::Spec->canonpath($wxp);
+            File::Spec->canonpath($window->{_recent_projects}[0]) eq File::Spec->canonpath($wxp);
         die 'No copy and entry point progress was shown' unless
             (grep { /Copying source files/ } @progress) && (grep { /Looking for Perl entry points/ } @progress);
         die 'Import completion was not shown in the status bar' unless
