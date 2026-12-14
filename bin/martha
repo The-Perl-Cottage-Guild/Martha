@@ -910,8 +910,10 @@ sub _bind_package_actions {
     my $verbose = $self->{verbose_output} = Wx::CheckBox->new($self->{general_config_tab}, wxID_ANY, 'Verbose output');
     $verbose->SetValue($self->{_verbose_diagnostics});
     $verbose->SetToolTip('Show detailed diagnostics in all output windows. This preference is saved.');
-    my $output_row = $self->{general_config_sizer}->GetItemCount - 1;
-    $self->{general_config_sizer}->Insert($output_row, $verbose, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    my $layout = $self->{general_config_sizer};
+    $layout->Detach($self->{package_output});
+    $layout->Add($verbose, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    $layout->Add($self->{package_output}, 1, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 8);
     Wx::Event::EVT_CHECKBOX($self, $verbose->GetId, sub {
         $self->_set_verbose_output($verbose->GetValue);
     });
