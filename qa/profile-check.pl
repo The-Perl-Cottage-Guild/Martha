@@ -45,8 +45,12 @@ sub click {
     };
     require App::Martha::Strawberry;
     my $test_env = App::Martha::Strawberry::layout($other_perl) or die 'Missing alternate Perl layout';
-    my $dll_path = File::Spec->catfile($test_env->{toolchainBin}, 'libgcc_s_seh-1.dll');
-    die "Missing fixture DLL: $dll_path" unless -f $dll_path;
+    opendir my $runtime, $test_env->{toolchainBin} or die "Cannot read the compiler's DLL directory: $!";
+    my @runtime_dlls = sort grep { /[.]dll\z/i } readdir $runtime;
+    closedir $runtime;
+    my ($dll_name) = grep { /^libgcc_s_seh/i } @runtime_dlls;
+    $dll_name //= $runtime_dlls[0] // die 'No DLLs in the alternate Perl compiler directory';
+    my $dll_path = File::Spec->catfile($test_env->{toolchainBin}, $dll_name);
     my $profile_name = '(TEST) Strawberry Perl with PDL';
     $frame->_use_perl_script($entry);
     $frame->_switch_build_mode('console');
@@ -76,7 +80,7 @@ sub click {
             my ($details) = grep { $_->isa('Wx::TextCtrl') } $dialog->GetChildren;
             die 'Profile disappeared from the dialog' unless $list->GetCount == 2
                 && $list->GetString($list->GetSelection) eq $profile_name;
-            die 'DLL list disappeared from the dialog' unless $details->GetValue =~ /libgcc_s_seh-1[.]dll/i;
+            die 'DLL list disappeared from the dialog' unless $details->GetValue =~ /\Q$dll_name\E/i;
             return $opening > 2 ? Wx::wxID_CANCEL() : Wx::wxID_OK();
         };
         $frame->select_pcdem_environment();
