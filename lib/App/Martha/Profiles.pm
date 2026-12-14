@@ -68,7 +68,8 @@ sub canonical_path {
     return unless defined $full;
     if ($^O eq 'MSWin32') {
         require Win32;
-        my $long = Win32::GetLongPathName($full);
+        (my $native = $full) =~ tr{/}{\\};
+        my $long = Win32::GetLongPathName($native);
         $full = $long if defined($long) && length($long);
         $full =~ tr{\\}{/};
     }

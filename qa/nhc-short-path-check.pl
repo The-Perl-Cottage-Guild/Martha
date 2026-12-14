@@ -35,7 +35,7 @@ my $content = read_text($original);
 # Close the public app once its frame has been created and painted.
 my $smoke = <<'PERL';
     if (my $marker = $ENV{MARTHA_NHC_SMOKE_MARKER}) {
-        my $timer = Wx::Timer->new($frame);
+        my $timer = $frame->{_martha_smoke_timer} = Wx::Timer->new($frame);
         Wx::Event::EVT_TIMER($frame, $timer, sub {
             open my $proof, '>', $marker or die $!;
             print {$proof} "NHC Explorer started\n";
@@ -79,7 +79,7 @@ my $ok = eval {
     local *Wx::FileDialog::ShowModal = sub { $_[0]->SetPath($makefile); return Wx::wxID_OK(); };
     local *MyFrame::_pcdem_command = sub {
         my (undef, $tool, $probe) = @_;
-        if ($tool eq 'perl' && $probe =~ /[\\\/]wx-toolkit\.pl\z/) {
+        if ($tool eq 'perl' && defined($probe) && $probe =~ /[\\\/]wx-toolkit\.pl\z/) {
             my $probe_source = read_text($probe);
             $probe_source =~ s/(?=^print JSON::PP::encode_json\(\@paths\))/\n$alias_probe\n/m
                 or die 'Missing toolkit probe output';
