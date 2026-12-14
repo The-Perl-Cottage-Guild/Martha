@@ -67,7 +67,7 @@ sub click {
             return Wx::wxID_OK();
         };
         local *Wx::FileDialog::ShowModal = sub {
-            $_[0]->SetPath($_[0]->GetTitle eq 'Choose Strawberry perl.exe' ? $other_perl : $dll_path);
+            $_[0]->SetPath($_[0]->GetMessage eq 'Choose Strawberry perl.exe' ? $other_perl : $dll_path);
             return Wx::wxID_OK();
         };
         local *Wx::FileDialog::GetPaths = sub { ($dll_path) };
