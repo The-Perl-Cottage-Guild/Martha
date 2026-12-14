@@ -298,16 +298,16 @@ sub new {
     my $makefile_group_box = Wx::StaticBox->new($self->{makefile_tab}, wxID_ANY, "Makefile");
     my $makefile_group = Wx::StaticBoxSizer->new($makefile_group_box, wxHORIZONTAL);
     $makefile_toolbar->Add($makefile_group, 0, wxLEFT, 8);
+    $self->{button_3} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Generate");
+    $self->{button_3}->SetToolTip("Check dependencies, find DLLs, and prepare the Makefile for review.");
+    $makefile_group->Add($self->{button_3}, 0, 0, 0);
     $self->{find_dlls_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Find DLLs");
     $self->{find_dlls_button}->SetToolTip("Scan for DLLs using the selected Strawberry Perl.");
-    $makefile_group->Add($self->{find_dlls_button}, 0, 0, 0);
+    $makefile_group->Add($self->{find_dlls_button}, 0, wxLEFT, 6);
     $self->{shared_libraries_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Shared Libraries...");
     $makefile_group->Add($self->{shared_libraries_button}, 0, wxLEFT, 6);
     $self->{resources_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Resources...");
     $makefile_group->Add($self->{resources_button}, 0, wxLEFT, 6);
-    $self->{button_3} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Generate");
-    $self->{button_3}->SetToolTip("Scan for DLLs and prepare the Makefile.");
-    $makefile_group->Add($self->{button_3}, 0, wxLEFT, 6);
     $self->{save_makefile_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Save");
     $self->{save_makefile_button}->SetToolTip("Save the generated Makefile to disk.");
     $makefile_group->Add($self->{save_makefile_button}, 0, wxLEFT, 6);
@@ -837,6 +837,10 @@ sub _rose_window {
 
 sub _message_box {
     my ($message, $title, $style, $parent, $yes, $no) = @_;
+    my $frame = $parent;
+    $frame = $frame->GetParent while $frame && !$frame->isa('MyFrame');
+    my %origin = _diagnostic_origin(1);
+    $frame->_diagnostic('Dialog opened', %origin, title => $title, message => $message) if $frame;
     my $dialog = _rose_window(Wx::Dialog->new($parent, wxID_ANY, $title));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
     my $label = Wx::StaticText->new($dialog, wxID_ANY, $message);
@@ -861,6 +865,8 @@ sub _message_box {
     }
     my $result = $dialog->ShowModal;
     $dialog->Destroy;
+    my %labels = (wxID_OK() => 'OK', wxID_YES() => ($yes // 'Yes'), wxID_NO() => ($no // 'No'));
+    $frame->_diagnostic('Dialog closed', %origin, title => $title, response => ($labels{$result} // 'Cancel')) if $frame;
     my %responses = (wxID_OK() => wxOK, wxID_YES() => wxYES, wxID_NO() => wxNO);
     return $responses{$result} // wxCANCEL;
 }
@@ -997,13 +1003,16 @@ sub _style_icon_button {
 
 sub _add_makefile_shortcuts {
     my ($self) = @_;
+    my $generate = $self->{button_3};
+    my $scale = $generate->can('GetDPIScaleFactor') ? $generate->GetDPIScaleFactor : 1;
+    $generate->SetBitmap(_generate_makefile_bitmap(int(16 * $scale)));
     my $verbose = $self->{makefile_verbose_output} = $self->_verbose_output_checkbox($self->{makefile_tab});
     $self->{txt_cmd_io_actions}->Insert(1, $verbose, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 12);
     my $toolbar = Wx::BoxSizer->new(wxHORIZONTAL);
     $self->{makefile_main_sizer}->Insert(0, $toolbar, 0, wxTOP | wxLEFT | wxRIGHT, 8);
     for my $action (
-        ['button_3', 'Generate Makefile', 'wxART_LIST_VIEW',
-            'Generate Makefile: Scan for DLLs and prepare the Makefile for review.'],
+        ['button_3', 'Generate Makefile', \&_generate_makefile_bitmap,
+            'Generate Makefile: Check dependencies, find DLLs, and prepare the Makefile for review.'],
         ['save_makefile_button', 'Save Makefile', \&_floppy_bitmap,
             'Save Makefile: Write the generated Makefile to disk.'],
         ['load_makefile', 'Load Makefile', 'wxART_FILE_OPEN',
@@ -1106,6 +1115,28 @@ sub _floppy_bitmap {
     ));
 }
 
+sub _generate_makefile_bitmap {
+    my ($size) = @_;
+    return _toolbar_bitmap($size, {D => [34, 57, 72], P => [245, 249, 252], L => [91, 128, 155], G => [14, 101, 154]}, qw(
+        ................
+        ..DDDDDDD.......
+        ..DPPPPDPD......
+        ..DPPPPDPPD.....
+        ..DPPPPDDDD.....
+        ..DPLLLLPPD.....
+        ..DPPPPPPPDGG...
+        ..DPLLLLPGPGGPG.
+        ..DPPPPPGGGGGGGG
+        ..DPLLLLGGPPPPGG
+        ..DPPPPPPGPPPPG.
+        ..DPPPPPGGPPPPGG
+        ..DDDDDDGGGGGGGG
+        .........GPGGPG.
+        ...........GG...
+        ................
+    ));
+}
+
 sub _toolbar_bitmap {
     my ($size, $palette, @rows) = @_;
     my $image = Wx::Image->new($size, $size);
@@ -1187,22 +1218,24 @@ sub _test_project_source {
     my $queue = $self->{_q};
     $self->_diagnostic_environment('Test Perl source', $env, command => $command, cwd => $root);
     $self->_append_io("[source] $env->{perl}\n[source] $script\n[source] Working directory: $root\n");
-    threads->create(sub {
+    $self->_start_build_worker('Test Source', 'SOURCE_DONE', sub {
         my ($cmd, $output) = @_;
         local @ENV{qw(PERLLIB PERL_LOCAL_LIB_ROOT)};
         delete @ENV{qw(PERLLIB PERL_LOCAL_LIB_ROOT)};
         if (open my $pipe, "$cmd 2>&1 |") {
             $output->enqueue($_) while <$pipe>;
             close $pipe;
-            $output->enqueue("[source done] exit_code=" . ($? >> 8) . "\n");
+            $output->enqueue({ type => 'SOURCE_DONE', exit_code => $? >> 8 });
         } else {
-            $output->enqueue("[source] Could not start Perl: $!\n");
+            die "Could not start Perl: $!\n";
         }
-    }, $command, $queue)->detach();
+    }, $command, $queue);
 }
 
 sub _build_project_exe {
     my ($self) = @_;
+    $self->_diagnostic('Build EXE requested', source => $self->{perl_script_path}->GetValue,
+        makefile => $self->{_makefile_saved_path}, environment => $self->_active_environment_key);
     die "A build is already running.\n" if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     die "Select an existing Perl entry script.\n" unless -f $self->{perl_script_path}->GetValue;
     if (!$self->{_scan_failed} || $self->{_pending_makefile}) {
@@ -1225,6 +1258,7 @@ sub _build_project_exe {
 
 sub _export_portable_zip {
     my ($self) = @_;
+    $self->_diagnostic('Export ZIP requested', environment => $self->_active_environment_key);
     my $exe = $self->_built_exe_path();
     die "Build the current EXE before exporting the ZIP.\n" unless $exe && $self->_has_current_build();
     my $version = _trim($self->{iss_app_version}->GetValue);
@@ -1281,14 +1315,21 @@ sub _diagnostic_line {
     my ($event, %detail) = @_;
     require POSIX;
     my $time = POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime);
-    my $fields = JSON::PP->new->canonical->encode(\%detail);
+    my $fields = JSON::PP->new->canonical->encode({ _diagnostic_origin(1), %detail });
     return '[diagnostics ' . App::Martha::release_label() . " $time] $event $fields\n";
+}
+
+sub _diagnostic_origin {
+    my ($depth) = @_;
+    my (undef, $file, $line) = caller($depth);
+    my $handler = (caller($depth + 1))[3] // 'main';
+    return (file => File::Basename::basename($file), line => $line, handler => $handler);
 }
 
 sub _diagnostic {
     my ($self, $event, %detail) = @_;
     return unless $self->{_verbose_diagnostics};
-    $self->_append_io(_diagnostic_line($event, %detail));
+    $self->_append_io(_diagnostic_line($event, _diagnostic_origin(1), %detail));
 }
 
 sub _diagnostic_environment {
@@ -1297,13 +1338,36 @@ sub _diagnostic_environment {
     $env ||= {};
     my $tools = $env->{tools} || {};
     my $observed = $env->{observation} || {};
-    $self->_diagnostic($event, %detail, mode => $self->{_build_mode} // 'release',
+    $self->_diagnostic($event, _diagnostic_origin(1), %detail, mode => $self->{_build_mode} // 'release',
         environment => $env->{name}, root => $env->{root}, perl => $env->{perl},
         activation => $env->{activation}, toolchain => $env->{toolchainBin},
         perl_version => $env->{perlVersion} // $observed->{perlVersion},
         wxperl => $env->{wxVersion} // $observed->{wxVersion},
         dll_search_dirs => $env->{dllSearchDirs} // [],
+        perl_probe_output => $env->{probeLog} // '',
         tools => { map { $_ => $tools->{$_} } grep { defined $tools->{$_} } qw(gcc gmake pp pp_autolink wxpar cpanm objdump) });
+}
+
+sub _start_build_worker {
+    my ($self, $stage, $failure_type, $task, @args) = @_;
+    my %origin = _diagnostic_origin(1);
+    my $queue = $self->{_q};
+    my $verbose = $self->{_verbose_diagnostics};
+    my $worker = eval { threads->create(sub {
+        local $SIG{__WARN__} = sub {
+            $queue->enqueue($verbose ? _diagnostic_line('Worker warning', %origin, stage => $stage, message => $_[0])
+                : "[$stage] $_[0]");
+        };
+        my $ok = eval { $task->(@args); 1 };
+        if (!$ok) {
+            $queue->enqueue("[$stage] $@", { type => $failure_type, exit_code => 1 });
+        }
+    }) };
+    if (!$worker) {
+        $queue->enqueue("[$stage] Could not start worker: $@\n", { type => $failure_type, exit_code => 1 });
+        return;
+    }
+    $worker->detach;
 }
 
 sub _verbose_output_checkbox {
@@ -1646,6 +1710,14 @@ sub _drain_worker_queue {
     while (defined(my $msg = $q->dequeue_nb)) {
         if (ref($msg) eq 'HASH') {
             if (($msg->{type} // '') eq 'DONE') {
+                if (my $dir = delete $self->{_scan_dir}) {
+                    require File::Path;
+                    File::Path::remove_tree($dir, { error => \my $errors });
+                    for my $problem (@$errors) {
+                        my ($file, $error) = each %$problem;
+                        $self->_append_io("[DLL scan] Could not clean up $file: $error\n");
+                    }
+                }
                 $self->_diagnostic('DLL scan finished', exit_code => $msg->{exit_code},
                     error => $msg->{error}, dll_count => scalar @{$msg->{dlls} // []});
                 $self->_append_io("\n[done] exit_code=$msg->{exit_code}\n");
@@ -1694,6 +1766,17 @@ sub _drain_worker_queue {
                 $self->SetStatusText($exit ? 'Build failed. See build output.' : 'EXE built.');
                 $self->_append_io("[makefile] EXE: $msg->{exe}\n") unless $exit;
                 $self->_refresh_run_makefile_button_state();
+                next;
+            }
+            if (($msg->{type} // '') eq 'EXE_DONE') {
+                my $exit = $msg->{exit_code};
+                $self->_append_io("[exe done] exit_code=$exit\n");
+                $self->SetStatusText($exit ? "EXE exited with code $exit. See build output." : 'EXE test complete.');
+                next;
+            }
+            if (($msg->{type} // '') eq 'SOURCE_DONE' || ($msg->{type} // '') eq 'INSTALLER_DONE') {
+                my $stage = $msg->{type} eq 'SOURCE_DONE' ? 'source' : 'installer';
+                $self->_append_io("[$stage done] exit_code=$msg->{exit_code}\n");
                 next;
             }
             if (($msg->{type} // '') eq 'ISS_COMPILE_BEGIN') {
@@ -2059,10 +2142,18 @@ sub _probe_strawberry {
     print {$file} App::Martha::Strawberry::probe_source();
     close $file or die "Cannot save the Perl probe: $!\n";
     my $command = _pcdem_command($env, 'perl', $probe);
-    my $json = qx{$command 2>NUL};
-    die "Could not probe $env->{perl} (exit " . ($? >> 8) . ").\n" if $?;
+    my $stderr = File::Spec->catfile("$dir", 'stderr.txt');
+    my $redirect = _pcdem_arg($stderr);
+    my $json = qx{$command 2>$redirect};
+    my $exit = $? >> 8;
+    my $log = '';
+    if (open my $errors, '<:raw', $stderr) {
+        $log = do { local $/; <$errors> } // '';
+        close $errors;
+    }
+    die "Could not probe $env->{perl} (exit $exit).\n$log" if $exit;
     my $result = eval { JSON::PP::decode_json($json) };
-    die "The Perl probe did not return a valid environment.\n" unless ref($result) eq 'HASH';
+    die "The Perl probe did not return a valid environment.\n$log$json" unless ref($result) eq 'HASH';
     my $reported = App::Martha::Profiles::canonical_path($result->{perl}) // '';
     my $expected = $env->{perl};
     tr{\\}{/} for ($reported, $expected);
@@ -2085,7 +2176,7 @@ sub _probe_strawberry {
     } else {
         delete $result->{alienPrefix};
     }
-    return {%$env, %$result, perl => $env->{perl}};
+    return {%$env, %$result, perl => $env->{perl}, probeLog => $log};
 }
 
 sub _inno_bundle {
@@ -3655,7 +3746,9 @@ sub _run_dependency_task {
     $self->_diagnostic('Perl task started', task => $label);
     my $progress = _rose_window(Wx::ProgressDialog->new($label, 'Working in the selected Perl environment...',
         100, $self, wxPD_APP_MODAL));
+    my $output = $self->{_q};
     my $worker = threads->create(sub {
+        local $SIG{__WARN__} = sub { $output->enqueue("[$label] $_[0]"); };
         my $result = eval { $task->(@_) };
         return $result // { error => "$@" };
     }, @args);
@@ -3686,21 +3779,32 @@ sub _probe_project_dependencies {
     my ($env, $root, $entry, @package_modules) = @_;
     require App::Martha::Dependencies;
     my ($requirements, $local) = App::Martha::Dependencies::requirements($root, $entry, @package_modules);
-    my $dir = File::Temp->newdir('martha-deps-XXXXXX', TMPDIR => 1);
+    my $dir = File::Temp::tempdir('martha-deps-XXXXXX', TMPDIR => 1, CLEANUP => 0);
     my ($probe, $input, $output) = map { File::Spec->catfile("$dir", $_) } qw(probe.pl modules.json result.json);
-    for my $file ([$probe, App::Martha::Dependencies::probe_source()], [$input, JSON::PP::encode_json($requirements)]) {
-        open my $fh, '>:raw', $file->[0] or die "Cannot write dependency probe: $!\n";
-        print {$fh} $file->[1] or die "Cannot write dependency probe: $!\n";
-        close $fh or die "Cannot write dependency probe: $!\n";
+    my $result = eval {
+        for my $file ([$probe, App::Martha::Dependencies::probe_source()], [$input, JSON::PP::encode_json($requirements)]) {
+            open my $fh, '>:raw', $file->[0] or die "Cannot write dependency probe: $!\n";
+            print {$fh} $file->[1] or die "Cannot write dependency probe: $!\n";
+            close $fh or die "Cannot write dependency probe: $!\n";
+        }
+        my $command = _dependency_command($env, $dir, $probe, $input, $output);
+        my $log = qx($command 2>&1);
+        my $exit = $? >> 8;
+        die "Perl dependency probe failed (exit $exit).\n$command\n$log" if $exit;
+        open my $fh, '<:raw', $output or die "Perl dependency probe did not write results.\n$command\n$log";
+        my $checks = JSON::PP::decode_json(do { local $/; <$fh> });
+        close $fh;
+        { checks => [@$local, @$checks], log => $log, command => $command, exit_code => $exit };
+    };
+    my $error = $@;
+    # These paths are absolute. File::Temp's recursive cleanup changes the
+    # working directory, which fails for these probe files in Windows threads.
+    for my $file ($probe, $input, $output) {
+        warn "Could not remove $file: $!\n" if -e $file && !unlink $file;
     }
-    my $command = _dependency_command($env, "$dir", $probe, $input, $output);
-    my $log = qx($command 2>&1);
-    my $exit = $? >> 8;
-    open my $fh, '<:raw', $output or die "Perl dependency probe failed (exit $exit).\n$log";
-    my $checks = JSON::PP::decode_json(do { local $/; <$fh> });
-    close $fh;
-    die "Perl dependency probe failed (exit $exit).\n$log" if $exit;
-    return { checks => [@$local, @$checks], log => $log };
+    warn "Could not remove $dir: $!\n" unless rmdir $dir;
+    die $error unless $result;
+    return $result;
 }
 
 sub _dependency_state_label {
@@ -3722,6 +3826,8 @@ sub _check_project_dependencies {
     my $after_install = defined $result;
     $result //= $env ? $self->_run_dependency_task('Checking Project Dependencies',
         \&_probe_project_dependencies, $env, $self->_project_root_path, $entry, $self->_package_modules()) : { error => $environment_error };
+    $self->_diagnostic('Dependency probe result', command => $result->{command}, exit_code => $result->{exit_code},
+        error => $result->{error});
     if ($result->{error}) {
         $self->SetStatusText($after_install ? 'Could not recheck dependencies. Use Review Dependencies to try again.'
             : 'Dependency check failed. See Makefile output.');
@@ -3862,6 +3968,7 @@ sub _install_project_dependencies {
     my $entry = $self->{perl_script_path}->GetValue;
     my $worker = threads->create(sub {
         my ($queue, $target, $cpanm, $root, $entry, $package_modules, $options, $stop_file, $pid_file, $optional, @packages) = @_;
+        local $SIG{__WARN__} = sub { $queue->enqueue("[cpanm] $_[0]"); };
         my $exit;
         my $ok = eval {
             my $dir = File::Basename::dirname($stop_file);
@@ -3893,6 +4000,7 @@ sub _install_project_dependencies {
             close $run or die "Cannot save launcher: $!\n";
             return if -e $stop_file;
             my $command = _dependency_command($target, "$dir", $launcher, $cpanm, $stop_file, $pid_file);
+            $queue->enqueue(_diagnostic_line('cpanm launch command', command => $command, cwd => $dir)) if $options->{verbose};
             open my $pipe, "$command 2>&1 |" or die "Cannot start installer: $!\n";
             while (defined(my $line = <$pipe>)) {
                 $queue->enqueue($line);
@@ -4028,6 +4136,12 @@ sub _install_project_dependencies {
     });
     $timer->Start(80);
     $dialog->ShowModal;
+    if ($options->{verbose}) {
+        my $log = $output->GetValue;
+        my $version = App::Martha::release_label();
+        $log =~ s/\A\Q$version\E\r?\n//;
+        $self->_append_io($log);
+    }
     $dialog->Destroy;
     if ($env->{standalone} && !$optional) {
         delete $self->{_standalone_environment};
@@ -4209,11 +4323,14 @@ sub import_project_source {
             next IMPORT;
         }
         my $source_kind = $source_folder ? 'folder' : -f $input ? 'archive' : 'URL';
-        $self->_diagnostic('Import started', source_kind => $source_kind, destination => $target, staging => "$staging");
+        $self->_diagnostic('Import started', source => $input, source_kind => $source_kind,
+            destination => $target, staging => "$staging");
         my $cancel = Thread::Queue->new();
         my $messages = Thread::Queue->new();
+        my $output = $self->{_q};
         my $worker = eval { threads->create(sub {
             my ($input, $folder, $cancel, $messages) = @_;
+            local $SIG{__WARN__} = sub { $output->enqueue("[project import] $_[0]"); };
             my $result = eval { App::Martha::SourceImport::stage($input, $folder, sub {
                 die "Import canceled.\n" if $cancel->pending;
             }, sub { $messages->enqueue($_[0]); }) };
@@ -4230,7 +4347,10 @@ sub import_project_source {
         }
         until ($worker->is_joinable) {
             my $next;
-            $next = $messages->dequeue_nb while $messages->pending;
+            while (defined(my $phase = $messages->dequeue_nb)) {
+                $self->_diagnostic('Import phase', phase => $phase);
+                $next = $phase;
+            }
             if (defined $next && !$cancel->pending && $next ne $progress_text) {
                 $progress_text = $next;
                 $self->SetStatusText($next);
@@ -4242,9 +4362,12 @@ sub import_project_source {
             select undef, undef, undef, 0.08;
         }
         my $result = $worker->join;
+        while (defined(my $phase = $messages->dequeue_nb)) {
+            $self->_diagnostic('Import phase', phase => $phase);
+        }
         $progress->Destroy;
         $self->_diagnostic('Import staged', canceled => $cancel->pending ? 1 : 0,
-            programs => $result->{programs}, archive_sha256 => $result->{sha256});
+            programs => $result->{programs}, archive_sha256 => $result->{sha256}, error => $result->{error});
         if ($cancel->pending) {
             $self->SetStatusText('Project import canceled.');
             next IMPORT;
@@ -4539,45 +4662,46 @@ sub run_exe_file {
 
 sub _launch_project_exe {
     my ($self, $exe_path) = @_;
+    $exe_path = File::Spec->rel2abs($exe_path);
     my $run_dir = File::Basename::dirname($exe_path);
     $self->_diagnostic('Test packaged executable', exe => $exe_path, cwd => $run_dir,
-        bytes => -s $exe_path, launcher => $^X);
+        bytes => -s $exe_path, launcher => $^X, environment => $self->_active_environment_key);
 
     $self->_append_io("\n=== Testing EXE ===\n");
     $self->_append_io("[exe] Built EXE=$exe_path\n\n");
 
     my $q = $self->{_q};
 
-    threads->create(sub {
+    $self->SetStatusText('Testing EXE...');
+    $self->_start_build_worker('Test EXE', 'EXE_DONE', sub {
         my ($path, $dir, $qref, $verbose) = @_;
-        my $exit = 0;
-        $qref->enqueue("[worker] current directory: $dir\n") if $verbose;
-
-        # The wrapper passes the executable directly to the OS and combines
-        # both streams for the existing output pane.
-        my $wrapper = 'open STDERR, ">&", STDOUT or die $!; '
-                    . 'my ($path, $dir) = @ARGV; chdir($dir) or die "$dir: $!"; '
-                    . 'system { $path } $path; '
-                    . 'if ($? == -1) { warn "$path: $!"; exit 127 } '
-                    . 'exit($? & 127 ? 128 + ($? & 127) : $? >> 8);';
-
-        if (open(my $fh, '-|', $^X, '-e', $wrapper, '--', $path, $dir)) {
-            while (my $line = <$fh>) {
-                $qref->enqueue($line);
-            }
-            close($fh);
-            my $status = $?;
-            $exit = $status >> 8;
-            $qref->enqueue(_diagnostic_line('Executable wrapper finished', wait_status => $status)) if $verbose;
-        }
-        else {
-            $qref->enqueue("[worker][error] failed to run EXE '$path': $!\n");
-            $exit = 127;
-        }
-
-        $qref->enqueue("[exe done] exit_code=$exit\n");
-        return;
-    }, File::Spec->rel2abs($exe_path), $run_dir, $q, $self->{_verbose_diagnostics})->detach();
+        # A file keeps Perl source and its quotes out of the Windows command line.
+        my $wrapper = File::Temp->new(TEMPLATE => 'martha-exe-XXXXXX', SUFFIX => '.pl', TMPDIR => 1);
+        print {$wrapper} <<'PERL' or die "Could not write the EXE launcher: $!\n";
+use strict;
+use warnings;
+open STDERR, '>&', \*STDOUT or die "Could not capture EXE errors: $!\n";
+my ($path, $dir) = @ARGV;
+chdir $dir or die "Could not open EXE working directory $dir: $!\n";
+system { $path } $path;
+my $status = $?;
+if ($status == -1) {
+    warn "Could not start $path: $!\n";
+    exit 127;
+}
+exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
+PERL
+        close $wrapper or die "Could not close the EXE launcher: $!\n";
+        my @argv = ($^X, "$wrapper", $path, $dir);
+        $qref->enqueue(_diagnostic_line('Launch EXE command', argv => \@argv, cwd => $dir)) if $verbose;
+        open my $fh, '-|', @argv or die "Could not run EXE launcher for $path: $!\n";
+        $qref->enqueue($_) while <$fh>;
+        close $fh;
+        my $status = $?;
+        my $exit = $status == -1 ? 127 : $status & 127 ? 128 + ($status & 127) : $status >> 8;
+        $qref->enqueue(_diagnostic_line('Executable wrapper finished', wait_status => $status, exit_code => $exit)) if $verbose;
+        $qref->enqueue({ type => 'EXE_DONE', exit_code => $exit });
+    }, $exe_path, $run_dir, $q, $self->{_verbose_diagnostics});
 }
 
 sub load_makefile_file {
@@ -4696,6 +4820,7 @@ sub _save_generated_makefile {
     my $accepted = $dlg->ShowModal == wxID_OK;
     my $path = $dlg->GetPath if $accepted;
     $dlg->Destroy;
+    $self->_diagnostic('Save generated Makefile', accepted => $accepted ? 1 : 0, path => $path);
     return unless $accepted;
     unless ($self->_write_makefile_file($path, $makefile)) {
         _message_box("Failed to save:\n$path\n\n$!", 'Save Makefile', wxOK | wxICON_ERROR, $self);
@@ -4715,6 +4840,9 @@ sub run_makefile_file {
     my ($self, $event) = @_;
     # wxGlade: MyFrame::run_makefile_file <event_handler>
     # end wxGlade
+
+    $self->_diagnostic('Run Makefile requested', makefile => $self->{_makefile_saved_path},
+        environment => $self->_active_environment_key);
 
     if ($self->{_scan_failed}) {
         _message_box('Generate and save the Makefile for the current settings before running it.',
@@ -4807,7 +4935,7 @@ sub run_makefile_file {
 
     my $q = $self->{_q};
 
-    threads->create(sub {
+    $self->_start_build_worker('Run Makefile', 'MAKE_DONE', sub {
         my ($dir, $qref, $env, $makefile, $make_arg, $exe, $source, $environment_id, $source_digest, $verbose) = @_;
 
         my $exit = 0;
@@ -4831,7 +4959,7 @@ sub run_makefile_file {
         return;
     }, $make_dir, $q, $pcdem, $makefile_path, $make_arg, $self->_built_exe_path(),
         $self->{perl_script_path}->GetValue, $self->_active_environment_key(), $source_digest,
-        $self->{_verbose_diagnostics})->detach();
+        $self->{_verbose_diagnostics});
     $self->_set_build_activity('Building EXE...');
 }
 
@@ -4911,6 +5039,7 @@ sub _scan_project {
     my $find_only = $operation eq 'find';
     my $title = $find_only ? 'Find DLLs' : $operation eq 'build' ? 'Build EXE' : 'Generate Makefile';
     $self->_append_io("\n=== $title ===\n");
+    $self->_diagnostic('Packaging action requested', action => $title, environment => $self->_active_environment_key);
     if ($self->{_build_in_progress} || $self->{_installer_build_in_progress}) {
         $self->_append_io("[build] Wait for the current build operation to finish.\n");
         return;
@@ -5044,6 +5173,9 @@ sub _scan_project {
         $icon_command = "\t$command\n";
     }
     $self->_invalidate_makefile() unless $find_only;
+    my $scan_dir = eval { File::Temp::tempdir('martha-scan-XXXXXX', TMPDIR => 1, CLEANUP => 0) };
+    return $fail->("Cannot create a temporary scan directory: $@") unless $scan_dir;
+    $self->{_scan_dir} = $scan_dir;
     $self->{_build_in_progress} = 1;
     $self->{_scan_operation} = $operation;
     $self->_refresh_run_makefile_button_state();
@@ -5063,8 +5195,8 @@ sub _scan_project {
     $self->{_scan_inputs} = $self->_makefile_inputs();
     my $console = ($self->{_build_mode} // '') eq 'console';
     my $q = $self->{_q};
-    threads->create(sub {
-        my ($find_only, $script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, $module_dlls, $source_digest, $console, $verbose, @source_options) = @_;
+    $self->_start_build_worker('DLL scan', 'DONE', sub {
+        my ($scan_dir, $find_only, $script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, $module_dlls, $source_digest, $console, $verbose, @source_options) = @_;
         my $trace = $verbose ? sub { $qref->enqueue(_diagnostic_line(@_)); } : undef;
 
         $qref->enqueue("[worker] thread started\n\n") if $verbose;
@@ -5089,12 +5221,6 @@ sub _scan_project {
             return;
         }
 
-        my $scan_dir = eval { File::Temp->newdir('martha-scan-XXXXXX', TMPDIR => 1) };
-        if (!$scan_dir) {
-            $qref->enqueue("[worker][error] Cannot create a temporary scan directory: $@\n");
-            $qref->enqueue({ type => 'DONE', exit_code => 1 });
-            return;
-        }
         my $scan_exe = File::Spec->catfile("$scan_dir", 'scan.exe');
         my @cmd = ('-c', '-o', $scan_exe);
         push @cmd, @source_options;
@@ -5304,8 +5430,8 @@ EOF
         $qref->enqueue("[worker][error] failed to run command pipe: $!\n");
         $qref->enqueue({ type => 'DONE', exit_code => 127 });
         return;
-    }, $find_only, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command,
-        $root, \@always_include, \@module_dlls, $source_digest, $console, $self->{_verbose_diagnostics}, @source_options)->detach();
+    }, $scan_dir, $find_only, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command,
+        $root, \@always_include, \@module_dlls, $source_digest, $console, $self->{_verbose_diagnostics}, @source_options);
     $self->_set_build_activity('Finding DLLs...');
 }
 
@@ -5407,6 +5533,8 @@ sub generate_iss_preview {
     my ($self, $event) = @_;
     # wxGlade: MyFrame::generate_iss_preview <event_handler>
     # end wxGlade
+
+    $self->_diagnostic('Generate installer script requested', environment => $self->_active_environment_key);
 
     my $cur = $self->{notebook_1}->GetSelection;
     if (!defined($cur) || $cur != TAB_INNO) {
@@ -5680,6 +5808,8 @@ sub compile_iss_file {
     # wxGlade: MyFrame::compile_iss_file <event_handler>
     # end wxGlade
 
+    $self->_diagnostic('Compile installer requested', environment => $self->_active_environment_key);
+
     my $cur = $self->{notebook_1}->GetSelection;
     if (!defined($cur) || $cur != TAB_INNO) {
         $self->_append_io("[iss] Not compiling (ISS tab not active).\n");
@@ -5787,7 +5917,7 @@ sub compile_iss_file {
 
     my $q = $self->{_q};
 
-    threads->create(sub {
+    $self->_start_build_worker('Compile installer', 'ISS_COMPILE_DONE', sub {
         my ($iscc_path, $script_path, $expected_installer, $qref, $verbose) = @_;
 
         my $cmd = qq{"$iscc_path" } . ($verbose ? '' : '/Qp ') . qq{"$script_path" 2>&1};
@@ -5821,7 +5951,7 @@ sub compile_iss_file {
             installer_path => $expected_installer,
         });
         return;
-    }, $iscc, $iss_path, $installer_path, $q, $self->{_verbose_diagnostics})->detach();
+    }, $iscc, $iss_path, $installer_path, $q, $self->{_verbose_diagnostics});
 }
 
 sub load_iss_file {
@@ -5916,7 +6046,8 @@ sub run_app_installer {
 
     my $q = $self->{_q};
 
-    threads->create(sub {
+    $self->_diagnostic('Test installer', installer => $installer, cwd => $run_dir);
+    $self->_start_build_worker('Test Installer', 'INSTALLER_DONE', sub {
         my ($path, $dir, $qref) = @_;
 
         my $orig = eval { Cwd::getcwd() } || '';
@@ -5924,7 +6055,7 @@ sub run_app_installer {
 
         if (!chdir $dir) {
             $qref->enqueue("[worker][error] failed to chdir to '$dir': $!\n");
-            $qref->enqueue("[installer done] exit_code=1\n");
+            $qref->enqueue({ type => 'INSTALLER_DONE', exit_code => 1 });
             return;
         }
 
@@ -5946,9 +6077,9 @@ sub run_app_installer {
         }
 
         chdir $orig if $orig;
-        $qref->enqueue("[installer done] exit_code=$exit\n");
+        $qref->enqueue({ type => 'INSTALLER_DONE', exit_code => $exit });
         return;
-    }, $installer, $run_dir, $q)->detach();
+    }, $installer, $run_dir, $q);
 }
 
 

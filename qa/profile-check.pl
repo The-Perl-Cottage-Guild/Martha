@@ -20,7 +20,13 @@ my $root = tempdir('Martha profiles XXXXXXXX', TMPDIR => 1, CLEANUP => 1);
 my $entry = File::Spec->catfile($root, 'app.pl');
 my $project = File::Spec->catfile($root, 'app.wxp');
 my $build_root = $root;
-$frame->_write_text_file($entry, 'print "PROFILE SOURCE ", $^X, "\n";') or die 'Cannot write fixture';
+$frame->_write_text_file($entry, <<'PERL') or die 'Cannot write fixture';
+print "PROFILE SOURCE ", $^X, "\n";
+if ($ENV{MARTHA_TEST_EXE_FAILURE}) {
+    warn "PROFILE FIXTURE stderr\n";
+    exit 7;
+}
+PERL
 sub click {
     my ($dialog, $label) = @_;
     my ($button) = grep { $_->isa('Wx::Button') && $_->GetLabel eq $label } $dialog->GetChildren;
@@ -135,13 +141,14 @@ sub click {
     die 'Target is missing its own packaging tools' unless $env->{tools}{gmake} && $env->{tools}{pp_autolink};
     $frame->_test_project_source();
     my $wait_for = sub {
-        my ($pattern) = @_;
+        my ($pattern, $expected_exit) = @_;
+        $expected_exit //= 0;
         my $until = time + 150;
         while (time < $until) {
             $frame->_drain_worker_queue();
             my $log = $frame->{txt_cmd_io}->GetValue;
             if ($log =~ $pattern) {
-                die $log if $1;
+                die $log if $1 != $expected_exit;
                 return $log;
             }
             $app->Yield;
@@ -157,6 +164,15 @@ sub click {
     $frame->_build_project_exe();
     $wait_for->(qr/\[make done\] exit_code=(\d+)/);
     die 'No current console build' unless $frame->_has_current_build();
+    {
+        local $ENV{MARTHA_TEST_EXE_FAILURE} = 1;
+        $frame->{txt_cmd_io}->ChangeValue('');
+        $frame->run_exe_file;
+        my $test = $wait_for->(qr/\[exe done\] exit_code=(\d+)/, 7);
+        die 'Test EXE did not capture both streams and the failing exit code'
+            unless $test =~ /PROFILE SOURCE/ && $test =~ /PROFILE FIXTURE stderr/;
+        print "Test EXE captured stdout, stderr, and exit 7.\n";
+    }
     my $makefile = $frame->_current_makefile_text();
     die 'Console configuration added --gui' if $makefile =~ /--gui\b/;
     die 'Console configuration has the wrong directory' unless $frame->_configured_dist_path =~ /dist-console$/;

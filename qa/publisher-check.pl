@@ -451,6 +451,10 @@ for my $name (qw(button_1 button_2 button_5)) {
     cmp_ok(abs($top - $copy_top), '<=', 2, "$name shares the Copy All Output row");
 }
 my (undef, $source_top) = $frame->{makefile_source_summary}->GetPositionXY;
+my ($generate_left) = $frame->{button_3}->GetPositionXY;
+my ($find_left) = $frame->{find_dlls_button}->GetPositionXY;
+ok($generate_left < $find_left, 'Generate is the first action in the Makefile group');
+ok($frame->{button_3}->GetBitmap->IsOk, 'Generate shows an icon alongside its label');
 my $icon_right = 0;
 for my $name (qw(button_3 save_makefile_button load_makefile button_1 button_2 button_5)) {
     my $text = $frame->{$name};
@@ -548,7 +552,7 @@ set_verbose_output($package_verbose, 1);
 ok($makefile_verbose->GetValue, 'turning verbose output on in Package Application updates Makefile');
 is(MyFrame::_preferences_config()->Read('VerboseDiagnostics', '0'), '1', 'verbose preference is saved');
 $frame->_diagnostic('Detailed fixture', path => 'C:/Perl/bin/perl.exe');
-like($frame->{txt_cmd_io}->GetValue, qr/\[diagnostics \Q$release\E [^]]+\] Detailed fixture \{"path":"C:\/Perl\/bin\/perl\.exe"\}/,
+like($frame->{txt_cmd_io}->GetValue, qr/\[diagnostics \Q$release\E [^]]+\] Detailed fixture \{"file":"publisher-check\.pl","handler":"main","line":\d+,"path":"C:\/Perl\/bin\/perl\.exe"\}/,
     'verbose diagnostic includes version, time, event and detail');
 like($frame->{package_output}->GetValue, qr/Detailed fixture/, 'verbose output reaches the main output box too');
 set_verbose_output($makefile_verbose, 0);

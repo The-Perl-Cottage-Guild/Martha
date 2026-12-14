@@ -6,6 +6,11 @@
 - Use **Verbose output** on either **Makefile** or **Package Application**.
   Both checkboxes reflect the same saved setting.
 - Find the active Perl environment's name in the bottom status bar.
+- Use **Generate** first in the Makefile action group. It checks dependencies,
+  discovers DLLs, and prepares the Makefile for review.
+- Use **Test EXE** to launch the packaged application and see its output and
+  exit status. Verbose output includes commands, dialog responses, and the
+  relevant Martha handlers and source lines.
 
 ## 0.005_31
 

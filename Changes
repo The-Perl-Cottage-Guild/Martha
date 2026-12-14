@@ -6,6 +6,12 @@ Revision history for App-Martha
     - Add Verbose output on Makefile and synchronize it with the saved
       preference on Package Application.
     - Show the active Perl environment's name in the bottom status bar.
+    - Fix Test EXE launch quoting on Windows and capture application output,
+      errors, and exit status. Clean up dependency and DLL scan work files.
+    - Include handler and line details, dialogs, commands, and results in
+      verbose output across the packaging workflow.
+    - Put Generate first in the Makefile action group and give both Generate
+      controls the same document and gear icon.
 
 0.005_31  2026-12-14
     - Recognize Windows short-path aliases for DLLs in the selected Perl

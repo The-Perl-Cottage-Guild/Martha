@@ -150,12 +150,29 @@ my $ok = eval {
         }
         die 'Build EXE did not show progress after finding DLLs' if !$tab && !$showed_build_phase;
         die "$label did not accept a short toolkit path"
-            unless $frame->{txt_cmd_io}->GetValue =~ /"inside_environment":1,"reported_path":"[^"\r\n]*~/;
+            unless $frame->{txt_cmd_io}->GetValue =~ /"inside_environment":1,[^\r\n]*"reported_path":"[^"\r\n]*~/;
         print "$label passed with a real 8.3 alias\n";
     }
 
     my $exe = $frame->_built_exe_path;
     die 'Build did not produce NHC Explorer' unless -f $exe;
+    {
+        my $marker = File::Spec->catfile($workspace, 'started-by-martha.txt');
+        local $ENV{MARTHA_NHC_SMOKE_MARKER} = $marker;
+        my $button = $frame->{package_test_exe};
+        my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $button->GetId);
+        $click->SetEventObject($button);
+        $button->GetEventHandler->ProcessEvent($click);
+        my $deadline = time + 60;
+        while (time < $deadline && $frame->{txt_cmd_io}->GetValue !~ /\[exe done\]/) {
+            $app->Yield;
+            $frame->_drain_worker_queue;
+            sleep(0.1);
+        }
+        die 'Test EXE did not launch NHC Explorer through Martha'
+            unless -f $marker && $frame->{txt_cmd_io}->GetValue =~ /\[exe done\] exit_code=0\b/;
+        print "Martha Test EXE opened NHC Explorer\n";
+    }
     my $isolated = File::Spec->catdir($workspace, 'Clean launch');
     make_path($isolated);
     my $relocated = File::Spec->catfile($isolated, 'nhc-explorer.exe');
