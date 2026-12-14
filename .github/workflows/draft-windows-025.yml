@@ -4,6 +4,7 @@ on:
     branches: [master, draft-martha-0.005_25]
     paths:
       - dist.ini
+      - qa/publisher-check.pl
       - .github/workflows/draft-windows-025.yml
   workflow_dispatch:
 permissions:
