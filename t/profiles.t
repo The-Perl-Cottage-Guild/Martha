@@ -1,6 +1,7 @@
 use strict;
 use warnings;
 use Test::More;
+use Cwd qw(abs_path);
 use File::Path qw(make_path);
 use File::Spec;
 use File::Temp qw(tempdir);
@@ -43,7 +44,7 @@ my $dll = $file->('c', 'bin', 'example.dll');
 open my $out, '>', $dll or die $!;
 close $out;
 my $relative = File::Spec->catfile(qw(c bin example.dll));
-is_deeply([App::Martha::Profiles::dlls_for($root, $relative)], [$dll], 'profile resolves DLL from its own Perl tree');
+is_deeply([App::Martha::Profiles::dlls_for($root, $relative)], [abs_path($dll)], 'profile resolves DLL from its own Perl tree');
 eval { App::Martha::Profiles::dlls_for($root, File::Spec->catfile('..', 'other.dll')) };
 like($@, qr/Invalid path/, 'profile cannot cross outside its Perl tree');
 eval { App::Martha::Profiles::dlls_for($root, 'missing.dll') };

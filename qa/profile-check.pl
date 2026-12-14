@@ -17,6 +17,7 @@ my $frame = $app->GetTopWindow;
 my $root = tempdir('Martha profiles XXXXXXXX', TMPDIR => 1, CLEANUP => 1);
 my $entry = File::Spec->catfile($root, 'app.pl');
 my $project = File::Spec->catfile($root, 'app.wxp');
+my $build_root = $root;
 $frame->_write_text_file($entry, 'print "PROFILE SOURCE ", $^X, "\n";') or die 'Cannot write fixture';
 {
     no warnings 'redefine';
@@ -29,7 +30,7 @@ $frame->_write_text_file($entry, 'print "PROFILE SOURCE ", $^X, "\n";') or die '
     };
     local *Wx::FileDialog::ShowModal = sub {
         die 'Wrong console Makefile default' unless $_[0]->GetFilename eq 'Martha-console.mk';
-        $_[0]->SetPath(File::Spec->catfile($root, 'Martha-console.mk'));
+        $_[0]->SetPath(File::Spec->catfile($build_root, 'Martha-console.mk'));
         return Wx::wxID_OK();
     };
     $frame->_use_perl_script($entry);
@@ -87,6 +88,11 @@ $frame->_write_text_file($entry, 'print "PROFILE SOURCE ", $^X, "\n";') or die '
     $frame->_apply_project_state($saved, File::Spec->catfile($moved, 'app.wxp'));
     die 'Moved project did not resolve its files' unless $frame->{perl_script_path}->GetValue =~ /Moved project[\\\/]app\.pl$/;
     die 'Moved project kept an old Makefile runnable' unless $frame->{_scan_failed};
+    $build_root = $moved;
+    $frame->{txt_cmd_io}->ChangeValue('');
+    $frame->_build_project_exe();
+    $wait_for->(qr/\[make done\] exit_code=(\d+)/);
+    die 'Moved project could not build a current EXE' unless $frame->_has_current_build();
 }
 $frame->Destroy;
 print "Verified named Perl, separate console build, retained configurations and moved project.\n";
