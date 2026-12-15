@@ -91,15 +91,25 @@ PrivilegesRequired=lowest
 OutputDir=.
 OutputBaseFilename=$output
 ISS
-    $frame->compile_iss_file(undef);
+    {
+        no warnings 'redefine';
+        local *MyFrame::_message_box = sub {
+            return Wx::wxYES() if $_[1] eq 'Custom installer script' || $_[1] eq 'Review Installer Changes';
+            die "Unexpected compiler dialog: $_[0]";
+        };
+        $frame->compile_iss_file(undef);
+    }
     my $deadline = time() + 60;
     while ($frame->{_installer_build_in_progress} && time() < $deadline) {
         $frame->_drain_worker_queue;
         sleep 0.1;
     }
     my $log = $frame->{txt_cmd_io}->GetValue;
-    is($frame->{_iss_last_compile_exit}, 0, "compiled $output") or diag $log;
-    ok(-s File::Spec->catfile($work, "$output.exe"), "created $output.exe");
+    is($frame->{_manual_compile_exit}, 0, "compiled $output manually") or diag $log;
+    my ($created) = grep { /[\\\/]\Q$output.exe\E\z/i } @{$frame->{_manual_installer_outputs} // []};
+    ok($created && -s $created, "created $output.exe in private output folder");
+    ok(!$frame->{_iss_has_compiled}, 'bare script cannot certify a project installer');
+    ok(!-e File::Spec->catfile($work, "$output.exe"), 'manual compile did not publish to the source directory');
     like($log, qr/\Q[iss] ISCC.exe=$expected\E/, 'build log identifies selected compiler');
     like($log, qr/\QInno Setup \E.*\Q$version\E/i, 'build log contains the compiler version');
 }

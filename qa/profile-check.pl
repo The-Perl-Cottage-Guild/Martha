@@ -193,7 +193,26 @@ sub click {
     die 'Console configuration has the wrong directory' unless $frame->_configured_dist_path =~ /dist-console$/;
     die 'Could not save project' unless $frame->_save_project_to_path($project);
     my $saved = decode_json($frame->_read_text_file($project));
-    die 'Saved WXP is not portable' unless $saved->{version} == 7 && $saved->{source_root} eq '.'
+    require App::Martha::ProjectFormat;
+    App::Martha::ProjectFormat::validate($saved);
+    my $invalid = File::Spec->catfile($root, 'future.wxp');
+    $frame->_write_text_file($invalid, '{"format":"wxperl-helper-project","version":99}', 1) or die 'Cannot write future project fixture';
+    {
+        my $before = $frame->_project_settings_signature();
+        my $destination = $frame->{_project_saved_path};
+        my $draft = $frame->{_import_draft_marker};
+        no warnings 'redefine';
+        local *MyFrame::_message_box = sub {
+            die "Unexpected dialog: $_[0]" unless $_[1] eq 'Open Project' && $_[0] =~ /Unsupported project version/;
+            return Wx::wxOK();
+        };
+        die 'Future project was accepted' if $frame->_open_project_from_path($invalid);
+        die 'Rejected project changed the active session' unless $frame->_project_settings_signature eq $before
+            && $frame->{_project_saved_path} eq $destination
+            && ($frame->{_import_draft_marker} // '') eq ($draft // '');
+    }
+
+    die 'Saved WXP is not portable' unless $saved->{version} == 8 && $saved->{source_root} eq '.'
         && $saved->{perl_script_path} eq 'app.pl' && $saved->{local_environment_id} eq $profile_id;
     $frame->_switch_build_mode('release');
     die 'Unbuilt release configuration reports success' if $frame->{_packaging_controls}{build}[1]->GetLabel =~ /Complete|Up to date/;

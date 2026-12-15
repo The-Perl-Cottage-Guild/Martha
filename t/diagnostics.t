@@ -1,0 +1,10 @@
+use strict;
+use warnings;
+use Test::More;
+use App::Martha::Diagnostics;
+my $text=App::Martha::Diagnostics::redact('https://user:fake-password@example.com/path?auth=fake-token API_KEY=anothersecret');
+unlike($text,qr/fake-password|fake-token|anothersecret/,'URL and explicit token redacted');
+like($text,qr/example[.]com\/path/,'retain useful destination');
+my $fields=App::Martha::Diagnostics::redact_tree({url=>'https://host/x?key=private'});
+unlike($fields->{url},qr/private/,'structured value redacted');
+done_testing;

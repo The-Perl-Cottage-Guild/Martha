@@ -213,6 +213,33 @@ them.
   Generated Windows recipes use the selected Perl and PAR::Packer directly
   so wxWidgets paths with spaces are quoted correctly.
 
+Newly generated recipes build into a private, same-volume candidate folder.
+Martha validates the candidate's PE subsystem and checks the current build
+inputs before publishing the EXE. The existing EXE remains in place if
+validation or publication fails. `gmake -f Martha.mk` and
+`gmake -f Martha.mk all` both build; the standalone finalizer requires the
+Martha installation that generated the recipe. `clean` deliberately does not
+delete output files. Regenerate older Martha recipes rather than running
+their unsafe default cleanup target. A custom or edited recipe can be run
+manually after review, but its output is not certified for Package App.
+
+Saving WXP, generated Makefiles and installer scripts stages the bytes before
+replacement. If the destination changes after review, save again only after
+reviewing those changes. Replacement errors report recovery locations when
+needed. Schema 8 records per-mode artifact locations and generated-script
+fingerprints; opening a project does not upgrade the saved file until you save.
+Moved projects require regeneration/review and must reselect external output
+destinations.
+
+Generated installers compile in a private release folder using the reviewed
+script bytes and the current verified application executable. Only a matching
+fresh installer is promoted. Edited/custom scripts compile manually into a
+private folder and their outputs remain unverified. Use the reported output
+path for manual review; Test Installer requires a verified managed result.
+Generated installers use cooperative CloseApplications behavior; legacy
+scripts containing force-close commands are not modified merely by opening
+them and require explicit review before manual compilation.
+
 Save the Martha project to keep your module, DLL and resource selections.
 Use **Copy All Output** to copy the diagnostic log.
 

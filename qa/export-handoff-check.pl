@@ -132,8 +132,8 @@ my $ok = eval {
         $frame->{iss_chk_launch}->SetValue(1);
         $frame->generate_iss_preview;
         my $preview = $frame->_iss_preview_text;
-        die 'Generated installer does not offer an unchecked Finish-page launch'
-            unless $preview =~ /Flags:[^\r\n]*postinstall[^\r\n]*skipifsilent[^\r\n]*unchecked/;
+        die 'Generated installer does not offer a checked Finish-page launch'
+            unless $preview =~ /Flags:[^\r\n]*postinstall[^\r\n]*skipifsilent/ && $preview !~ /Flags:[^\r\n]*postinstall[^\r\n]*unchecked/;
         my ($actual) = $preview =~ /^AppId=([^\r\n]+)$/m;
         die 'Installer identity or scope changed' unless $actual && (!$id || $actual eq $id)
             && $preview =~ /^PrivilegesRequired=lowest$/m;

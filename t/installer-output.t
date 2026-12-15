@@ -1,0 +1,35 @@
+use strict;
+use warnings;
+use Test::More;
+use File::Temp qw(tempdir);
+use File::Spec;
+use App::Martha::Artifacts ();
+use App::Martha::FileOps ();
+my $root = tempdir(CLEANUP=>1);
+my $path = sub {File::Spec->catfile($root,$_[0])};
+my $write = \&App::Martha::FileOps::write_bytes;
+my $read = \&App::Martha::FileOps::read_bytes;
+my ($iss,$payload,$compiler,$output) = map {$path->($_)} qw(install.iss application.exe ISCC.exe setup.exe);
+$write->($iss,'reviewed script',''); $write->($payload,'payload A',''); $write->($compiler,'compiler A','');
+$write->($output,'older installer A','');
+my $frozen = App::Martha::Artifacts::freeze_script($iss,$read->($iss));
+is($read->($frozen), 'reviewed script', 'compiler gets frozen reviewed bytes');
+is(File::Spec->abs2rel($frozen,$root),File::Basename::basename($frozen),'frozen script retains original directory');
+my $inputs = App::Martha::Artifacts::capture_inputs($iss,$frozen,$payload,$compiler);
+ok(App::Martha::Artifacts::verify_inputs($inputs),'unchanged inputs verified');
+for my $input ($iss,$frozen,$payload,$compiler) {
+    my $previous = $read->($input);
+    my @stat = stat $input;
+    $write->($input, 'x' x length($previous));
+    utime $stat[8], $stat[9], $input;
+    eval { App::Martha::Artifacts::verify_inputs($inputs) };
+    like($@,qr/Build input changed/,'changed bytes detected even with restored times and same length');
+    is($read->($output),'older installer A','older setup preserved on changed input');
+    $write->($input,$previous);
+}
+my $stage = App::Martha::Artifacts::stage($output);
+$write->(File::Spec->catfile($stage->{dir},'different-setup.exe'),'B','');
+eval { App::Martha::Artifacts::publish($stage,2) };
+like($@,qr/invalid candidate/,'different setup name cannot validate older expected setup');
+is($read->($output),'older installer A','old public setup untouched');
+done_testing;

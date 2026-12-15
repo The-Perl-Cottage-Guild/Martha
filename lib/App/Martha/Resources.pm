@@ -48,40 +48,65 @@ sub packaging_paths {
     } sort keys %files;
 }
 
-sub packaging_digest {
+# Conservative static local closure: all lib PMs and direct/transitive literal
+# use/require references to adjacent modules. Dynamic loads still need scanner
+# evidence, forced includes or runtime tests; this is not a full Perl parser.
+sub packaging_manifest {
     my ($project, $root, $entry, @extra) = @_;
-    require Digest::SHA;
+    my $cache = ref($extra[-1]) eq 'HASH' ? pop @extra : undef;
     require File::Find;
-    my $digest = Digest::SHA->new(256);
-    my @files;
-    push @files, $entry if length $entry;
+    require File::Basename;
+    require App::Martha::InputKeys;
+    my %files;
+    my $base = abs_path($project) // die "Project root missing: $project\n";
+    my $add = sub {
+        my ($file) = @_;
+        my $relative = project_relative_path($base, $file);
+        $files{$relative} = abs_path($file);
+    };
+    my @source = ($entry);
     if ($root) {
-        push @files, grep { -f $_ } map { File::Spec->catfile($root, $_) } qw(META.json META.yml);
         my $lib = File::Spec->catdir($root, 'lib');
         if (-d $lib) {
             File::Find::find({ no_chdir => 1, wanted => sub {
-                push @files, $_ if -f $_ && /[.]pm\z/i;
+                push @source, $_ if -f $_ && /[.]pm\z/i;
             } }, $lib);
+        }
+        my %seen;
+        while (@source) {
+            my $file = shift @source;
+            next if $seen{abs_path($file) // $file}++;
+            $add->($file);
+            my $text = App::Martha::FileOps::read_bytes($file);
+            while ($text =~ /(?:^|[;\n])\s*(?:use|require)\s+([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\b/gm) {
+                my @parts = split /::/, $1;
+                $parts[-1] .= '.pm';
+                for my $dir (File::Basename::dirname($file), $lib, $root, File::Basename::dirname($entry)) {
+                    my $candidate = File::Spec->catfile($dir, @parts);
+                    if (-f $candidate) { push @source, $candidate; last; }
+                }
+            }
+        }
+        for my $name (qw(META.json META.yml cpanfile)) {
+            my $path = File::Spec->catfile($root,$name);
+            $add->($path) if -f $path;
         }
         my $share = File::Spec->catdir($root, 'share');
         my @paths = (-d $share ? ([$share, 'share']) : (), packaging_paths($project, @extra));
         for my $resource (@paths) {
-            my ($path, $destination) = @$resource;
-            $digest->add($destination, "\0");
+            my ($path) = @$resource;
             if (-d $path) {
-                File::Find::find({ no_chdir => 1, wanted => sub { push @files, $_ if -f $_ } }, $path);
+                File::Find::find({ no_chdir => 1, wanted => sub { $add->($_) if -f $_ } }, $path);
             } else {
-                push @files, $path;
+                $add->($path);
             }
         }
     }
-    my %seen;
-    for my $file (sort grep { !$seen{$_}++ } map { abs_path($_) // $_ } @files) {
-        open my $fh, '<:raw', $file or die "Cannot read packaging input $file: $!\n";
-        my $bytes = Digest::SHA->new(256)->addfile($fh)->hexdigest;
-        $digest->add($file, "\0", $bytes, "\0");
-    }
-    return $digest->hexdigest;
+    return [map { +{ path=>$_, sha256=>$cache ? App::Martha::InputKeys::display_hash($cache,$files{$_})
+        : App::Martha::InputKeys::file_hash($files{$_}) } } sort keys %files];
 }
-
+sub packaging_digest {
+    require App::Martha::InputKeys;
+    return App::Martha::InputKeys::key(packaging_manifest(@_));
+}
 1;

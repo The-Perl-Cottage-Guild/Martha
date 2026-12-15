@@ -47,6 +47,13 @@ BEGIN {
 
 use Wx;
 use App::Martha ();
+use App::Martha::BuildState ();
+use App::Martha::InputKeys ();
+use App::Martha::PackagePlan ();
+use App::Martha::InstallerPolicy ();
+use App::Martha::IconAssets ();
+use App::Martha::Diagnostics ();
+use App::Martha::NativeGraph ();
 use threads;
 use Thread::Queue;
 use File::Spec;
@@ -75,7 +82,7 @@ use constant {
     TAB_INNO     => 2,
 
     CURRENT_PERL_NAME => 'Current Strawberry Perl',
-    PROJECT_FORMAT_VERSION => 7,
+    PROJECT_FORMAT_VERSION => 8,
 };
 
 sub new {
@@ -451,9 +458,14 @@ sub new {
     $self->{iss_chk_launch} = Wx::CheckBox->new($self->{inno_setup_tab}, wxID_ANY, "Offer to launch the app on the Finish page");
     $self->{iss_chk_launch}->SetValue(1);
     $self->{iss_opt_sizer}->Add($self->{iss_chk_launch}, 0, wxEXPAND, 0);
+    $self->{iss_chk_launch_checked} = Wx::CheckBox->new($self->{inno_setup_tab}, wxID_ANY, "Checked by default");
+    $self->{iss_chk_launch_checked}->SetValue(1);
+    $self->{iss_opt_sizer}->Add($self->{iss_chk_launch_checked}, 0, wxLEFT, 24);
+    Wx::Event::EVT_CHECKBOX($self, $self->{iss_chk_launch}->GetId, sub {
+        $self->{iss_chk_launch_checked}->Enable($self->{iss_chk_launch}->GetValue);
+        $self->_refresh_packaging_dashboard;
+    });
 
-    $self->{iss_chk_kill_running} = Wx::CheckBox->new($self->{inno_setup_tab}, wxID_ANY, "Force close the running app on upgrade (advanced)");
-    $self->{iss_opt_sizer}->Add($self->{iss_chk_kill_running}, 0, wxEXPAND, 0);
 
     $self->{iss_btn_row} = Wx::BoxSizer->new(wxHORIZONTAL);
     $self->{iss_left_sizer}->Add($self->{iss_btn_row}, 0, wxEXPAND, 10);
@@ -470,7 +482,7 @@ sub new {
     $self->{iss_btn_compile} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Build Installer");
     $self->{iss_btn_row}->Add($self->{iss_btn_compile}, 0, wxEXPAND|wxLEFT, 6);
 
-    $self->{button_7} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Test Installer");
+    $self->{button_7} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Run Installer...");
     $self->{iss_btn_row}->Add($self->{button_7}, 0, wxEXPAND|wxLEFT, 6);
 
     $self->{edit_iss} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Edit Script");
@@ -717,9 +729,7 @@ sub new {
     $self->{_play_timer} = Wx::Timer->new($self, wxID_ANY);
     $self->{_play_timer}->Start(1000);
     Wx::Event::EVT_TIMER($self, $self->{_play_timer}, sub {
-        $self->_refresh_play_button();
-        $self->_refresh_packaging_dashboard if $self->{_packaging_active}
-            || ($self->{notebook_1}->GetSelection == TAB_GENERAL && time % 3 == 0);
+        $self->_refresh_packaging_dashboard if $self->{_packaging_active} || time % 3 == 0;
     });
 
     # A source may be typed or pasted as well as selected with Browse.
@@ -951,7 +961,7 @@ sub _bind_package_actions {
     $layout->Add($self->{package_output}, 1, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 8);
     _label_button_icon($copy, sub { _packaging_icon('copy', $_[0]) });
     Wx::Event::EVT_BUTTON($self, $copy->GetId, sub {
-        $self->_copy_text($self->{package_output}->GetValue);
+        $self->_copy_text($self->{txt_cmd_io}->GetValue);
     });
     $self->{general_config_tab}->Layout();
 
@@ -1007,7 +1017,7 @@ sub _add_packaging_dashboard {
         if ($button) {
             $old->Detach($button);
         } else {
-            $button = $self->{$name} = Wx::Button->new($tab, wxID_ANY, 'Test Installer');
+            $button = $self->{$name} = Wx::Button->new($tab, wxID_ANY, 'Run Installer...');
         }
         $button->SetToolTip($tooltip);
         _label_button_icon($button, $stage_icons{$stage});
@@ -1019,14 +1029,16 @@ sub _add_packaging_dashboard {
     }
     my $folder = $self->{package_output_folder};
     $old->Detach($folder);
-    $folder->SetToolTip('Open the folder of the last portable ZIP, or the RELEASE folder.');
+    $folder->SetToolTip('Reveal the most recent successful ZIP, installer or EXE in this startup mode.');
     _label_button_icon($folder, 'wxART_FOLDER_OPEN');
     Wx::Event::EVT_BUTTON($self, $folder, sub {
         $self->_run_dashboard_action(undef, sub {
-            my $dir = -d ($self->{_zip_folder} // '') ? $self->{_zip_folder} : $self->_configured_release_path();
-            die "Build a ZIP or installer first.\n" unless $dir && -d $dir;
+            my $path=$self->{_last_output_path}//'';
+            my $dir=length($path)?File::Basename::dirname($path):$self->_configured_release_path;
+            die "The recorded output no longer exists: $path\n" if length($path) && !-f $path;
+            die "Build an EXE, ZIP or installer first.\n" unless $dir && -d $dir;
             my $explorer = File::Spec->catfile($ENV{SystemRoot}, 'explorer.exe');
-            system(1, $explorer, $dir) > 0 or die "Could not open $dir.\n";
+            system(1, $explorer, length($path)?('/select,'.$path):$dir) > 0 or die "Could not open $dir.\n";
         });
     });
     $self->{package_test_source}->SetLabel('Run Perl Source');
@@ -1034,10 +1046,9 @@ sub _add_packaging_dashboard {
     my $through = $self->{package_build_through} = Wx::Button->new($tab, wxID_ANY, 'Package App');
     $through->SetToolTip('Check dependencies, find DLLs, build the EXE, and compile the reviewed installer.');
     Wx::Event::EVT_BUTTON($self, $through, sub {
-        $self->_run_dashboard_action('build', sub {
+        $self->_run_dashboard_action('package', sub {
             die "Select an existing Perl entry script.\n" unless -f $self->{perl_script_path}->GetValue;
-            $self->{_build_through_installer} = 1;
-            $self->_scan_project('build');
+            $self->_start_package_operation('installer');
         });
     });
     my $summary = $self->{packaging_summary} = Wx::StaticText->new(
@@ -1049,6 +1060,17 @@ sub _add_packaging_dashboard {
     $footer->Add($through, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
     $footer->Add($folder, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
     $footer->Add($summary, 1, wxALIGN_CENTER_VERTICAL);
+    my $stop=$self->{package_stop}=Wx::Button->new($tab,wxID_ANY,'Stop after this step');
+    $stop->Enable(0);
+    $stop->SetToolTip('Let the current process finish safely; do not start subsequent packaging steps.');
+    Wx::Event::EVT_BUTTON($self,$stop,sub {
+        return unless $self->{_worker_active_attempt};
+        $self->{_stop_after_step}=$self->{_worker_active_attempt};
+        $self->_stop_package_operation('Stop requested; allowing the active process to complete safely.');
+        $self->_append_io("[package] Stop after current step requested.\n");
+        $self->_refresh_packaging_dashboard;
+    });
+    $footer->Add($stop,0,wxLEFT,6);
     $old->Add($grid, 0, wxEXPAND | wxBOTTOM, 6);
     $old->Add($footer, 0, wxEXPAND);
     $tab->Layout;
@@ -1058,6 +1080,14 @@ sub _normalized_build_text {
     my ($text) = @_;
     $text =~ s/\r\n/\n/g;
     return $text;
+}
+
+sub _build_text_hash {
+    my ($text) = @_;
+    require Digest::SHA;
+    $text = _normalized_build_text($text // '');
+    $text = Encode::encode('UTF-8', $text) if utf8::is_utf8($text);
+    return Digest::SHA::sha256_hex($text);
 }
 
 sub _makefile_recipe {
@@ -1104,7 +1134,7 @@ sub _packaging_stage_keys {
     ]));
     my $make = $self->_current_makefile_text;
     my $build = Digest::SHA::sha256_hex($json->encode([
-        $source, $self->{_build_mode},
+        $source, $self->{_build_mode}, scalar(eval { $self->_build_configuration_digest }),
         map({ _packaging_path_key($_) } ($self->_project_root_path, $self->_built_exe_path,
             $self->{makefile_cbin}->GetValue, $self->{_makefile_saved_path},
             $self->_branding_effective_asset('app_icon'))),
@@ -1116,16 +1146,19 @@ sub _packaging_stage_keys {
     my @compiler_stat = $compiler ? stat($compiler) : ();
     my $iss = $self->_iss_preview_text;
     my $iss_file = $self->{_iss_saved_path} // '';
-    my $exe = Digest::SHA::sha256_hex($json->encode([$build, _output_stamp($self->_built_exe_path)]));
+    my $verified = $self->{_mode_artifacts}{$self->{_build_mode} // 'release'}{build} // {};
+    my $exe = Digest::SHA::sha256_hex($json->encode([$build, $verified->{hash} // '',
+        _output_stamp($self->_built_exe_path)]));
     my $zip = Digest::SHA::sha256_hex($json->encode([$exe, $self->{iss_app_version}->GetValue]));
     my $installer = Digest::SHA::sha256_hex($json->encode([
-        $exe, _packaging_path_key($compiler), @compiler_stat[7, 9], _normalized_build_text($iss),
+        $exe, _packaging_path_key($compiler), $self->_input_digest($compiler), App::Martha::InputKeys::bytes_hash($iss),
+        $self->_installer_art_keys,
         map({ $self->{$_}->GetValue } qw(iss_app_name iss_app_version iss_appid iss_app_publisher
-            iss_output_base iss_chk_desktop_icon iss_chk_launch iss_chk_kill_running)),
+            iss_output_base iss_chk_desktop_icon iss_chk_launch iss_chk_launch_checked)),
         $self->{iss_install_scope}->GetSelection,
         map({ _packaging_path_key($_) } ($iss_file, $self->_configured_release_path,
             $self->_branding_effective_asset('setup_icon'))),
-        $iss_file && -f $iss_file ? _normalized_build_text($self->_read_text_file($iss_file)) : '',
+        $iss_file && -f $iss_file ? $self->_input_digest($iss_file) : '',
     ]));
     my $install = Digest::SHA::sha256_hex($json->encode([
         $installer, _output_stamp($self->{_iss_last_installer_path} // '')]));
@@ -1140,8 +1173,10 @@ sub _packaging_stage_started {
     $self->{_packaging_started} = time;
     $self->{_packaging_phase} = $message;
     $self->{_packaging_start_key} = $self->_packaging_stage_keys->{$stage};
-    delete $self->{_packaging_results}{$stage};
-    delete $self->{_packaging_result_keys}{$stage};
+    unless (($stage eq 'exe' && $self->{_running_previous_exe})
+        || ($stage eq 'build' && $message eq 'Finding DLLs...')) {
+        $self->{_packaging_attempts}{$stage} = { key => $self->{_packaging_start_key}, time => time, result => 'Working' };
+    }
     $self->_diagnostic('Packaging stage started', stage => $stage, key => $self->{_packaging_start_key},
         mode => $self->{_build_mode}, environment => $self->_active_environment_key);
     $self->_set_build_activity($message);
@@ -1151,17 +1186,25 @@ sub _packaging_stage_started {
 sub _packaging_stage_finished {
     my ($self, $stage, $exit, $message) = @_;
     my $keys = $self->_packaging_stage_keys;
+    my $start_key = $self->{_packaging_start_key} // $keys->{$stage};
     my $changed = defined($self->{_packaging_start_key}) && $self->{_packaging_start_key} ne ($keys->{$stage} // '');
     if ($self->{_packaging_active} && $self->{_packaging_active} eq $stage) {
         delete @{$self}{qw(_packaging_active _packaging_started _packaging_phase _packaging_start_key)};
         $self->_set_build_activity;
     }
-    if (!$exit && !$changed && exists $keys->{$stage}) {
-        $self->{_packaging_checks}{$stage} = $keys->{$stage};
+    unless ($stage eq 'exe' && $self->{_running_previous_exe}) {
+        if (!$exit && !$changed && exists $keys->{$stage}) {
+            $self->{_packaging_checks}{$stage} = $keys->{$stage};
+        }
+        $self->{_packaging_results}{$stage} = $exit ? 'Failed'
+            : $changed ? 'Settings changed' : 'Complete';
+        $self->{_packaging_result_keys}{$stage} = $start_key;
+        $self->{_packaging_attempts}{$stage} = {
+            %{$self->{_packaging_attempts}{$stage} // {}},
+            key => $start_key, finished => time, exit => $exit,
+            result => $self->{_packaging_results}{$stage}, reason => $message,
+        };
     }
-    $self->{_packaging_results}{$stage} = $exit ? 'Failed'
-        : $changed ? 'Settings changed' : 'Complete';
-    $self->{_packaging_result_keys}{$stage} = $keys->{$stage};
     $self->_diagnostic('Packaging stage finished', stage => $stage, exit_code => $exit,
         current_key => $keys->{$stage}, changed => $changed ? 1 : 0,
         mode => $self->{_build_mode}, environment => $self->_active_environment_key);
@@ -1172,61 +1215,170 @@ sub _packaging_stage_finished {
 sub _run_dashboard_action {
     my ($self, $stage, $run) = @_;
     return if $self->{_packaging_active} || $self->{_build_in_progress} || $self->{_installer_build_in_progress};
+    if (defined $stage) {
+        my $decision = $self->_packaging_decision($stage, 1);
+        unless ($decision->{enabled}) {
+            _message_box($decision->{label}, 'Package Application', wxOK | wxICON_INFORMATION, $self);
+            return;
+        }
+    }
     my $ok = eval { $run->(); 1 };
     if (!$ok) {
         my $error = $@;
         $self->_append_io($error);
-        $self->_packaging_stage_finished($stage, 1, 'Action failed. See Output.') if defined $stage;
+        if (defined($stage) && ($self->{_packaging_active} // '') eq $stage) {
+            $self->_packaging_stage_finished($stage, 1, 'Action failed. See Output.');
+        } else {
+            $self->SetStatusText('Action could not start. See Output.');
+        }
         _message_box($error, 'Package Application', wxOK | wxICON_ERROR, $self);
     }
-    if ($self->{_build_through_installer} && !$self->{_build_in_progress} && !$self->{_installer_build_in_progress}) {
-        delete $self->{_build_through_installer};
-    }
+    $self->_stop_package_operation('No further work started')
+        if $self->{_package_operation} && !$self->{_build_in_progress}
+            && !$self->{_installer_build_in_progress} && !$self->{_packaging_active};
     $self->_refresh_packaging_dashboard;
+}
+
+sub _stop_package_operation {
+    my ($self, $reason) = @_;
+    my $op = delete $self->{_package_operation} or return;
+    $self->_diagnostic('Packaging operation ended', operation => $op->{id}, endpoint => $op->{endpoint}, reason => $reason);
+    $self->_append_io("[package] $reason\n");
+}
+
+sub _operation_state {
+    my ($self) = @_;
+    my $snapshot = $self->_packaging_snapshot(1);
+    return { mode => $self->{_build_mode} // 'release', environment => $self->_active_environment_key,
+        source => (eval { $self->_packaging_source_digest } // ''),
+        configuration => (eval { $self->_makefile_inputs } // ''),
+        installer_form => App::Martha::InputKeys::key([$self->_installer_art_keys,
+            map({ $self->{$_}->GetValue } qw(iss_app_name iss_app_version iss_appid iss_app_publisher
+                iss_output_base iss_chk_desktop_icon iss_chk_launch iss_chk_launch_checked)),
+            $self->{iss_install_scope}->GetSelection]),
+        build => $snapshot->{build}[0], installer => $snapshot->{compiled} };
+}
+
+sub _start_package_operation {
+    my ($self, $endpoint) = @_;
+    return if $self->{_package_operation} || $self->{_build_in_progress} || $self->{_installer_build_in_progress};
+    my ($env) = eval { $self->_dependency_environment };
+    unless ($env) {
+        _message_box($@ || 'Choose an available Perl environment.', 'Package App', wxOK | wxICON_WARNING, $self);
+        return;
+    }
+    $self->{_dashboard_runtime}{$self->_active_environment_key} = $env;
+    my $build_env = eval { $self->_pcdem_build_environment };
+    unless ($build_env) {
+        _message_box($@ || 'The selected Perl lacks packaging tools.', 'Package App', wxOK | wxICON_WARNING, $self);
+        return;
+    }
+    $self->_sync_derived_fields;
+    if ($endpoint eq 'installer') {
+        my ($compiler) = eval { _selected_inno_compiler() };
+        if (!$compiler) {
+            return unless _message_box(($@ || 'Inno Setup compiler not found. Set it in Config > Preferences.') .
+                "\n\nBuild only the EXE?", 'Package App', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION,
+                $self, 'Build EXE Only', 'Cancel') == wxYES;
+            $endpoint = 'exe';
+        } else {
+            return unless $self->_prepare_iss_preview(0, 1);
+        }
+    }
+    my $state = $self->_operation_state;
+    unless (length($state->{source})) {
+        _message_box('Could not fingerprint the selected project source and resources.', 'Package App', wxOK | wxICON_WARNING, $self);
+        return;
+    }
+    $self->{_package_operation} = {
+        id => join('-', $$, time, ++$self->{_package_operation_number}), endpoint => $endpoint,
+        mode => $state->{mode}, environment => $state->{environment}, source => $state->{source},
+        configuration => $state->{configuration}, installer_form => $state->{installer_form},
+    };
+    $self->_diagnostic('Packaging operation started', %{$self->{_package_operation}});
+    return $self->_continue_package_operation;
+}
+
+sub _continue_package_operation {
+    my ($self, $failed) = @_;
+    my $op = $self->{_package_operation} or return;
+    my $state = $self->_operation_state;
+    $state->{failed} = $failed;
+    my $step = App::Martha::PackagePlan::next_step($op, $state);
+    $op->{next} = $step;
+    $self->_diagnostic('Packaging operation step', operation => $op->{id}, next => $step, %$state);
+    if ($step eq 'done') { $self->_stop_package_operation('Requested artifacts are current.'); return 1 }
+    if ($step eq 'stop') { $self->_stop_package_operation('Packaging stopped. Review Output.'); return }
+    if ($step eq 'run') {
+        $self->_stop_package_operation('Build verified; running EXE as requested.');
+        return $self->run_exe_file;
+    }
+    my $started = eval { $step eq 'installer' ? $self->compile_iss_file(undef, 1) : $self->_build_project_exe };
+    if (!$started) {
+        my $error = $@;
+        $self->_append_io($error) if $error;
+        $self->_stop_package_operation('Packaging stopped before the next stage.');
+    }
+    return $started;
+}
+
+sub _operation_dependency_check {
+    my ($self) = @_;
+    my $op = $self->{_package_operation};
+    my $key = eval { $self->_makefile_inputs } // '';
+    return 1 if $op && length($key) && ($op->{dependency_key} // '') eq $key;
+    my $ok = $self->_check_project_dependencies(0);
+    $op->{dependency_key} = (eval { $self->_makefile_inputs } // '') if $op && $ok;
+    return $ok;
+}
+
+sub _packaging_snapshot {
+    my ($self, $bytes) = @_;
+    local $self->{_display_only}=!$bytes;
+    my @build = $self->_build_validity($bytes);
+    my $keys = $self->_packaging_stage_keys;
+    my $active = $self->{_packaging_active} // '';
+    my $compiled = $build[0] && !$self->{_review_installer_preview}
+        && ($self->{_compiled_package} // '') eq $keys->{installer}
+        && $self->{_iss_has_compiled} && $self->{_installer_hash}
+        && ($bytes ? $self->{_installer_hash} eq _output_digest($self->{_iss_last_installer_path})
+            : $self->{_installer_stamp} && $self->{_installer_stamp} eq _output_stamp($self->{_iss_last_installer_path}));
+    my $zipped = $build[0] && $self->{_zip_hash}
+        && ($self->{_zip_input_key} // '') eq $keys->{zip}
+        && ($bytes ? $self->{_zip_hash} eq _output_digest($self->{_zip_path})
+            : $self->{_zip_stamp} && $self->{_zip_stamp} eq _output_stamp($self->{_zip_path} // ''));
+    return {
+        active => $active, busy => $active || $self->{_build_in_progress} || $self->{_installer_build_in_progress},
+        source_present => -f $self->{perl_script_path}->GetValue ? 1 : 0,
+        environment_available => $self->{_dashboard_runtime}{$self->_active_environment_key} ? 1 : 0,
+        build => \@build, keys => $keys, compiled => $compiled, zipped => $zipped,
+        checks => $self->{_packaging_checks} // {}, results => $self->{_packaging_results} // {},
+        result_keys => $self->{_packaging_result_keys} // {},
+        attempts => $self->{_packaging_attempts} // {},
+    };
+}
+
+sub _packaging_decision {
+    my ($self, $stage, $bytes) = @_;
+    return App::Martha::BuildState::evaluate($self->_packaging_snapshot($bytes), $stage);
 }
 
 sub _refresh_packaging_dashboard {
     my ($self) = @_;
     my $controls = $self->{_packaging_controls} or return;
-    my $active = $self->{_packaging_active} // '';
-    my $busy = $active || $self->{_build_in_progress} || $self->{_installer_build_in_progress};
-    my $source = -f $self->{perl_script_path}->GetValue;
-    my $keys = $self->_packaging_stage_keys;
-    my ($built, $reason) = $self->_build_validity;
-    my $compiled = $built && !$self->{_review_installer_preview} && ($self->{_compiled_package} // '') eq $keys->{installer}
-        && $self->{_installer_stamp} && $self->{_installer_stamp} eq _output_stamp($self->{_iss_last_installer_path} // '');
-    my $zipped = $built && $self->{_zip_stamp}
-        && $self->{_zip_stamp} eq _output_stamp($self->{_zip_path} // '');
-    my %enabled = (source => $source, build => $source, exe => $source, zip => $built,
-        installer => $built, install => $compiled);
-    my %valid = (source => $source, build => $built, exe => $built, zip => $zipped,
-        installer => $compiled, install => $compiled);
+    my $snapshot = $self->_packaging_snapshot;
+    $self->_refresh_play_button($snapshot);
+    my ($active, $busy, $source, $compiled) = @{$snapshot}{qw(active busy source_present compiled)};
+    $self->{package_stop}->Enable($busy && $self->{_worker_active_attempt} && !$self->{_stop_after_step} ? 1:0)
+        if $self->{package_stop};
+    my ($built, $reason) = @{$snapshot->{build}};
     my %colors = (working => [16, 112, 54], passed => [16, 112, 54], stale => [145, 88, 5],
         failed => [162, 35, 35], waiting => [92, 92, 92]);
     for my $stage (sort keys %$controls) {
         my ($button, $label) = @{$controls->{$stage}};
-        my $enabled = !$busy && $enabled{$stage} ? 1 : 0;
+        my $decision = App::Martha::BuildState::evaluate($snapshot, $stage);
+        my ($enabled, $state, $text) = @{$decision}{qw(enabled state label)};
         $button->Enable($enabled);
-        my $check = $self->{_packaging_checks}{$stage} // '';
-        my $result = $self->{_packaging_results}{$stage} // '';
-        my $verified = $valid{$stage} && ($stage eq 'build' || ($check && $check eq $keys->{$stage}));
-        my ($state, $text) = ('waiting', $enabled{$stage} ? 'Ready' : 'Waiting');
-        if ($stage eq $active) {
-            ($state, $text) = ('working', 'Working');
-        } elsif (!$source) {
-            ($state, $text) = ('waiting', 'Waiting');
-        } elsif ($result eq 'Failed' && ($self->{_packaging_result_keys}{$stage} // '') eq $keys->{$stage}) {
-            ($state, $text) = ('failed', 'Failed. See Output.');
-        } elsif ($verified) {
-            ($state, $text) = ('passed', $result eq 'Complete' && $check eq $keys->{$stage} ? 'Complete' : 'Up to date');
-        } elsif ($stage eq 'build' || $stage eq 'exe') {
-            if (!$built) {
-                ($state, $text) = ($reason eq 'Build required' ? 'waiting' : 'stale',
-                    $stage eq 'build' && $reason eq 'Build required' ? 'Ready to build' : $reason);
-            }
-        } elsif ($check || $result eq 'Complete' || $result eq 'Settings changed') {
-            ($state, $text) = ('stale', !$built && $stage ne 'source' ? 'Rebuild required' : 'Needs review');
-        }
         my $dot = $state eq 'working' && time % 2 ? "\N{U+25CB}" : "\N{U+25CF}";
         my $message = "$dot $text";
         if ($label->GetLabel ne $message || ($self->{_dashboard_enabled}{$stage} // -1) != $enabled) {
@@ -1240,16 +1392,17 @@ sub _refresh_packaging_dashboard {
         }
     }
 
-    $self->{package_build_through}->Enable(!$busy && $source ? 1 : 0);
+    $self->{package_build_through}->Enable(App::Martha::BuildState::evaluate($snapshot, 'package')->{enabled});
     $self->{package_output_folder}->Enable(-d ($self->{_zip_folder} // '') || -d ($self->_configured_release_path // '') ? 1 : 0);
     my $summary = $active ? "$self->{_packaging_phase} (" . (time - $self->{_packaging_started}) . " s)"
         : !$source ? 'Select a Perl source to start.'
         : !$built ? 'Build the EXE or choose Package App.'
         : !$compiled ? 'Run the EXE, build the installer or choose Package App.'
         : 'Installer available. Test it when ready.';
+    $summary = 'Stopping after the active step completes.' if $self->{_stop_after_step};
     $summary .= " $self->{_disk_warning}" if $self->{_disk_warning};
     $self->{packaging_summary}->SetLabel($summary) if $self->{packaging_summary}->GetLabel ne $summary;
-    $self->_set_makefile_button_enabled('button_5', !$busy && $source ? 1 : 0);
+    $self->_set_makefile_button_enabled('button_5', App::Martha::BuildState::evaluate($snapshot, 'exe')->{enabled});
 }
 
 sub _label_button_icon {
@@ -1522,53 +1675,19 @@ sub _pe_subsystem {
     return unpack('v', $value);
 }
 
-sub _playable_project_exe {
-    my ($self) = @_;
-    return if $self->{_build_in_progress};
-    my $path = $self->_built_exe_path();
-    return defined(_pe_subsystem($path)) ? File::Spec->rel2abs($path) : undef;
-}
-
 sub _refresh_play_button {
     my ($self) = @_;
     my $button = $self->{project_play} or return;
-    my $enabled = !$self->{_build_in_progress} && !$self->{_packaging_active} && !$self->{_installer_build_in_progress} &&
-        (-f _trim($self->{perl_script_path}->GetValue) || $self->_playable_project_exe()) ? 1 : 0;
+    my ($snapshot) = @_[1..$#_];
+    my $enabled = $snapshot
+        ? App::Martha::BuildState::evaluate($snapshot, 'exe')->{enabled}
+        : $self->_packaging_decision('exe')->{enabled};
     $button->Enable($enabled) if $button->IsEnabled != $enabled;
 }
 
 sub _play_project {
     my ($self) = @_;
-    return if $self->{_build_in_progress} || $self->{_packaging_active} || $self->{_installer_build_in_progress};
-    my $exe = $self->_playable_project_exe();
-    my $has_source = -f _trim($self->{perl_script_path}->GetValue);
-    return $self->_launch_project_exe($exe) if $exe && ($self->_has_current_build() || !$has_source);
-
-    if (!$has_source) {
-        $self->_refresh_play_button();
-        _message_box('Choose a Perl source file or a Windows executable first.', 'Play',
-            wxOK | wxICON_INFORMATION, $self);
-        return;
-    }
-
-    if ($exe) {
-        my $answer = _message_box(
-            "This EXE is from an earlier build or the project has changed.\n\n$exe\n\nWhat would you like to run?",
-            'Play', wxYES_NO | wxCANCEL | wxNO_DEFAULT, $self, 'Run EXE', 'Run Source');
-        if ($answer == wxYES) {
-            $self->{_running_previous_exe} = 1;
-            return $self->_launch_project_exe($exe);
-        }
-        return unless $answer == wxNO;
-    } else {
-        return unless _message_box('No usable Windows executable was found. Run the Perl source instead?',
-            'Play', wxYES_NO | wxNO_DEFAULT, $self, 'Run Source', 'Cancel') == wxYES;
-    }
-    eval { $self->_test_project_source(); 1 } or do {
-        my $error = $@;
-        $self->_append_io($error);
-        _message_box($error, 'Run Source', wxOK | wxICON_ERROR, $self);
-    };
+    return $self->run_exe_file();
 }
 
 sub _test_project_source {
@@ -1579,7 +1698,7 @@ sub _test_project_source {
     my $root = App::Martha::Dependencies::application_root($self->_project_root_path(), $script);
     my ($env) = $self->_dependency_environment();
     my $lib = File::Spec->catdir($root, 'lib');
-    my $command = _dependency_command($env, $root, (-d $lib ? ('-I', $lib) : ()), $script);
+    my $command = _dependency_command($env, $root, (-d $lib ? ('-I', $lib) : ()), '-I', $root, $script);
     my $queue = $self->{_q};
     $self->_diagnostic_environment('Test Perl source', $env, command => $command, cwd => $root);
     $self->_append_io("[source] $env->{perl}\n[source] $script\n[source] Working directory: $root\n");
@@ -1604,10 +1723,28 @@ sub _build_project_exe {
         makefile => $self->{_makefile_saved_path}, environment => $self->_active_environment_key);
     die "A build is already running.\n" if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     die "Select an existing Perl entry script.\n" unless -f $self->{perl_script_path}->GetValue;
+    my $generation_key = $self->_makefile_inputs;
+    if (!$self->{_pending_makefile} && -f ($self->{_makefile_saved_path} // '')
+        && ($self->{_generated_recipe_hash} // '') ne _output_digest($self->{_makefile_saved_path})) {
+        return $self->run_makefile_file() unless $self->{_package_operation};
+        _message_box('A custom Makefile is selected. Review or explicitly generate a managed Makefile before Package App.',
+            'Package App', wxOK | wxICON_INFORMATION, $self);
+        return;
+    }
+    if ($self->{_pending_makefile} && ($self->{_pending_recipe_key} // '') ne $generation_key) {
+        $self->{_pending_makefile} = '';
+        return $self->_scan_project('build');
+    }
+    if (!$self->{_pending_makefile} && $self->{_generated_recipe_hash}
+        && $self->{_generated_recipe_hash} eq _output_digest($self->{_makefile_saved_path})
+        && ($self->{_recipe_input_key} // '') ne $generation_key) {
+        return $self->_scan_project('build');
+    }
     my $record = $self->{_mode_artifacts}{$self->{_build_mode} // 'release'}{build} // {};
     my $configuration_changed = $record->{configuration} && $record->{configuration} ne $self->_build_configuration_digest;
     if ((!$configuration_changed && !$self->{_scan_failed} && -f ($self->{_makefile_saved_path} // '')) || $self->{_pending_makefile}) {
         my $text = $self->{_pending_makefile} || $self->_current_makefile_text();
+        return $self->_scan_project('build') if $text =~ /^# Generated by Martha /m && $text !~ /^# Martha staged recipe: 1\r?$/m;
         my ($snapshot) = $text =~ /^# Martha source digest: ([a-f0-9]{64})\r?$/m;
         if (defined $snapshot && $snapshot ne $self->_packaging_source_digest()) {
             return $self->_scan_project('build');
@@ -1702,7 +1839,10 @@ sub _record_portable_zip {
     }
     $self->{_zip_folder} = File::Basename::dirname($path);
     $self->{_zip_path} = $path;
+    $self->{_last_output_path} = $path;
     $self->{_zip_stamp} = _output_stamp($path);
+    $self->{_zip_hash} = _output_digest($path);
+    $self->{_zip_input_key} = $self->_packaging_stage_keys->{zip};
     $self->_append_io("[zip] $path\n");
 }
 
@@ -1724,6 +1864,7 @@ sub _export_portable_zip {
     my $path = $background ? $self->_choose_portable_zip_path($folder, $stem)
         : File::Spec->catfile($folder, $self->_next_portable_zip_name($folder, $stem));
     return unless defined $path;
+    $self->_append_io("[zip] Archive will contain only $filename (packed executable). External sidecars, if required, are not included. Destination: $path\n");
     my $zip_space = (-s $exe) + 16 * 1024 ** 2;
     $self->_warn_about_disk_space('Create Portable ZIP',
         ['ZIP destination', File::Basename::dirname($path), $zip_space]);
@@ -1731,9 +1872,10 @@ sub _export_portable_zip {
         my $queue = $self->{_q};
         $self->_packaging_stage_started('zip', 'Creating portable ZIP...');
         return $self->_start_build_worker('Create Portable ZIP', 'ZIP_DONE', sub {
-            _write_portable_zip(@_);
-            $queue->enqueue({ type => 'ZIP_DONE', exit_code => 0, path => $path, stem => $stem });
-        }, $exe, $filename, $path);
+            my ($qref, @zip_args) = @_;
+            _write_portable_zip(@zip_args);
+            $qref->enqueue({ type => 'ZIP_DONE', exit_code => 0, path => $path, stem => $stem });
+        }, $queue, $exe, $filename, $path);
     }
     _write_portable_zip($exe, $filename, $path);
     $self->_record_portable_zip($path, $stem);
@@ -1743,24 +1885,34 @@ sub _export_portable_zip {
 sub _write_portable_zip {
     my ($exe, $filename, $path) = @_;
     require Archive::Zip;
-    require Fcntl;
-    my $zip = Archive::Zip->new;
-    $zip->addFile($exe, $filename) or die "Could not add $exe to the ZIP.\n";
-    sysopen my $file, $path, Fcntl::O_WRONLY() | Fcntl::O_CREAT() | Fcntl::O_EXCL()
-        or die "Could not create $path: $!\n";
-    binmode $file;
-    my $written = eval { $zip->writeToFileHandle($file, 0) == Archive::Zip::AZ_OK() };
-    my $closed = close $file;
-    unless ($written && $closed) {
-        unlink $path;
-        die "Could not finish writing $path.\n";
-    }
+    require File::Temp;
+    require App::Martha::FileOps;
+    my $source_hash=App::Martha::FileOps::fingerprint($exe);
+    die "EXE missing: $exe\n" unless length $source_hash;
+    die "ZIP destination already exists: $path\n" if length App::Martha::FileOps::fingerprint($path);
+    my $dir=File::Temp->newdir('.martha-zip-XXXXXX',DIR=>File::Basename::dirname($path),CLEANUP=>1);
+    my $candidate=File::Spec->catfile("$dir",'candidate.zip');
+    my $payload=File::Spec->catfile("$dir",'verified.exe');
+    my $zip=Archive::Zip->new;
+    $zip->addFile($exe,$filename) or die "Could not add $exe to ZIP.\n";
+    die "Could not write staged ZIP.\n" unless $zip->writeToFileNamed($candidate)==Archive::Zip::AZ_OK();
+    my $check=Archive::Zip->new;
+    die "Cannot read staged ZIP.\n" unless $check->read($candidate)==Archive::Zip::AZ_OK();
+    my @names=$check->memberNames;
+    die "ZIP contains unexpected members.\n" unless @names==1 && $names[0] eq $filename;
+    die "Could not extract staged ZIP for verification.\n" unless $check->extractMember($filename,$payload)==Archive::Zip::AZ_OK();
+    die "ZIP payload or source changed.\n" unless App::Martha::FileOps::fingerprint($payload) eq $source_hash
+        && App::Martha::FileOps::fingerprint($exe) eq $source_hash;
+    undef $check; undef $zip;
+    App::Martha::FileOps::promote($candidate,$path,'');
+
 }
 
 sub _append_io {
     my ($self, $text) = @_;
     return unless defined $text && length $text;
     return unless $self->{txt_cmd_io};
+    $text = App::Martha::Diagnostics::redact($text);
 
     for my $output (grep { defined $_ } @{$self}{qw(txt_cmd_io package_output)}) {
         $output->AppendText($output->GetLastPosition ? $text : _versioned_output($text));
@@ -1770,7 +1922,7 @@ sub _append_io {
 
 sub _versioned_output {
     my ($text) = @_;
-    $text //= '';
+    $text = App::Martha::Diagnostics::redact($text);
     my $release = App::Martha::release_label();
     return $text if $text =~ /\A\Q$release\E(?:\r?\n|\z)/;
     return "$release\n$text";
@@ -1789,7 +1941,7 @@ sub _diagnostic_line {
     $detail{attempt} //= $worker_attempt if defined $worker_attempt;
     require POSIX;
     my $time = POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime);
-    my $fields = JSON::PP->new->canonical->encode({ _diagnostic_origin(1), %detail });
+    my $fields = JSON::PP->new->canonical->encode(App::Martha::Diagnostics::redact_tree({ _diagnostic_origin(1), %detail }));
     return '[diagnostics ' . App::Martha::release_label() . " $time] $event $fields\n";
 }
 
@@ -1825,9 +1977,13 @@ sub _diagnostic_environment {
 sub _start_build_worker {
     my ($self, $stage, $failure_type, $task, @args) = @_;
     my %origin = _diagnostic_origin(1);
-    my $queue = $self->{_q};
     my $verbose = $self->{_verbose_diagnostics};
+    delete @{$self}{qw(_stop_after_step _stopped_step)};
     my $attempt = join '-', $$, time, ++$self->{_worker_attempt_number};
+    require App::Martha::WorkerQueue;
+    my $queue = App::Martha::WorkerQueue->new($self->{_q}, $attempt);
+    @args = map { ref($_) eq 'Thread::Queue' ? $queue : $_ } @args;
+    $self->{_worker_active_attempt} = $attempt;
     my $worker = eval { threads->create(sub {
         local $worker_attempt = $attempt;
         my $started = time;
@@ -1836,6 +1992,7 @@ sub _start_build_worker {
             $queue->enqueue($verbose ? _diagnostic_line('Worker warning', %origin, stage => $stage, message => $_[0])
                 : "[$stage] $_[0]");
         };
+        $queue->defer_completion($failure_type);
         my $ok = eval { $task->(@args); 1 };
         my $error = $@;
         if ($verbose) {
@@ -1845,6 +2002,7 @@ sub _start_build_worker {
         if (!$ok) {
             $queue->enqueue("[$stage] $error", { type => $failure_type, exit_code => 1 });
         }
+        $queue->finish($failure_type);
     }) };
     if (!$worker) {
         $queue->enqueue("[$stage] Could not start worker: $@\n", { type => $failure_type, exit_code => 1 });
@@ -2067,9 +2225,6 @@ sub _bind_canonical_field_events {
     if (my $ctrl = $self->{iss_output_base}) {
         Wx::Event::EVT_TEXT($self, $ctrl, sub {
             my ($win, $evt) = @_;
-            $win->{_iss_has_compiled}        = 0;
-            $win->{_iss_last_compile_exit}   = undef;
-            $win->{_iss_last_installer_path} = '';
             $win->_sync_derived_fields();
             $evt->Skip;
         });
@@ -2091,7 +2246,7 @@ sub _reset_run_exe_state {
 
     $self->{_makefile_has_run}    = 0;
     $self->{_last_make_exit_code} = undef;
-    delete @{$self}{qw(_built_inputs _built_stamp _built_recipe _built_configuration _built_hash)};
+    delete @{$self}{qw(_built_inputs _built_stamp _built_recipe _built_configuration _built_hash _built_time)};
     $self->_set_run_exe_button_state(0);
 }
 
@@ -2121,9 +2276,37 @@ sub _build_configuration_digest {
         [map { $runtime->{$_} // '' } qw(perlVersion wxVersion wxWidgetsVersion pdlVersion architecture)],
         map({ $self->{$_} // [] } qw(_package_choices _force_modules _resources)),
         ($profile ? $profile->{dlls} : []),
-        [map { [_packaging_path_key($_), _output_stamp($_)] } @assets],
+        [map { [_packaging_path_key($_), $self->_input_digest($_)] } @assets],
     ];
     return Digest::SHA::sha256_hex(JSON::PP->new->ascii->canonical->encode($data));
+}
+
+# Exact bytes of resolved native link targets and toolchain inputs. Use the
+# recipe's CBIN, not a newly selected directory; managed build only.
+sub _native_build_paths {
+    my ($self, $text, $env) = @_;
+    $env ||= $self->{_dashboard_runtime}{$self->_active_environment_key} // {};
+    my $vars = $self->_parse_makefile_vars($text);
+    my @paths = grep { defined($_) && length($_) }
+        ($env->{perl}, $env->{activation}, map { $env->{tools}{$_} } qw(gmake pp pp_autolink objdump gcc));
+    while ($text =~ /(?:^|\s)--link\s+"([^"]+)"/mg) {
+        my $path = $1;
+        $path =~ s/\$\(CBIN\)/$vars->{CBIN}/g if defined $vars->{CBIN};
+        $path =~ s/\$\$/\$/g;
+        die "Unresolved native path: $path\n" if $path =~ /\$\(/;
+        push @paths, $path;
+    }
+    my $icon = $self->_branding_effective_asset('app_icon');
+    push @paths, $icon if length($icon // '');
+    my %seen;
+    return sort grep { !$seen{_packaging_path_key($_)}++ } @paths;
+}
+
+sub _native_build_key {
+    my ($self, $text, $env, $bytes) = @_;
+    my @paths = $self->_native_build_paths($text, $env);
+    return App::Martha::InputKeys::key([map { [_packaging_path_key($_),
+        $bytes ? _output_digest($_) : _output_stamp($_)] } @paths]);
 }
 
 sub _build_validity {
@@ -2131,29 +2314,23 @@ sub _build_validity {
     my $mode = $self->{_build_mode} // 'release';
     my $record = $self->{_mode_artifacts}{$mode}{build} // {};
     my $path = $self->_built_exe_path;
-    return (0, 'Build required') unless keys(%$record) || $self->{_built_inputs};
-    return (0, 'Perl unavailable') unless $self->{_dashboard_runtime}{$self->_active_environment_key};
-    return (0, 'EXE missing') unless -f $path;
-    my $expected = $mode eq 'console' ? 3 : 2;
-    my $subsystem = _pe_subsystem($path);
-    return (0, 'Wrong console mode') unless defined($subsystem) && $subsystem == $expected;
-    my $stamp = $self->{_built_stamp} // $record->{stamp} // '';
-    my $hash = $self->{_built_hash} // $record->{hash} // '';
-    return (0, 'EXE changed') if $check_bytes && $hash && $hash ne _output_digest($path);
-    my $previous = $record && ($record->{exe} // '') eq _packaging_path_key($path)
-        && ($record->{environment} // '') eq $self->_active_environment_key
-        && $stamp && $stamp eq _output_stamp($path);
-    return (0, 'EXE changed') unless $previous || ($self->{_built_stamp} && $stamp eq _output_stamp($path));
-    my $inputs = eval { $self->_packaging_source_digest };
-    return (0, 'Source changed', $previous) unless defined($inputs) && $inputs eq ($self->{_built_inputs} // $record->{inputs} // '');
-    return (0, 'Makefile changed', $previous) unless -f ($self->{_makefile_saved_path} // '')
-        && ($self->{_built_recipe} // $record->{recipe} // '') eq $self->_build_recipe_digest;
-    return (0, 'Makefile pending', $previous) if $self->{_pending_makefile}
-        && _makefile_recipe($self->{_pending_makefile}) ne _makefile_recipe($self->_current_makefile_text);
-    my $config = $self->{_built_configuration} // $record->{configuration} // '';
-    return (0, 'Settings changed', $previous) if ($config && $config ne $self->_build_configuration_digest)
-        || !$self->{_makefile_has_run} || $self->{_scan_failed};
-    return (1, 'Ready to run', $previous);
+    return (0, 'Build required', 0) unless $record->{hash};
+    return App::Martha::BuildState::verify_build({
+        path => _packaging_path_key($path), present => -f $path ? 1 : 0,
+        expected => $mode eq 'console' ? 3 : 2, subsystem => _pe_subsystem($path),
+        hash => $check_bytes ? _output_digest($path) : undef, stamp => _output_stamp($path),
+        source_present => -f $self->{perl_script_path}->GetValue ? 1 : 0,
+        environment => $self->_active_environment_key,
+        environment_available => $self->{_dashboard_runtime}{$self->_active_environment_key} ? 1 : 0,
+        inputs => scalar(eval { $self->_packaging_source_digest }),
+        recipe => -f ($self->{_makefile_saved_path} // '') ? $self->_build_recipe_digest : '',
+        pending => $self->{_pending_makefile}
+            && _makefile_recipe($self->{_pending_makefile}) ne _makefile_recipe($self->_current_makefile_text),
+        configuration => scalar(eval { $self->_build_configuration_digest }),
+        native_valid => !$record->{native_hash} ? 0 : $check_bytes
+            ? ($record->{native_hash} eq (eval { $self->_native_build_key($self->_current_makefile_text, undef, 1) } // ''))
+            : ($record->{native_stamp} // '') eq (eval { $self->_native_build_key($self->_current_makefile_text, undef, 0) } // ''),
+    }, $record);
 }
 
 sub _has_current_build {
@@ -2165,7 +2342,7 @@ sub _has_current_build {
 sub _mark_iss_compile_complete {
     my ($self, $exit_code) = @_;
     $self->{_iss_last_compile_exit} = $exit_code;
-    $self->{_iss_has_compiled}      = ($exit_code // 1) == 0 ? 1 : 0;
+    $self->{_iss_has_compiled} = 1 if defined($exit_code) && !$exit_code;
 }
 
 sub _show_makefile_next_step {
@@ -2182,7 +2359,7 @@ sub _show_makefile_next_step {
         $text = -f _trim($self->{perl_script_path}->GetValue)
             ? 'Generate or load a Makefile to edit it. Generate first to enable Save.'
             : 'Choose a Perl source on Package Application, then generate or load a Makefile.';
-    } elsif (($self->_build_validity)[0]) {
+    } elsif (do { local $self->{_display_only}=1; ($self->_build_validity)[0] }) {
         $text = 'EXE is up to date. Run EXE is ready. Generate a new Makefile to enable Save again.';
     } elsif (defined($self->{_last_make_exit_code}) && $self->{_last_make_exit_code}) {
         $text = 'Build failed. Check the output and run the Makefile again to enable Run EXE.';
@@ -2208,7 +2385,6 @@ sub _refresh_run_makefile_button_state {
     $self->_set_makefile_button_enabled('button_1', $idle && ($saved || $self->{_pending_makefile}) ? 1 : 0);
     $self->_set_makefile_button_enabled('button_2', $idle && $saved && !$self->{_scan_failed} ? 1 : 0);
     $self->_show_makefile_next_step($saved, $idle);
-    $self->_refresh_play_button();
     $self->_refresh_packaging_dashboard;
 }
 
@@ -2243,6 +2419,19 @@ sub _drain_worker_queue {
     my $q = $self->{_q} or return;
 
     while (defined(my $msg = $q->dequeue_nb)) {
+        my $completed_attempt = ref($msg) eq 'HASH' ? $msg->{attempt} : undef;
+        if (ref($msg) eq 'HASH' && exists $msg->{attempt}) {
+            my ($accepted, $payload, $active) = App::Martha::WorkerQueue::accept($msg, $self->{_worker_active_attempt});
+            next unless $accepted;
+            $msg = $payload;
+            if (!$active && $self->{_stop_after_step}) {
+                $self->{_stopped_step}=1;
+                delete $self->{_stop_after_step};
+            }
+            $self->{_worker_active_attempt} = $active;
+        } elsif (ref($msg) eq 'HASH') {
+            next;  # untagged worker event cannot advance any operation
+        }
         if (ref($msg) eq 'HASH') {
             if (($msg->{type} // '') eq 'DONE') {
                 if (my $dir = delete $self->{_scan_dir}) {
@@ -2257,11 +2446,12 @@ sub _drain_worker_queue {
                     error => $msg->{error}, dll_count => scalar @{$msg->{dlls} // []});
                 $self->_append_io("\n[done] exit_code=$msg->{exit_code}\n");
                 $self->{_build_in_progress} = 0;
+                my $operation = delete $self->{_scan_operation};
+                my $scan_key = $self->{_packaging_start_key};
                 delete @{$self}{qw(_packaging_active _packaging_started _packaging_phase _packaging_start_key)};
                 $self->_set_build_activity;
-                my $operation = delete $self->{_scan_operation};
                 my $inputs = delete $self->{_scan_inputs};
-                if ($inputs ne $self->_makefile_inputs()) {
+                if ($inputs ne (eval { $self->_makefile_inputs() } // '')) {
                     $self->_invalidate_makefile unless $operation eq 'find';
                     $self->SetStatusText('Build settings changed during the scan. Scan again.');
                 } elsif ($msg->{exit_code}) {
@@ -2277,20 +2467,24 @@ sub _drain_worker_queue {
                         $self->SetStatusText('DLL scan complete. See Shared Libraries or build output.');
                     } else {
                         $self->{_pending_makefile} = $msg->{makefile};
+                        $self->{_pending_recipe_key} = $inputs;
                         $self->_append_io($msg->{makefile});
                         $self->SetStatusText('Makefile generated. Choose Save to write it to disk.');
-                        if ($operation eq 'build' && $self->_save_generated_makefile()) {
+                        my $op_ok = !$self->{_package_operation}
+                            || App::Martha::PackagePlan::next_step($self->{_package_operation}, $self->_operation_state) ne 'stop';
+                        if ($operation eq 'build' && $op_ok && !$self->{_stopped_step} && $self->_save_generated_makefile()) {
                             $self->run_makefile_file();
                         }
                     }
                 }
                 if (!$self->{_build_in_progress}) {
-                    my $followup = delete $self->{_build_through_installer} || delete $self->{_build_and_run};
-                    delete $self->{_build_and_run};
-                    $self->_append_io("[dashboard] Packaging stopped before building.\n") if $followup;
+                    $self->_stop_package_operation('Packaging stopped before building.');
                     if ($msg->{exit_code}) {
                         $self->{_packaging_results}{build} = 'Failed';
-                        $self->{_packaging_result_keys}{build} = $self->_packaging_stage_keys->{build};
+                        $self->{_packaging_result_keys}{build} = $scan_key;
+                        $self->{_packaging_attempts}{build} = { key => $scan_key,
+                            result => 'Failed', exit => $msg->{exit_code}, finished => time,
+                            reason => $msg->{error} // 'DLL scan failed' };
                     }
                 }
                 $self->_refresh_run_makefile_button_state();
@@ -2303,44 +2497,79 @@ sub _drain_worker_queue {
                 my $exit = $msg->{exit_code};
                 $self->_diagnostic('Makefile worker finished', exit_code => $exit, expected_exe => $msg->{exe},
                     source_digest => $msg->{source_digest}, exe_exists => $msg->{exe} && -f $msg->{exe} ? 1 : 0);
-                my $subsystem = _pe_subsystem($msg->{exe} // '');
+                my $stage = delete $self->{_build_candidate} // {};
                 my $expected_subsystem = ($self->{_build_mode} // '') eq 'console' ? 3 : 2;
                 my $current_inputs = eval { $self->_packaging_source_digest };
                 my $configuration = delete $self->{_build_start_configuration};
                 my $recipe = delete $self->{_build_start_recipe};
-                my $prior_valid = delete $self->{_build_start_previous_valid};
-                my $prior_stamp = delete $self->{_build_start_stamp};
-                my $prior_hash = delete $self->{_build_start_hash};
-                my $new_stamp = _output_stamp($msg->{exe} // '');
-                my $new_hash = _output_digest($msg->{exe} // '');
-                my $unchanged = !$prior_valid && $prior_stamp && $prior_stamp eq $new_stamp && $prior_hash eq $new_hash;
-                $self->_diagnostic('Validate built EXE', expected_subsystem => $expected_subsystem,
-                    actual_subsystem => $subsystem, mode => $self->{_build_mode}, exe => $msg->{exe},
-                    source_digest => $current_inputs, build_source_digest => $msg->{source_digest},
-                    previous_stamp => $prior_stamp, output_stamp => $new_stamp, output_sha256 => $new_hash,
-                    unchanged_output => $unchanged ? 1 : 0);
-                if (!$exit && (!$msg->{exe} || !-f $msg->{exe} || $msg->{exe} ne $self->_built_exe_path()
-                        || $msg->{source} ne $self->{perl_script_path}->GetValue
-                        || $msg->{environment_id} ne $self->_active_environment_key()
-                        || !defined($subsystem) || $subsystem != $expected_subsystem || !$new_hash || $unchanged
-                        || !defined($current_inputs) || $current_inputs ne $msg->{source_digest}
-                        || ($configuration // '') ne $self->_build_configuration_digest
-                        || ($recipe // '') ne $self->_build_recipe_digest)) {
-                    $self->_append_io("[makefile] The expected EXE is unavailable or build settings changed.\n");
-                    $exit = 1;
+                my $file_hash = delete $self->{_build_start_file_hash};
+                my $native_hash = delete $self->{_build_start_native_hash};
+                my $native_stamp = delete $self->{_build_start_native_stamp};
+                my ($new_stamp, $new_hash);
+                if (!$exit && $stage->{candidate}) {
+                    my $ok = eval {
+                        die "Build inputs changed during execution.\n"
+                            unless $msg->{exe} eq $self->_built_exe_path
+                                && $msg->{source} eq $self->{perl_script_path}->GetValue
+                                && $msg->{environment_id} eq $self->_active_environment_key
+                                && defined($current_inputs) && $current_inputs eq $msg->{source_digest}
+                                && ($configuration // '') eq $self->_build_configuration_digest
+                                && ($recipe // '') eq $self->_build_recipe_digest
+                                && $file_hash eq _output_digest($self->{_makefile_saved_path});
+                        App::Martha::Artifacts::verify_inputs($stage->{inputs});
+                        $new_hash = App::Martha::Artifacts::publish($stage, $expected_subsystem);
+                        $new_stamp = _output_stamp($msg->{exe});
+                        1;
+                    };
+                    if (!$ok) { $self->_append_io("[makefile] $@"); $exit = 1; }
+                } elsif (!$exit) {
+                    $self->_append_io("[makefile] Custom recipe completed; outputs have not been verified.\n[make done] exit_code=0 (manual)\n");
+                    $self->_mark_makefile_run_complete(1);
+                    $self->_packaging_stage_finished('build', 1, 'Custom recipe completed. Review the outputs.');
+                    $self->{_packaging_results}{build} = 'Needs review';
+                    $self->_stop_package_operation('Custom Makefile output requires manual review.');
+                    next;
+                }
+                if ($stage->{recipe_copy}) {
+                    my $unchanged = eval { App::Martha::FileOps::fingerprint($stage->{recipe_copy}) eq $stage->{inputs}{$stage->{recipe_copy}} };
+                    if (!$unchanged || !unlink($stage->{recipe_copy})) {
+                        $self->_append_io("[makefile] Frozen recipe retained: $stage->{recipe_copy}\n");
+                    }
+                }
+                if ($exit && $stage->{dir}) {
+                    $self->_append_io("[makefile] Candidate retained for review: $stage->{dir}\n");
                 }
                 $self->_append_io("\n[make done] exit_code=$exit\n");
                 unless ($exit) {
+                    $self->{_last_output_path} = $msg->{exe};
                     $self->{_built_inputs} = $msg->{source_digest};
                     $self->{_built_stamp} = $new_stamp;
                     $self->{_built_hash} = $new_hash;
                     $self->{_built_recipe} = $recipe;
                     $self->{_built_configuration} = $configuration;
+                    $self->{_built_time} = time;
+                    $self->{_mode_artifacts}{$self->{_build_mode} // 'release'}{build} = {
+                        inputs => $self->{_built_inputs}, stamp => $new_stamp, hash => $new_hash,
+                        recipe => $recipe, configuration => $configuration,
+                        native_hash => $native_hash, native_stamp => $native_stamp,
+                        operation_id => (($self->{_package_operation}//{})->{id}//$completed_attempt//''),
+                        exe => _packaging_path_key($msg->{exe}),
+                        environment => $msg->{environment_id}, time => $self->{_built_time},
+                    };
                 }
                 unless ($exit) {
-                    delete @{$self->{_packaging_checks}}{qw(exe zip installer install)};
-                    delete @{$self->{_packaging_results}}{qw(exe zip installer install)};
-                    delete @{$self}{qw(_compiled_package _installer_stamp _zip_path _zip_stamp)};
+                    my $mode=$self->{_build_mode}//'release';
+                    my %evidence;
+                    for my $kind (qw(perl dll)) {
+                        my $snapshot=$self->{_provenance}{$kind} or next;
+                        next unless ($snapshot->{mode}//'') eq $mode
+                            && _packaging_path_key($snapshot->{source}) eq _packaging_path_key($msg->{source});
+                        my $runtime=$self->{_dashboard_runtime}{$self->_active_environment_key}//{};
+                        next unless _packaging_path_key($snapshot->{perl}) eq _packaging_path_key($runtime->{perl});
+                        $evidence{$kind}=$snapshot;
+                    }
+                    $self->{_mode_artifacts}{$mode}{build}{evidence_json}=JSON::PP->new->canonical->encode(\%evidence);
+                    $self->{_mode_artifacts}{$mode}{build}{evidence_key}=App::Martha::InputKeys::key(\%evidence);
                 }
                 $self->_mark_makefile_run_complete($exit);
                 $self->_packaging_stage_finished('build', $exit,
@@ -2350,19 +2579,19 @@ sub _drain_worker_queue {
                     $self->_remember_mode_artifacts;
                 }
                 $self->_refresh_run_makefile_button_state();
-                if (delete $self->{_build_and_run}) {
-                    $self->run_exe_file unless $exit;
-                }
-                if ($self->{_build_through_installer} && ($exit || !$self->_has_current_build
-                        || !$self->compile_iss_file(undef, 1))) {
-                    delete $self->{_build_through_installer};
-                    $self->SetStatusText('Package App stopped. See Output.');
-                    $self->_append_io("[dashboard] Package App stopped. Review the Makefile, EXE or installer settings before retrying.\n");
-                }
+                $self->_continue_package_operation($exit || !$self->_has_current_build) if $self->{_package_operation};
                 next;
             }
             if (($msg->{type} // '') eq 'ZIP_DONE') {
-                $self->_record_portable_zip($msg->{path}, $msg->{stem}) unless $msg->{exit_code};
+                if (!$msg->{exit_code}) {
+                    if (($self->{_packaging_start_key} // '') ne $self->_packaging_stage_keys->{zip}
+                            || !$self->_has_current_build) {
+                        $msg->{exit_code} = 1;
+                        $self->_append_io("[zip] Inputs changed. Unverified archive retained: $msg->{path}\n");
+                    } else {
+                        $self->_record_portable_zip($msg->{path}, $msg->{stem});
+                    }
+                }
                 $self->_packaging_stage_finished('zip', $msg->{exit_code},
                     $msg->{exit_code} ? 'Portable ZIP failed. See Output.' : 'Portable ZIP created.');
                 next;
@@ -2370,12 +2599,11 @@ sub _drain_worker_queue {
             if (($msg->{type} // '') eq 'EXE_DONE') {
                 my $exit = $msg->{exit_code};
                 $self->_append_io("[exe done] exit_code=$exit\n");
-                my $previous = delete $self->{_running_previous_exe};
+                my $previous = $self->{_running_previous_exe};
                 $self->_packaging_stage_finished('exe', $exit,
                     $exit ? "EXE exited with code $exit. See build output." : 'EXE test complete.');
                 if ($previous) {
-                    delete $self->{_packaging_checks}{exe};
-                    delete $self->{_packaging_results}{exe};
+                    delete $self->{_running_previous_exe};
                     $self->_append_io("[exe] Previous build run. Current build still requires review.\n");
                     $self->_refresh_packaging_dashboard;
                 }
@@ -2384,9 +2612,11 @@ sub _drain_worker_queue {
             if (($msg->{type} // '') eq 'SOURCE_DONE' || ($msg->{type} // '') eq 'INSTALLER_DONE') {
                 my $stage = $msg->{type} eq 'SOURCE_DONE' ? 'source' : 'installer';
                 $self->_append_io("[$stage done] exit_code=$msg->{exit_code}\n");
-                my $label = $stage eq 'source' ? 'Source test' : 'Installer test';
-                $self->_packaging_stage_finished($stage eq 'source' ? 'source' : 'install', $msg->{exit_code},
-                    $msg->{exit_code} ? "$label failed. See Output." : "$label complete.");
+                my $message = $stage eq 'source'
+                    ? ($msg->{exit_code} ? "Source test failed. See Output." : "Source test complete.")
+                    : App::Martha::InstallerPolicy::setup_result($msg->{exit_code});
+                $self->_append_io("$message\n");
+                $self->_packaging_stage_finished($stage eq 'source' ? 'source' : 'install', $msg->{exit_code}, $message);
                 next;
             }
             if (($msg->{type} // '') eq 'ISS_COMPILE_BEGIN') {
@@ -2398,19 +2628,59 @@ sub _drain_worker_queue {
                 next;
             }
             if (($msg->{type} // '') eq 'ISS_COMPILE_DONE') {
-                my $exit = $msg->{exit_code} || (!-f ($msg->{installer_path} // '') ? 1 : 0);
+                my $exit = $msg->{exit_code};
+                my $stage = delete $self->{_installer_candidate} // {};
+                my $hash;
+                if (!$exit && $stage->{managed}) {
+                    my $ok = eval {
+                        die "Installer inputs changed while compiling.\n"
+                            unless $stage->{script_hash} eq App::Martha::FileOps::fingerprint($stage->{script})
+                                && $stage->{payload_hash} eq App::Martha::FileOps::fingerprint($stage->{payload})
+                                && $stage->{compiler_hash} eq App::Martha::FileOps::fingerprint($stage->{compiler})
+                                && ($self->{_packaging_start_key} // '') eq $self->_packaging_stage_keys->{installer}
+                                && $self->_has_current_build;
+                        App::Martha::Artifacts::verify_inputs($stage->{inputs});
+                        $hash = App::Martha::Artifacts::publish($stage, 2);
+                        1;
+                    };
+                    if (!$ok) { $self->_append_io("[iss] $@"); $exit = 1; }
+                } elsif (!$exit) {
+                    my @outputs;
+                    if (opendir(my $dh, $stage->{dir})) {
+                        @outputs = map { File::Spec->catfile($stage->{dir}, $_) } grep { $_ ne '.' && $_ ne '..' } readdir $dh;
+                        closedir $dh;
+                    }
+                    $self->{_manual_installer_outputs} = \@outputs;
+                    $self->{_manual_compile_exit} = 0;
+                    $self->_append_io("[iss] Custom script compiled; unverified outputs:\n" . join("\n", @outputs) . "\n");
+                    $self->{_installer_build_in_progress} = 0;
+                    $self->_mark_iss_compile_complete(1);
+                    $self->_packaging_stage_finished('installer', 1, 'Custom script compiled. Review the output folder.');
+                    $self->{_packaging_results}{installer} = 'Needs review';
+                    $self->_stop_package_operation('Custom installer output requires manual review.');
+                    next;
+                }
+                if ($stage->{frozen_script}) {
+                    my $unchanged = eval { App::Martha::FileOps::fingerprint($stage->{frozen_script}) eq $stage->{script_hash} };
+                    if (!$unchanged || !unlink($stage->{frozen_script})) {
+                        $self->_append_io("[iss] Frozen script retained: $stage->{frozen_script}\n");
+                    }
+                }
+                $self->_append_io("[iss] Candidate folder retained: $stage->{dir}\n") if $exit && $stage->{dir};
                 $self->_append_io("\n[iss compile done] exit_code=$exit\n");
                 $self->{_installer_build_in_progress} = 0;
                 $self->_mark_iss_compile_complete($exit);
-                delete $self->{_build_through_installer};
                 if (!$exit) {
                     $self->{_iss_last_installer_path} = $msg->{installer_path};
+                    $self->{_last_output_path} = $msg->{installer_path};
                     $self->{_compiled_package} = $self->{_packaging_start_key};
                     $self->{_installer_stamp} = _output_stamp($msg->{installer_path});
+                    $self->{_installer_hash} = $hash;
                     $self->_append_io("[iss] installer=$msg->{installer_path}\n");
                 }
                 $self->_packaging_stage_finished('installer', $exit,
-                    $exit ? 'Installer build failed. See Output.' : 'Installer built. Test Installer is ready.');
+                    $exit ? 'Installer build failed. See Output.' : 'Installer built. Run Installer is ready.');
+                $self->_stop_package_operation($exit ? 'Installer failed; verified EXE retained.' : 'Requested installer built.');
                 next;
             }
         }
@@ -3164,49 +3434,54 @@ sub _iss_preview_text {
     return $self->{iss_preview}->GetValue // '';
 }
 
-sub _write_text_file {
-    my ($self, $path, $text, $exclusive) = @_;
-    return 0 if !_trim($path);
-
-    my $fh;
-    if ($exclusive) {
-        require Fcntl;
-        sysopen($fh, $path, Fcntl::O_WRONLY() | Fcntl::O_CREAT() | Fcntl::O_EXCL()) or return 0;
-    } else {
-        open($fh, '>', $path) or return 0;
+sub _review_write_destination {
+    my ($self, $path, $title, $text) = @_;
+    require App::Martha::FileOps;
+    my $expected = eval { App::Martha::FileOps::fingerprint($path) };
+    if (!defined($expected)) {
+        _message_box($@, $title, wxOK | wxICON_ERROR, $self);
+        return;
     }
-    my $written = binmode($fh) && print {$fh} ($text // '');
-    my $closed = close $fh;
-    if ($exclusive && (!$written || !$closed)) {
-        local $!;
-        unlink $path;
+    if (length $expected) {
+        require Digest::SHA;
+        my $same = defined($text) && $expected eq Digest::SHA::sha256_hex(utf8::is_utf8($text) ? Encode::encode('UTF-8',$text) : $text);
+        return unless $same || _message_box("Replace the existing file?\n$path", $title,
+            wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self, 'Replace', 'Cancel') == wxYES;
     }
-    return $written && $closed;
+    return $expected;
 }
+
+sub _write_text_file {
+    my ($self, $path, $text, $exclusive, $expected) = @_;
+    return 0 if !_trim($path);
+    require App::Martha::FileOps;
+    my $ok = eval { App::Martha::FileOps::write_bytes($path, $text, $exclusive ? '' : $expected); 1 };
+    $self->{_file_write_error} = $@;
+    $self->_append_io("[save] $@") if !$ok && $self->{txt_cmd_io};
+    return $ok ? 1 : 0;
+}
+
 
 sub _read_text_file {
     my ($self, $path) = @_;
     return '' if !_trim($path);
-
-    if (open(my $fh, '<', $path)) {
-        local $/;
-        binmode($fh);
-        my $text = <$fh>;
-        close($fh);
-        return $text // '';
-    }
-
-    return '';
+    require App::Martha::FileOps;
+    my $text = eval { App::Martha::FileOps::read_bytes($path) };
+    $self->{_file_read_error} = $@;
+    return $text // '';
 }
 
 sub _save_iss_to_path {
-    my ($self, $path) = @_;
+    my ($self, $path, $expected) = @_;
     my $text = $self->_iss_preview_text();
     return 0 if !$text;
     return 0 if !_trim($path);
 
-    if ($self->_write_text_file($path, $text)) {
+    if ($self->_write_text_file($path, $text, 0, $expected)) {
         $self->{_iss_saved_path} = $path;
+        $self->{_iss_disk_hash} = _output_digest($path);
+        $self->{_iss_managed_disk_hash} = ($self->{_generated_iss_hash} // '') eq $self->{_iss_disk_hash}
+            ? $self->{_iss_disk_hash} : '';
         return 1;
     }
 
@@ -3228,7 +3503,7 @@ sub _ensure_iss_path_for_save {
         $default_dir,
         $default_name,
         "Inno Setup Script (*.iss)|*.iss|All files (*.*)|*.*",
-        Wx::wxFD_SAVE() | Wx::wxFD_OVERWRITE_PROMPT()
+        Wx::wxFD_SAVE()
     ));
 
     my $chosen = '';
@@ -3238,7 +3513,6 @@ sub _ensure_iss_path_for_save {
     $dlg->Destroy;
 
     if ($chosen) {
-        $self->{_iss_saved_path} = $chosen;
         return $chosen;
     }
 
@@ -3302,8 +3576,7 @@ sub _load_iss_into_form {
 
     my $per_user = ($text =~ /^\s*PrivilegesRequired\s*=\s*lowest\s*$/mi) ? 1 : 0;
     my $desktop  = _parse_bool_from_iss($text, qr/^\s*Name:\s*"desktopicon"\s*;/mi);
-    my $launch   = _parse_bool_from_iss($text, qr/^\s*Filename:\s*"\{app\}\\\{#MyAppExe\}"\s*;\s*Description:\s*"Launch/mis);
-    my $kill     = _parse_bool_from_iss($text, qr/taskkill\s+\/IM\s+"\{#MyAppExe\}"/mis);
+    my ($launch, $launch_checked) = App::Martha::InstallerPolicy::launch_settings($text, $vals{app_exe});
 
     $self->{iss_app_name}->SetValue($vals{app_name})
         if exists $vals{app_name};
@@ -3315,12 +3588,23 @@ sub _load_iss_into_form {
         if exists $vals{appid};
     $self->{iss_output_base}->SetValue($vals{output_base})
         if exists $vals{output_base};
-    $self->{art_setup_icon}->SetValue($vals{icon_path})
-        if exists $vals{icon_path};
-
     my $iss_dir = _trim($path)
         ? File::Basename::dirname($path)
         : ($self->_project_root_path() || '');
+
+    for my $pair ([setup_icon=>'SetupIconFile'], [welcome=>'WizardImageFile'], [header=>'WizardSmallImageFile']) {
+        my ($key, $directive) = @$pair;
+        if ($text =~ /^\s*\Q$directive\E\s*=\s*(.+?)\s*$/mi) {
+            my $value = _trim($1); $value =~ s/^"(.+)"$/$1/;
+            next if $value =~ /[{}*,?]/; # custom Inno expressions stay in the script
+            $self->{"art_$key"}->ChangeValue(_resolve_path_from_base($iss_dir, $value));
+        }
+    }
+    for my $key (qw(start_icon desktop_icon)) {
+        if ($text =~ /^\s*Source:\s*"([^"]+)"[^\r\n]*DestName:\s*"\Q$key\E[.]ico"/mi) {
+            $self->{"art_$key"}->ChangeValue(_resolve_path_from_base($iss_dir, $1));
+        }
+    }
 
     # Loading an ISS updates the canonical Package Application fields rather than
     # creating competing editable copies on the Inno tab.
@@ -3349,7 +3633,8 @@ sub _load_iss_into_form {
     $self->{iss_install_scope}->SetSelection($per_user ? 0 : 1);
     $self->{iss_chk_desktop_icon}->SetValue($desktop ? 1 : 0);
     $self->{iss_chk_launch}->SetValue($launch ? 1 : 0);
-    $self->{iss_chk_kill_running}->SetValue($kill ? 1 : 0);
+    $self->{iss_chk_launch_checked}->SetValue($launch_checked);
+    $self->{iss_chk_launch_checked}->Enable($launch);
 
     if (_trim($path)) {
         $self->{_iss_saved_path} = $path;
@@ -3416,13 +3701,85 @@ sub choose_branding {
     # end wxGlade
     my ($key) = grep { $self->{"choose_$_"}->GetId == $event->GetId } @branding_fields;
     return unless defined $key;
-    my $filter = $key =~ /_icon$/ ? 'Windows icon (*.ico)|*.ico' : 'Installer image (*.png;*.bmp)|*.png;*.bmp';
+    my $filter = $key =~ /_icon$/ ? 'Icon or image (*.ico;*.png;*.jpg;*.jpeg;*.bmp)|*.ico;*.png;*.jpg;*.jpeg;*.bmp' : 'Installer image (*.png;*.bmp)|*.png;*.bmp';
     my $picker = _rose_window(Wx::FileDialog->new($self, 'Select branding artwork', $self->_project_root_path(),
         '', $filter, wxFD_OPEN | wxFD_FILE_MUST_EXIST));
     if ($picker->ShowModal == wxID_OK) {
-        $self->{"art_$key"}->SetValue($self->_path_for_project_field($picker->GetPath));
+        my $path = $picker->GetPath;
+        if ($key =~ /_icon$/ && $path !~ /[.]ico\z/i) {
+            my $converted = eval { $self->_convert_branding_icon($path) };
+            _message_box($@, 'Convert icon', wxOK | wxICON_ERROR, $self) if $@;
+            $path = $converted;
+        }
+        $self->{"art_$key"}->SetValue($self->_path_for_project_field($path)) if $path;
     }
     $picker->Destroy;
+}
+
+# wxImage decodes and scales ordinary artwork; write a multi-layer ICO locally.
+sub _icon_layer {
+    my ($image, $size, $crop) = @_;
+    my ($w,$h) = ($image->GetWidth, $image->GetHeight);
+    my $scale = $crop ? ($w < $h ? $size/$w : $size/$h)
+                      : ($w > $h ? $size/$w : $size/$h);
+    my ($sw,$sh) = (int($w*$scale+.5)||1, int($h*$scale+.5)||1);
+    # Crop before scale if very wide/tall to avoid enormous temporary images.
+    if ($crop) {
+        my $side = $w < $h ? $w : $h;
+        $image = $image->GetSubImage(Wx::Rect->new(int(($w-$side)/2),int(($h-$side)/2),$side,$side));
+        ($sw,$sh)=($size,$size);
+    }
+    my $scaled=$image->Scale($sw,$sh,wxIMAGE_QUALITY_HIGH);
+    my ($dx,$dy)=(int(($size-$sw)/2),int(($size-$sh)/2));
+    my $rgba='';
+    my $alpha=$scaled->HasAlpha;
+    for my $y (0..$size-1) {
+        for my $x (0..$size-1) {
+            my ($sx,$sy)=($x-$dx,$y-$dy);
+            if ($sx<0 || $sy<0 || $sx>=$sw || $sy>=$sh) { $rgba .= "\0"x4; next }
+            my $a = $alpha ? $scaled->GetAlpha($sx,$sy) : 255;
+            $rgba .= pack('C4',$scaled->GetRed($sx,$sy),$scaled->GetGreen($sx,$sy),$scaled->GetBlue($sx,$sy),$a);
+        }
+    }
+    return [$size,$rgba];
+}
+
+sub _convert_branding_icon {
+    my ($self,$path)=@_;
+    die "Image must be smaller than 32 MiB.\n" unless -f $path && -s $path <= 32*1024*1024;
+    my $image = Wx::Image->new($path,wxBITMAP_TYPE_ANY);
+    die "Could not decode image: $path\n" unless $image->IsOk;
+    my ($w,$h)=($image->GetWidth,$image->GetHeight);
+    die "Image too large or empty. Choose artwork below 16 million pixels.\n" unless $w && $h && $w*$h<=16_000_000;
+    my $note = $w<32 || $h<32 ? "\nThe source is small; larger sizes may look blurred." : '';
+    my $choice=_message_box("Create a multi-size icon from $w x $h artwork?$note\nOriginal image will remain unchanged.",
+        'Convert icon',wxYES_NO | wxCANCEL | wxNO_DEFAULT | wxICON_QUESTION,$self,'Fit with transparency','Crop to square');
+    return unless $choice==wxYES || $choice==wxNO;
+    my @layers=map { _icon_layer($image,$_,$choice==wxNO) } App::Martha::IconAssets::layer_sizes();
+    my $dialog=_rose_window(Wx::Dialog->new($self,wxID_ANY,'Preview converted icon'));
+    my $sizer=Wx::BoxSizer->new(wxHORIZONTAL);
+    for my $layer (@layers[0,3,4]) {
+        my ($n,$rgba)=@$layer;
+        my $preview=Wx::Image->new($n,$n);
+        my @a;
+        for my $y (0..$n-1) { for my $x (0..$n-1) {
+            my ($r,$g,$b,$alpha)=unpack('C4',substr($rgba,4*($y*$n+$x),4));
+            $preview->SetRGB($x,$y,$r,$g,$b); push @a,$alpha;
+        }}
+        $preview->SetAlpha(pack('C*',@a));
+        $sizer->Add(Wx::StaticBitmap->new($dialog,wxID_ANY,Wx::Bitmap->new($preview)),0,wxALL|wxALIGN_CENTER_VERTICAL,8);
+    }
+    my $outer=Wx::BoxSizer->new(wxVERTICAL);
+    $outer->Add($sizer,0,wxALL,8);
+    $outer->Add($dialog->CreateButtonSizer(wxOK|wxCANCEL),0,wxALL|wxEXPAND,8);
+    $dialog->SetSizerAndFit($outer);
+    my $accept=$dialog->ShowModal==wxID_OK;
+    $dialog->Destroy;
+    return unless $accept;
+    my $bytes=App::Martha::IconAssets::encode_ico(\@layers);
+    my $saved=App::Martha::IconAssets::save_derivative($self->_project_root_path,$bytes);
+    $self->_diagnostic('Converted branding icon',source=>$path,destination=>$saved,source_sha256=>_output_digest($path),icon_sha256=>_output_digest($saved),crop=>$choice==wxNO?1:0);
+    return $saved;
 }
 
 sub preview_branding {
@@ -3473,15 +3830,21 @@ sub _build_mode_settings {
     };
 }
 
-my @mode_artifact_fields = qw(makefile_saved_path generated_makefile pending_makefile scan_failed
-    iss_saved_path review_installer_preview iss_last_installer_path iss_has_compiled
-    iss_last_compile_exit compiled_package installer_stamp zip_path zip_stamp);
+my @mode_artifact_fields = qw(makefile_saved_path generated_makefile generated_recipe_hash recipe_input_key pending_recipe_key pending_makefile scan_failed
+    iss_saved_path generated_iss_hash iss_disk_hash iss_managed_disk_hash review_installer_preview iss_last_installer_path iss_has_compiled
+    iss_last_compile_exit compiled_package installer_stamp installer_hash zip_path zip_stamp zip_hash zip_input_key last_output_path);
 
 sub _output_stamp {
     my ($path) = @_;
     return '' unless defined($path) && length($path);
     my @info = stat $path;
     return @info ? join(':', @info[7, 9]) : '';
+}
+
+sub _input_digest {
+    my ($self,$path)=@_;
+    return $self->{_display_only} ? App::Martha::InputKeys::display_hash($self->{_display_hash_cache}//={},$path)
+        : _output_digest($path);
 }
 
 sub _output_digest {
@@ -3502,24 +3865,18 @@ sub _build_recipe_digest {
 }
 
 sub _remember_mode_artifacts {
-    my ($self) = @_;
+    my ($self, $snapshot_only) = @_;
     my $mode = $self->{_build_mode} // 'release';
-    my $previous = $self->{_mode_artifacts}{$mode}{build};
+    my $previous = ($self->{_mode_artifacts}{$mode} // {})->{build};
     my $record = { map { ($_ => $self->{"_$_"}) }
         grep { defined $self->{"_$_"} } @mode_artifact_fields };
     $record->{iss_preview} = $self->_iss_preview_text;
     $record->{checks} = { %{$self->{_packaging_checks} // {}} };
     $record->{results} = { %{$self->{_packaging_results} // {}} };
-    if ($self->{_makefile_has_run} && $self->{_built_inputs} && $self->{_built_stamp}) {
-        $record->{build} = {
-            inputs => $self->{_built_inputs}, stamp => $self->{_built_stamp},
-            recipe => $self->{_built_recipe}, exe => _packaging_path_key($self->_built_exe_path),
-            environment => $self->_active_environment_key, configuration => $self->{_built_configuration},
-            hash => $self->{_built_hash},
-        };
-    } elsif ($previous) {
-        $record->{build} = $previous;
-    }
+    $record->{result_keys} = { %{$self->{_packaging_result_keys} // {}} };
+    $record->{attempts} = { %{$self->{_packaging_attempts} // {}} };
+    $record->{build} = $previous if $previous;
+    return { %{$self->{_mode_artifacts} // {}}, $mode => $record } if $snapshot_only;
     $self->{_mode_artifacts}{$mode} = $record;
     return $self->{_mode_artifacts};
 }
@@ -3535,11 +3892,20 @@ sub _read_mode_artifacts {
             map { ($_ => $state->{$_}) }
             grep { defined($state->{$_}) && !ref($state->{$_}) } @mode_artifact_fields, 'iss_preview'
         };
-        for my $kind (qw(checks results build)) {
+        for my $kind (qw(checks results result_keys build)) {
             my $data = $state->{$kind};
             next unless ref($data) eq 'HASH';
-            my @keys = $kind eq 'build' ? qw(inputs stamp recipe exe environment configuration hash) : qw(source build exe zip installer install);
+            my @keys = $kind eq 'build' ? qw(inputs stamp recipe exe environment configuration hash time native_hash native_stamp evidence_key evidence_json operation_id) : qw(source build exe zip installer install);
             $record->{$kind} = { map { ($_ => $data->{$_}) } grep { defined($data->{$_}) && !ref($data->{$_}) } @keys };
+        }
+        my $attempts = $state->{attempts} // {};
+        if (ref($attempts) eq 'HASH') {
+            for my $stage (qw(source build exe zip installer install)) {
+                next unless ref($attempts->{$stage}) eq 'HASH';
+                $record->{attempts}{$stage} = { map { ($_ => $attempts->{$stage}{$_}) }
+                    grep { defined($attempts->{$stage}{$_}) && !ref($attempts->{$stage}{$_}) }
+                    qw(key time finished exit result reason) };
+            }
         }
     }
     return \%modes;
@@ -3547,36 +3913,16 @@ sub _read_mode_artifacts {
 
 sub _restore_mode_build {
     my ($self, $record) = @_;
-    my $exe = $self->_built_exe_path;
-    my $subsystem = _pe_subsystem($exe);
-    return unless defined($subsystem) && $subsystem == (($self->{_build_mode} // '') eq 'console' ? 3 : 2);
+    my ($valid, $reason) = $self->_build_validity(1);
+    $self->_diagnostic('Validate retained build', mode => $self->{_build_mode},
+        exe => $self->_built_exe_path, valid => $valid, reason => $reason);
+    return unless $valid;
     my $build = $record->{build};
-    my $makefile = $self->{_makefile_saved_path} // '';
-    return unless $build && $self->{_dashboard_runtime}{$self->_active_environment_key};
-    my $inputs = eval { $self->_packaging_source_digest };
-    my $configuration = $self->_build_configuration_digest;
-    my %matches = (
-        source => defined($inputs) && $inputs eq ($build->{inputs} // '') ? 1 : 0,
-        recipe => -f $makefile && ($build->{recipe} // '') eq $self->_build_recipe_digest ? 1 : 0,
-        path => ($build->{exe} // '') eq _packaging_path_key($exe) ? 1 : 0,
-        stamp => ($build->{stamp} // '') eq _output_stamp($exe) ? 1 : 0,
-        bytes => !$build->{hash} || $build->{hash} eq _output_digest($exe) ? 1 : 0,
-        environment => ($build->{environment} // '') eq $self->_active_environment_key ? 1 : 0,
-        configuration => !$build->{configuration} || $build->{configuration} eq $configuration ? 1 : 0,
-    );
-    $self->_diagnostic('Validate retained build', mode => $self->{_build_mode}, exe => $exe,
-        makefile => $makefile, matches => \%matches, subsystem => $subsystem,
-        configuration => $configuration, saved_configuration => $build->{configuration});
-    return if grep { !$_ } values %matches;
-    $self->{_built_inputs} = $inputs;
-    $self->{_built_stamp} = $build->{stamp};
-    $self->{_built_hash} = $build->{hash} || _output_digest($exe);
-    $self->{_built_recipe} = $build->{recipe};
-    $self->{_built_configuration} = $configuration;
-    $self->{_scan_failed} = 0;
+    for my $pair ([inputs=>'inputs'], [stamp=>'stamp'], [hash=>'hash'], [recipe=>'recipe'],
+        [configuration=>'configuration'], [time=>'time']) {
+        $self->{"_built_" . $pair->[0]} = $build->{$pair->[1]};
+    }
     $self->_mark_makefile_run_complete(0);
-    $self->_diagnostic('Build retained for startup behavior', mode => $self->{_build_mode}, exe => $exe,
-        makefile => $makefile, source_digest => $inputs, subsystem => $subsystem);
     return 1;
 }
 
@@ -3599,8 +3945,9 @@ sub _switch_build_mode {
     my $artifacts = $self->{_mode_artifacts}{$mode} // {};
     $self->{_build_mode} = $mode;
     $self->{_packaging_checks} = { %{$artifacts->{checks} // {}} };
-    $self->{_packaging_results} = {};
-    $self->{_packaging_result_keys} = {};
+    $self->{_packaging_results} = { %{$artifacts->{results} // {}} };
+    $self->{_packaging_result_keys} = { %{$artifacts->{result_keys} // {}} };
+    $self->{_packaging_attempts} = { %{$artifacts->{attempts} // {}} };
     for my $field (@mode_artifact_fields) {
         $self->{"_$field"} = $artifacts->{$field};
     }
@@ -3647,7 +3994,7 @@ sub _project_state_hash {
         format              => 'wxperl-helper-project',
         build_mode          => $active,
         build_modes         => \%modes,
-        mode_artifacts      => $self->_remember_mode_artifacts,
+        mode_artifacts      => $self->_remember_mode_artifacts(1),
         zip_exports         => ($self->{_zip_exports} // {}),
         zip_folder          => ($self->{_zip_folder} // ''),
         local_environment_id => ($self->{_local_environment_id} // ''),
@@ -3672,7 +4019,7 @@ sub _project_state_hash {
         makefile_text       => $self->_current_makefile_text(),
         iss_saved_path      => ($self->{_iss_saved_path} // ''),
         iss_preview_text    => $self->_iss_preview_text(),
-        txt_cmd_io          => ($self->{txt_cmd_io}->GetValue // ''),
+        txt_cmd_io          => '', # transcript is local, not embedded in portable projects
         makefile_fields     => {
             cbin    => ($self->{makefile_cbin}->GetValue // ''),
             dist    => ($self->{makefile_dist}->GetValue // ''),
@@ -3689,20 +4036,20 @@ sub _project_state_hash {
             install_scope => ($self->{iss_install_scope}->GetSelection // 0),
             desktop_icon  => ($self->{iss_chk_desktop_icon}->GetValue ? 1 : 0),
             launch_after  => ($self->{iss_chk_launch}->GetValue ? 1 : 0),
-            kill_running  => ($self->{iss_chk_kill_running}->GetValue ? 1 : 0),
+            launch_checked => ($self->{iss_chk_launch_checked}->GetValue ? 1 : 0),
         },
     };
+    # Path encoding must not mutate live mode state.
+    $data = JSON::PP->new->decode(JSON::PP->new->encode($data));
     return App::Martha::Profiles::encode_project_paths($data, $path, $self->_project_root_path());
 }
 
 sub _apply_project_state {
     my ($self, $data, $path) = @_;
-    $self->_finish_import_draft();
-
     $data ||= {};
     require App::Martha::Provenance;
     $self->{_provenance} = App::Martha::Provenance::read_saved($data->{dependency_provenance});
-    delete @{$self}{qw(_packaging_checks _packaging_results _packaging_result_keys _compiled_package _disk_warning _installer_stamp _zip_path _zip_stamp _running_previous_exe)};
+    delete @{$self}{qw(_packaging_checks _packaging_results _packaging_result_keys _packaging_attempts _compiled_package _disk_warning _installer_stamp _installer_hash _generated_iss_hash _iss_disk_hash _iss_managed_disk_hash _zip_path _zip_stamp _zip_hash _zip_input_key _last_output_path _running_previous_exe _package_operation)};
     if (ref($data->{packaging_checks}) eq 'HASH') {
         $self->{_packaging_checks} = {
             map { ($_ => $data->{packaging_checks}{$_}) }
@@ -3726,7 +4073,7 @@ sub _apply_project_state {
     $self->{_build_modes} = App::Martha::Profiles::read_modes($data->{build_modes});
     my $moved = $data->{build_file_root} &&
         _packaging_path_key($data->{build_file_root}) ne _packaging_path_key($data->{source_root});
-    $self->{_mode_artifacts} = {} if $moved;
+    $self->{_packaging_checks} = {} if $moved;
     $self->{_review_installer_preview} = $data->{review_installer_preview} || ($moved && $data->{iss_preview_text});
 
     $self->{_source_root} = _trim($data->{source_root});
@@ -3804,10 +4151,9 @@ sub _apply_project_state {
         defined($iss->{install_scope}) ? $iss->{install_scope} : 0
     );
     $self->{iss_chk_desktop_icon}->SetValue($iss->{desktop_icon} ? 1 : 0);
-    $self->{iss_chk_launch}->SetValue($iss->{launch_after} ? 1 : 0);
-    $self->{iss_chk_kill_running}->SetValue(0);
-    $self->_append_io("[installer] Review the older project's force-close setting before regenerating.\n")
-        if $iss->{kill_running};
+    $self->{iss_chk_launch}->SetValue(!exists($iss->{launch_after}) || $iss->{launch_after} ? 1 : 0);
+    $self->{iss_chk_launch_checked}->SetValue(!exists($iss->{launch_checked}) || $iss->{launch_checked} ? 1 : 0);
+    $self->{iss_chk_launch_checked}->Enable($self->{iss_chk_launch}->GetValue);
 
     my $makefile_text = $data->{makefile_text} // '';
     my $txt_cmd_io = exists $data->{txt_cmd_io}
@@ -3824,9 +4170,12 @@ sub _apply_project_state {
 
     $self->{_pending_makefile} = '';
     $self->{_generated_makefile}  = $makefile_text;
+    delete @{$self}{qw(_recipe_input_key _pending_recipe_key)};
+    $self->{_generated_recipe_hash} = ($self->{_mode_artifacts}{$self->{_build_mode}} // {})->{generated_recipe_hash};
     $self->{_makefile_saved_path} = _trim($data->{makefile_saved_path});
     $self->{_iss_saved_path}      = _trim($data->{iss_saved_path});
     $self->{_project_saved_path}  = _trim($path);
+    delete $self->{_project_file_hash};
     $self->{_scan_failed} = ($data->{makefile_stale} || ($moved && $makefile_text)) ? 1 : 0;
     my %choices = map { $_ => 1 } @{ref($data->{package_choices}) eq 'ARRAY' ? $data->{package_choices} : []};
     $self->{_package_choices} = [grep { $choices{$package_choices[$_][0]} } 0 .. $#package_choices];
@@ -3841,10 +4190,13 @@ sub _apply_project_state {
     $self->_show_pcdem_environment();
 
     $self->_set_preview_text($data->{iss_preview_text} // '');
+    $self->{_generated_iss_hash} = ($self->{_mode_artifacts}{$self->{_build_mode}} // {})->{generated_iss_hash};
+    $self->{_iss_disk_hash} = ($self->{_mode_artifacts}{$self->{_build_mode}} // {})->{iss_disk_hash};
+    $self->{_iss_managed_disk_hash} = ($self->{_mode_artifacts}{$self->{_build_mode}} // {})->{iss_managed_disk_hash};
     if ($moved) {
         $self->_append_io("[project] Project folder moved. Review or regenerate the build files for this location.\n");
     }
-    $self->{package_output}->ChangeValue($self->{txt_cmd_io}->GetValue) if $self->{package_output};
+    $self->{package_output}->ChangeValue(App::Martha::Diagnostics::redact($self->{txt_cmd_io}->GetValue)) if $self->{package_output};
     $self->_append_io("[installer] The older project enabled force close. Review the existing preview or regenerate it.\n")
         if $iss->{kill_running};
     $self->_sync_derived_fields();
@@ -3855,13 +4207,26 @@ sub _apply_project_state {
     $self->_reset_run_exe_state();
     if (!$moved) {
         my $active = $self->{_mode_artifacts}{$self->{_build_mode}} // {};
-        if ($self->_restore_mode_build($active) && -f ($active->{iss_last_installer_path} // '')) {
+        $self->{_packaging_checks} = $active->{checks} // $self->{_packaging_checks};
+        $self->{_packaging_results} = $active->{results} // {};
+        $self->{_packaging_result_keys} = $active->{result_keys} // {};
+        $self->{_packaging_attempts} = $active->{attempts} // {};
+        for my $field (qw(generated_recipe_hash generated_makefile recipe_input_key pending_recipe_key pending_makefile scan_failed iss_last_compile_exit)) {
+            $self->{"_$field"} = $active->{$field} if exists $active->{$field};
+        }
+        $self->_restore_mode_build($active);
+        if (-f ($active->{iss_last_installer_path} // '')) {
             $self->{_iss_last_installer_path} = $active->{iss_last_installer_path};
             $self->{_compiled_package} = $active->{compiled_package};
             $self->{_installer_stamp} = $active->{installer_stamp};
+            $self->{_installer_hash} = $active->{installer_hash};
+            $self->{_iss_has_compiled} = $active->{iss_has_compiled} && $active->{installer_hash} ? 1 : 0;
         }
+        $self->{_last_output_path} = $active->{last_output_path};
         $self->{_zip_path} = $active->{zip_path};
         $self->{_zip_stamp} = $active->{zip_stamp};
+        $self->{_zip_hash} = $active->{zip_hash};
+        $self->{_zip_input_key} = $active->{zip_input_key};
     }
 
     $self->_refresh_run_makefile_button_state();
@@ -3899,7 +4264,16 @@ sub _apply_project_state {
 sub _project_settings_signature {
     my ($self) = @_;
     my $state = $self->_project_state_hash();
-    delete @{$state}{qw(txt_cmd_io selected_tab installer_tab makefile_stale)};
+    my %editable=map { $_=>$state->{$_} } qw(build_mode build_modes local_environment_id pcdem_environment_id
+        environment_name environment_requirements package_choices force_modules resources always_include
+        perl_script_path source_root source_origin makefile_saved_path makefile_fields branding iss_fields iss_saved_path);
+    my $preview=$self->_iss_preview_text;
+    $editable{custom_preview}=$preview if length($preview) &&
+        App::Martha::InputKeys::bytes_hash($preview) ne ($self->{_generated_iss_hash}//'');
+    my $make=$self->_current_makefile_text;
+    $editable{custom_makefile}=$make if length($make) &&
+        App::Martha::InputKeys::bytes_hash($make) ne ($self->{_generated_recipe_hash}//'');
+    $state=\%editable;
     return JSON::PP->new->canonical->encode($state);
 }
 
@@ -3990,7 +4364,7 @@ sub _delete_import_draft {
 }
 
 sub _save_project_to_path {
-    my ($self, $path, $exclusive) = @_;
+    my ($self, $path, $exclusive, $expected) = @_;
     $path = _trim($path);
     return 0 if !$path;
 
@@ -4000,7 +4374,11 @@ sub _save_project_to_path {
     my $json = JSON::PP->new->ascii->pretty->canonical->encode(
         $self->_project_state_hash($path)
     );
-    return 0 if !$self->_write_text_file($path, $json, $exclusive);
+    $expected = $self->{_project_file_hash} if !defined($expected) && $path eq ($self->{_project_saved_path} // '');
+    return 0 if !$self->_write_text_file($path, $json, $exclusive, $expected);
+    require App::Martha::FileOps;
+    require Digest::SHA;
+    $self->{_project_file_hash} = Digest::SHA::sha256_hex($json);
 
     $self->_finish_import_draft();
     $self->{_project_saved_path} = $path;
@@ -4563,7 +4941,7 @@ sub _dependency_command {
 sub _probe_project_dependencies {
     my ($env, $root, $entry, @package_modules) = @_;
     require App::Martha::Dependencies;
-    my ($requirements, $local, $origins) = App::Martha::Dependencies::requirements($root, $entry, @package_modules);
+    my ($requirements, $local, $origins, $notes) = App::Martha::Dependencies::requirements($root, $entry, @package_modules);
     my $dir = File::Temp::tempdir('martha-deps-XXXXXX', TMPDIR => 1, CLEANUP => 0);
     my ($probe, $input, $output) = map { File::Spec->catfile("$dir", $_) } qw(probe.pl modules.json result.json);
     my $result = eval {
@@ -4580,7 +4958,7 @@ sub _probe_project_dependencies {
         my $checks = JSON::PP::decode_json(do { local $/; <$fh> });
         close $fh;
         $_->{origins} = $origins->{$_->{module}} // [] for @$local, @$checks;
-        { checks => [@$local, @$checks], log => $log, command => $command, exit_code => $exit };
+        { checks => [@$local, @$checks], notes => $notes, log => $log, command => $command, exit_code => $exit };
     };
     my $error = $@;
     # These paths are absolute. File::Temp's recursive cleanup changes the
@@ -4710,6 +5088,7 @@ sub _check_project_dependencies {
         _message_box($result->{error}, 'Project Dependencies', wxOK | wxICON_ERROR, $self) if $show;
         return;
     }
+    $self->_append_io("[dependencies] $_\n") for @{$result->{notes}//[]};
     my @checks = @{$result->{checks}};
     my @blocked = grep { $_->{state} ne 'Ready' && $_->{state} ne 'Included in project' } @checks;
     my ($pdl) = grep { $_->{module} eq 'PDL' } @checks;
@@ -4735,7 +5114,7 @@ sub _check_project_dependencies {
     return scalar(@blocked) == 0 if $show < 0 || (!$show && !@blocked);
 
     my @repair = grep {
-        $_->{module} ne 'PDL' && $_->{module} ne 'perl' && $_->{module} ne 'Wx::TextDropTarget'
+        ($_->{resolution}//'') !~ /^Project file/ && $_->{module} ne 'PDL' && $_->{module} ne 'perl' && $_->{module} ne 'Wx::TextDropTarget'
             && $_->{state} =~ /\A(?:Missing|Version too old or incompatible)\z/
     } @blocked;
     my @installed = $show ? grep {
@@ -5146,6 +5525,39 @@ sub import_project_source {
                 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
             next IMPORT;
         }
+        if ($source_folder) {
+            my $choice = _message_box("Use the existing source folder directly, or copy it into a new project folder?\n\n$input",
+                'Working copy',wxYES_NO|wxCANCEL|wxNO_DEFAULT|wxICON_QUESTION,$dialog,'Use Existing Folder','Copy Into New Folder');
+            next IMPORT if $choice != wxYES && $choice != wxNO;
+            if ($choice == wxYES) {
+                my $root=Cwd::abs_path($input);
+                my $script=$self->_choose_perl_script($root) or next IMPORT;
+                unless ($root && _pcdem_inside($root,$script) && eval { _pcdem_arg($root); _pcdem_arg($script); 1 }) {
+                    _message_box('Choose a source inside the existing folder with supported Windows command characters.',
+                        'Working copy',wxOK|wxICON_WARNING,$dialog); next IMPORT;
+                }
+                next IMPORT unless $self->_allow_project_change;
+                $self->_reset_project;
+                $self->{_source_root}=$root;
+                $self->{_source_origin}={location=>$root,working_copy=>'existing'};
+                $self->{perl_script_path}->ChangeValue($script);
+                $self->_compute_project_layout_from_script($script);
+                $self->{_iss_pending_seed}=1;
+                $self->_sync_derived_fields;
+                my $stem=$filename; $stem =~ s/[.]wxp\z//i;
+                $stem=File::Basename::basename($root) unless length $stem;
+                unless (eval { App::Martha::SourceImport::_member_path($root,$stem); 1 } && $stem !~ m{[/\\]}) {
+                    $stem='project';
+                }
+                my $project=File::Spec->catfile($root,"$stem.wxp");
+                my $number=2;
+                $project=File::Spec->catfile($root,"$stem-".$number++.'.wxp') while -e $project || -l $project;
+                $self->_save_project_to_path($project,1);
+                $self->_append_io("[project] Using existing working copy: $root\n");
+                $self->SetStatusText("Working copy: $root");
+                last IMPORT;
+            }
+        }
         unless (File::Spec->file_name_is_absolute($parent)) {
             _message_box('Choose an absolute projects folder.', 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
             next IMPORT;
@@ -5289,17 +5701,14 @@ sub import_project_source {
             next IMPORT;
         }
 
-        my $environment = $self->{_pcdem_environment_id};
         $self->_reset_project();
-        $self->{_pcdem_environment_id} = $environment;
-        $self->_show_pcdem_environment();
         $self->{_source_root} = $target;
         my $marker = eval { File::Temp->new(TEMPLATE => '.martha-draft-XXXXXX', DIR => $target, UNLINK => 0) };
         if ($marker) {
             close $marker;
             $self->{_import_draft_marker} = "$marker";
         }
-        $self->{_source_origin} = { location => $input };
+        $self->{_source_origin} = { location => App::Martha::Diagnostics::redact($input) };
         $self->{_source_origin}{sha256} = $result->{sha256} if defined $result->{sha256};
         if (length $entry) {
             my $script = File::Spec->catfile($target, split m{/}, $entry);
@@ -5411,20 +5820,11 @@ sub _current_makefile_text {
 }
 
 sub _write_makefile_file {
-    my ($self, $path, $makefile) = @_;
-
-    return 0 if !_trim($path);
-    return 0 if !_trim($makefile);
-
-    if (open(my $fh, '>', $path)) {
-        binmode($fh);
-        my $written = print {$fh} $makefile;
-        my $closed = close $fh;
-        return $written && $closed;
-    }
-
-    return 0;
+    my ($self, $path, $makefile, $expected) = @_;
+    return 0 if !_trim($path) || !_trim($makefile);
+    return $self->_write_text_file($path, $makefile, 0, $expected);
 }
+
 
 sub _parse_makefile_vars {
     my ($self, $text) = @_;
@@ -5504,23 +5904,25 @@ sub run_exe_file {
     $self->_diagnostic('Run EXE validation', valid => $valid ? 1 : 0, reason => $reason,
         previous_verified => $previous ? 1 : 0, mode => $self->{_build_mode}, exe => $self->_built_exe_path);
     if (!$valid) {
-        return unless -f $self->{perl_script_path}->GetValue;
-        my $answer = $previous
-            ? _message_box("$reason. Build a current executable or run the previous verified EXE for this mode?",
+        my $can_build = -f $self->{perl_script_path}->GetValue
+            && $self->{_dashboard_runtime}{$self->_active_environment_key};
+        return unless $can_build || $previous;
+        my $record = $self->{_mode_artifacts}{$self->{_build_mode}}{build} // {};
+        my $old = $self->_built_exe_path . "\nBuilt: " . ($record->{time} ? scalar(localtime($record->{time})) : 'time not recorded');
+        my $answer = !$can_build
+            ? _message_box("$reason. Run previous verified EXE?\n\n$old", 'Run EXE',
+                wxYES_NO | wxNO_DEFAULT, $self, 'Run Previous EXE', 'Cancel')
+            : $previous
+            ? _message_box("$reason. Build a current executable or run the previous verified EXE for this mode?\n\n$old",
                 'Run EXE', wxYES_NO | wxCANCEL | wxICON_QUESTION, $self, 'Build and Run', 'Run Previous EXE')
             : _message_box("$reason. Build and run the executable?",
                 'Run EXE', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self, 'Build and Run', 'Cancel');
-        if ($answer == wxYES) {
-            $self->{_build_and_run} = 1;
-            my $started = eval { $self->_build_project_exe };
-            unless ($started) {
-                delete $self->{_build_and_run};
-                if ($@) {
-                    $self->_append_io($@);
-                    _message_box($@, 'Build and Run', wxOK | wxICON_ERROR, $self);
-                }
-            }
-        } elsif ($previous && $answer == wxNO) {
+        if (!$can_build && $answer == wxYES) {
+            $self->{_running_previous_exe} = 1;
+            return $self->_launch_project_exe($self->_built_exe_path);
+        } elsif ($can_build && $answer == wxYES) {
+            $self->_start_package_operation('run');
+        } elsif ($can_build && $previous && $answer == wxNO) {
             # Running an earlier binary does not verify the current build.
             $self->{_running_previous_exe} = 1;
             $self->_launch_project_exe($self->_built_exe_path);
@@ -5559,6 +5961,13 @@ sub run_exe_file {
 sub _launch_project_exe {
     my ($self, $exe_path) = @_;
     $exe_path = File::Spec->rel2abs($exe_path);
+    my ($valid, $reason, $previous) = $self->_build_validity(1);
+    unless (_packaging_path_key($exe_path) eq _packaging_path_key($self->_built_exe_path)
+        && ($self->{_running_previous_exe} ? $previous : $valid)) {
+        delete $self->{_running_previous_exe};
+        _message_box("Executable cannot be verified: $reason", 'Run EXE', wxOK | wxICON_ERROR, $self);
+        return;
+    }
     my $run_dir = File::Basename::dirname($exe_path);
     my $subsystem = _pe_subsystem($exe_path);
     my $console = $^O eq 'MSWin32' && ($subsystem // 0) == 3;
@@ -5570,7 +5979,7 @@ sub _launch_project_exe {
     my $queue = $self->{_q};
     $self->_packaging_stage_started('exe', 'Running EXE...');
     $self->_start_build_worker('Run EXE', 'EXE_DONE', sub {
-        my ($path, $dir, $console, $verbose) = @_;
+        my ($path, $dir, $console, $verbose, $queue) = @_;
         # A script keeps Perl source and its quotes out of the Windows command line.
         my $wrapper = File::Temp->new(TEMPLATE => 'martha-exe-XXXXXX', SUFFIX => '.pl', TMPDIR => 1);
         print {$wrapper} <<'PERL' or die "Could not write the EXE launcher: $!\n";
@@ -5661,7 +6070,7 @@ PERL
         }
         $queue->enqueue(_diagnostic_line('Executable launcher finished', exit_code => $exit)) if $verbose;
         $queue->enqueue({ type => 'EXE_DONE', exit_code => $exit });
-    }, $exe_path, $run_dir, $console, $self->{_verbose_diagnostics});
+    }, $exe_path, $run_dir, $console, $self->{_verbose_diagnostics}, $queue);
 }
 
 sub load_makefile_file {
@@ -5692,14 +6101,13 @@ sub load_makefile_file {
         my $text = $self->_read_text_file($path);
 
         if ($text ne '') {
-            $self->_replace_output($text);
-            $self->{txt_cmd_io}->SetInsertionPoint(0);
-            $self->{txt_cmd_io}->ShowPosition(0);
+            $self->_append_io("\n=== Loaded Makefile: $path ===\n$text\n");
 
             $self->{_pending_makefile} = '';
             $self->{_scan_failed} = 0;
             delete $self->{_dll_report};
             $self->{_generated_makefile}  = $text;
+            delete @{$self}{qw(_generated_recipe_hash _recipe_input_key _pending_recipe_key)};
             $self->{_makefile_saved_path} = $path;
 
             # A loaded Makefile updates the canonical Package Application values.
@@ -5763,6 +6171,10 @@ sub save_project_makefile {
 sub _save_generated_makefile {
     my ($self) = @_;
     my $makefile = $self->{_pending_makefile} or return;
+    if (($self->{_pending_recipe_key} // '') ne (eval { $self->_makefile_inputs } // '')) {
+        _message_box('Build inputs changed. Generate a fresh Makefile.', 'Save Makefile', wxOK | wxICON_WARNING, $self);
+        return;
+    }
     my $default_dir  = $self->_project_root_path() || '';
     my $default_name = ($self->{_build_mode} // '') eq 'console' ? 'Martha-console.mk'
         : ($self->{_source_root} || -f File::Spec->catfile($default_dir, 'Makefile')) ? 'Martha.mk' : 'Makefile';
@@ -5774,17 +6186,30 @@ sub _save_generated_makefile {
 
     my $suggested = File::Spec->catfile($default_dir || '.', $default_name);
     if (-f $suggested) {
-        my $existing = _normalized_build_text($self->_read_text_file($suggested));
-        my $generated = _normalized_build_text($makefile);
-        if ($existing eq $generated
-                || _makefile_recipe($existing) eq _makefile_recipe($generated)) {
-            return $self->_accept_generated_makefile($suggested);
+        require App::Martha::FileOps;
+        my $expected = eval { App::Martha::FileOps::fingerprint($suggested) };
+        if (!defined $expected) {
+            _message_box($@, 'Save Makefile', wxOK | wxICON_ERROR, $self);
+            return;
         }
-        my $owned = $existing =~ /^# Generated by Martha /m && $generated =~ /^# Generated by Martha /m;
+        my $raw_existing = $self->_read_text_file($suggested);
+        require Digest::SHA;
+        if (Digest::SHA::sha256_hex($raw_existing) ne $expected) {
+            _message_box('The Makefile could not be read consistently. Try again.', 'Save Makefile', wxOK | wxICON_ERROR, $self);
+            return;
+        }
+        my $existing = _normalized_build_text($raw_existing);
+        my $generated = _normalized_build_text($makefile);
+        if ($expected eq App::Martha::InputKeys::bytes_hash($makefile)) {
+            return $self->_accept_generated_makefile($suggested, $expected);
+        }
+        my $owned = _packaging_path_key($suggested) eq _packaging_path_key($self->{_makefile_saved_path})
+            && ($self->{_generated_recipe_hash} // '') eq $expected;
         my $always = $owned && _preferences_config()->Read('AlwaysOverwriteMakefiles', '0') eq '1';
-        if ($always) {
+        if (App::Martha::InputKeys::recipe_policy($expected, App::Martha::InputKeys::bytes_hash($makefile),
+                $owned ? $self->{_generated_recipe_hash} : '', $always) eq 'overwrite') {
             $self->_diagnostic('Overwrite generated Makefile by preference', path => $suggested);
-            return $self->_accept_generated_makefile($suggested);
+            return $self->_accept_generated_makefile($suggested, $expected);
         }
         my $remember = 0;
         my @before = split /\n/, _makefile_recipe($existing);
@@ -5800,7 +6225,7 @@ sub _save_generated_makefile {
             $self, 'Overwrite', 'Save As', $owned ? \$remember : undef);
         return unless $choice == wxYES || $choice == wxNO;
         if ($choice == wxYES) {
-            my $saved = $self->_accept_generated_makefile($suggested);
+            my $saved = $self->_accept_generated_makefile($suggested, $expected);
             if ($saved && $remember) {
                 my $config = _preferences_config();
                 $config->Write('AlwaysOverwriteMakefiles', '1');
@@ -5818,7 +6243,7 @@ sub _save_generated_makefile {
         $default_dir,
         $default_name,
         "Makefile (Makefile;*.mk)|Makefile;*.mk|Text files (*.txt)|*.txt|All files (*.*)|*.*",
-        Wx::wxFD_SAVE() | Wx::wxFD_OVERWRITE_PROMPT()
+        Wx::wxFD_SAVE()
     ));
 
     my $accepted = $dlg->ShowModal == wxID_OK;
@@ -5826,20 +6251,36 @@ sub _save_generated_makefile {
     $dlg->Destroy;
     $self->_diagnostic('Save generated Makefile', accepted => $accepted ? 1 : 0, path => $path);
     return unless $accepted;
-    return $self->_accept_generated_makefile($path);
+    my $expected = $self->_review_write_destination($path, 'Save Makefile', $makefile);
+    return unless defined $expected;
+    return $self->_accept_generated_makefile($path, $expected);
 }
 
 sub _accept_generated_makefile {
-    my ($self, $path) = @_;
+    my ($self, $path, $expected) = @_;
     my $makefile = $self->{_pending_makefile} or return;
+    require App::Martha::FileOps;
+    my $actual = eval { App::Martha::FileOps::fingerprint($path) };
+    if (!defined($actual) || (defined($expected) && $actual ne $expected)) {
+        _message_box($@ || 'The Makefile changed after review. Review it again.', 'Save Makefile', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    $expected = $actual;
     my $existing = -f $path ? $self->_read_text_file($path) : undef;
-    my $identical = defined($existing) && _normalized_build_text($existing) eq _normalized_build_text($makefile);
-    unless ($identical || $self->_write_makefile_file($path, $makefile)) {
-        _message_box("Failed to save:\n$path\n\n$!", 'Save Makefile', wxOK | wxICON_ERROR, $self);
+    require Digest::SHA;
+    if (defined($existing) && Digest::SHA::sha256_hex($existing) ne $expected) {
+        _message_box('The Makefile changed or could not be read. Review it again.', 'Save Makefile', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    my $identical = defined($existing) && $expected eq App::Martha::InputKeys::bytes_hash($makefile);
+    unless ($identical || $self->_write_makefile_file($path, $makefile, $expected)) {
+        _message_box("Failed to save:\n$path\n\n" . ($self->{_file_write_error} // $!), 'Save Makefile', wxOK | wxICON_ERROR, $self);
         return;
     }
     $self->{_makefile_saved_path} = $path;
     $self->{_generated_makefile} = $makefile;
+    $self->{_generated_recipe_hash} = _output_digest($path);
+    $self->{_recipe_input_key} = delete $self->{_pending_recipe_key};
     $self->{_pending_makefile} = '';
     $self->{_scan_failed} = 0;
     $self->_reset_run_exe_state() unless $identical && $self->_has_current_build;
@@ -5857,6 +6298,7 @@ sub run_makefile_file {
     # wxGlade: MyFrame::run_makefile_file <event_handler>
     # end wxGlade
 
+    return if $self->{_build_in_progress} || $self->{_installer_build_in_progress} || $self->{_packaging_active};
     $self->_diagnostic('Run Makefile requested', makefile => $self->{_makefile_saved_path},
         environment => $self->_active_environment_key);
 
@@ -5896,7 +6338,7 @@ sub run_makefile_file {
         return;
     }
     return unless $pcdem;
-    return if -f $self->{perl_script_path}->GetValue && !$self->_check_project_dependencies(0);
+    return if -f $self->{perl_script_path}->GetValue && !$self->_operation_dependency_check;
 
     my ($generated_perl) = $makefile_text =~ /^# Martha Perl: ([^\r\n]+)\r?$/m;
     if (defined($generated_perl) && lc($generated_perl) ne lc($pcdem->{perl} // '')) {
@@ -5940,12 +6382,45 @@ sub run_makefile_file {
         return;
     }
 
+    require Digest::SHA;
+    my $managed = $makefile_text =~ /^# Martha staged recipe: 1\r?$/m
+        && ($self->{_generated_recipe_hash} // '') eq _output_digest($makefile_path);
+    if ($managed && ($self->{_recipe_input_key} // '') ne (eval { $self->_makefile_inputs } // '')) {
+        _message_box('Build inputs changed. Generate and save a fresh Makefile.', 'Run Makefile', wxOK | wxICON_WARNING, $self);
+        return;
+    }
+    if ($makefile_text !~ /^# Martha staged recipe: 1\r?$/m && $makefile_text =~ /^# Generated by Martha /m) {
+        _message_box('This older generated Makefile must be regenerated for safe staging.', 'Run Makefile', wxOK | wxICON_WARNING, $self);
+        return;
+    }
+    if (!$managed) {
+        return if $self->{_package_operation};
+        return unless _message_box('This custom Makefile runs as written and may replace its outputs. Martha cannot certify the result. Run manually?',
+            'Custom Makefile', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) == wxYES;
+    }
+    require App::Martha::Artifacts;
+    my $stage = eval {
+        if ($managed) {
+            my $tools = App::Martha::Artifacts::capture_inputs($self->_native_build_paths($makefile_text, $pcdem));
+            $self->{_build_start_native_hash} = $self->_native_build_key($makefile_text, $pcdem, 1);
+            $self->{_build_start_native_stamp} = $self->_native_build_key($makefile_text, $pcdem, 0);
+            my $record = App::Martha::Artifacts::stage($self->_built_exe_path);
+            $record->{recipe_copy} = App::Martha::Artifacts::freeze_script($makefile_path, $makefile_text, '.mk');
+            $record->{inputs} = { %$tools, %{App::Martha::Artifacts::capture_inputs($record->{recipe_copy})} };
+            $record;
+        } else { {} }
+    };
+    unless ($stage) { _message_box($@, 'Build EXE', wxOK | wxICON_ERROR, $self); return; }
+    $self->{_build_candidate} = $stage;
+    $self->{_build_start_file_hash} = Digest::SHA::sha256_hex($makefile_text);
+    unless ($self->{_build_start_file_hash} eq _output_digest($makefile_path)) {
+        _message_box('The reviewed Makefile changed before starting. Try again.', 'Run Makefile', wxOK | wxICON_WARNING, $self);
+        return;
+    }
+    $self->_remember_mode_artifacts;
     $self->_warn_about_disk_space('Build EXE', _packaging_temp_locations(),
         ['EXE output', $self->_configured_dist_path])
-        unless $self->{_scan_operation} || $self->{_build_through_installer};
-    $self->{_build_start_previous_valid} = $self->_has_current_build ? 1 : 0;
-    $self->{_build_start_stamp} = _output_stamp($self->_built_exe_path);
-    $self->{_build_start_hash} = _output_digest($self->_built_exe_path);
+        unless $self->{_scan_operation} || $self->{_package_operation};
     $self->_set_makefile_button_enabled('button_2', 0);
     $self->_reset_run_exe_state();
     $self->{_build_in_progress} = 1;
@@ -5953,26 +6428,30 @@ sub run_makefile_file {
     $self->_append_io("\n=== Running Makefile ===\n");
     $self->_append_io("[makefile] Saved path: $makefile_path\n");
     $self->_diagnostic_environment('Run Makefile', $pcdem, cwd => $make_dir, makefile => $makefile_path,
-        source_digest => $source_digest);
+        source_digest => $source_digest, candidate => $stage->{candidate}, target => $stage->{target},
+        target_before_sha256 => $stage->{expected}, tool_sha256 => $stage->{inputs});
 
     my $q = $self->{_q};
 
     $self->{_build_start_configuration} = $self->_build_configuration_digest;
     $self->{_build_start_recipe} = $self->_build_recipe_digest;
     $self->_start_build_worker('Run Makefile', 'MAKE_DONE', sub {
-        my ($dir, $qref, $env, $makefile, $make_arg, $exe, $source, $environment_id, $source_digest, $verbose) = @_;
+        my ($dir, $qref, $env, $makefile, $make_arg, $exe, $source, $environment_id, $source_digest, $verbose, $stage) = @_;
 
         my $exit = 0;
         my $output = $verbose ? '--trace' : '--silent';
-        my $command = $env ? _pcdem_command($env, 'gmake', '-C', $dir, $output, '-f', $makefile, 'all')
-            : 'gmake -C ' . _pcdem_arg($dir) . " $output -f " . $make_arg . ' all';
+        my @target = $stage->{candidate} ? ('martha-candidate', "STAGED=$stage->{candidate}") : ('all');
+        $makefile = $stage->{recipe_copy} if $stage->{recipe_copy};
+        $make_arg = _pcdem_arg($makefile);
+        my $command = $env ? _pcdem_command($env, 'gmake', '-C', $dir, $output, '-f', $makefile, @target)
+            : 'gmake -C ' . _pcdem_arg($dir) . " $output -f " . $make_arg . ' ' . join(' ', map { _pcdem_arg($_) } @target);
         $qref->enqueue(_diagnostic_line('Make command', command => $command, cwd => $dir)) if $verbose;
         if (open(my $fh, "$command 2>&1 |")) {
             while (my $line = <$fh>) {
                 $qref->enqueue($line);
             }
             close($fh);
-            $exit = $? >> 8;
+            $exit = $? == 0 ? 0 : (($? >> 8) || 1);
         } else {
             $qref->enqueue("[worker][error] failed to run gmake all: $!\n");
             $exit = 127;
@@ -5983,7 +6462,7 @@ sub run_makefile_file {
         return;
     }, $make_dir, $q, $pcdem, $makefile_path, $make_arg, $self->_built_exe_path(),
         $self->{perl_script_path}->GetValue, $self->_active_environment_key(), $source_digest,
-        $self->{_verbose_diagnostics});
+        $self->{_verbose_diagnostics}, $stage);
     $self->_packaging_stage_started('build', 'Building EXE...');
     return 1;
 }
@@ -6005,17 +6484,16 @@ sub _packaging_source_digest {
     my $project = $self->_project_root_path();
     my $entry = $self->{perl_script_path}->GetValue;
     my $root = App::Martha::Dependencies::application_root($project, $entry);
-    return App::Martha::Resources::packaging_digest($project, $root, $entry, @{$self->{_resources} // []});
+    return App::Martha::Resources::packaging_digest($project, $root, $entry, @{$self->{_resources} // []},
+        $self->{_display_only} ? ($self->{_display_hash_cache}//={}) : ());
 }
 
 sub _makefile_inputs {
     my ($self) = @_;
-    return join "\n", map { $_ // '' } (
-        $self->_active_environment_key(), $self->{_build_mode}, $self->_project_root_path(),
-        map { $self->{$_}->GetValue } qw(
-            perl_script_path makefile_cbin makefile_dist makefile_release makefile_exe art_app_icon
-        )
-    );
+    return App::Martha::InputKeys::key([
+        $self->_packaging_source_digest, $self->_build_configuration_digest,
+        _packaging_path_key($self->_configured_release_path),
+    ]);
 }
 
 # wxpar 0.27 writes paths without quoting into its pp argument file.
@@ -6114,7 +6592,7 @@ sub _scan_project {
     my $title = $find_only ? 'Find DLLs' : $operation eq 'build' ? 'Build EXE' : 'Generate Makefile';
     $self->_append_io("\n=== $title ===\n");
     $self->_diagnostic('Packaging action requested', action => $title, environment => $self->_active_environment_key);
-    if ($self->{_build_in_progress} || $self->{_installer_build_in_progress}) {
+    if ($self->{_build_in_progress} || $self->{_installer_build_in_progress} || $self->{_packaging_active}) {
         $self->_append_io("[build] Wait for the current build operation to finish.\n");
         return;
     }
@@ -6146,7 +6624,7 @@ sub _scan_project {
         ($find_only ? () : ['EXE output', $self->_configured_dist_path]));
 
     delete $self->{_standalone_environment};
-    unless ($self->_check_project_dependencies(0)) {
+    unless ($self->_operation_dependency_check) {
         $self->_append_io("[build] Resolve project dependencies before scanning.\n");
         $self->_invalidate_makefile() unless $find_only;
         return;
@@ -6276,7 +6754,13 @@ sub _scan_project {
     $self->{makefile_exe}->ChangeValue($exe);
     $self->_sync_derived_fields();
 
-    $self->{_scan_inputs} = $self->_makefile_inputs();
+    $self->{_scan_inputs} = eval { $self->_makefile_inputs() };
+    unless (defined $self->{_scan_inputs}) {
+        my $error = $@; $self->{_build_in_progress} = 0;
+        delete $self->{_scan_operation};
+        $self->_refresh_run_makefile_button_state;
+        return $fail->($error || 'Could not fingerprint build inputs.');
+    }
     my $console = ($self->{_build_mode} // '') eq 'console';
     my $q = $self->{_q};
     $self->_start_build_worker('DLL scan', 'DONE', sub {
@@ -6420,6 +6904,45 @@ sub _scan_project {
             %seen = ();
             @filtered_libs = grep { length && !$seen{lc $_}++ } @filtered_libs;
 
+            # Resolve reachable native import edges in declared locations only.
+            my %root_seen;
+            my @roots=grep {!$root_seen{_packaging_path_key($_)}++} (@filtered_libs,keys %$observed_parents);
+            my @dirs=grep {defined && -d $_} ($root, $ui_cbin, @{$env->{dllSearchDirs}//[]},
+                map {File::Basename::dirname($_)} @filtered_libs);
+            my $arch=($env->{architecture}//'') =~ /x64|amd64/i ? 'x64'
+                : ($env->{architecture}//'') =~ /x86|i[3-6]86/i ? 'x86' : '';
+            my $graph=App::Martha::NativeGraph::walk(roots=>\@roots,dirs=>\@dirs,architecture=>$arch,
+                system=>sub {
+                    my ($name)=@_;
+                    return 1 if $name =~ /^(?:api-ms-win-|ext-ms-win-)/i;
+                    my $system=File::Spec->catdir($ENV{SystemRoot}//'C:/Windows',
+                        $arch eq 'x86' && -d File::Spec->catdir($ENV{SystemRoot}//'C:/Windows','SysWOW64') ? 'SysWOW64' : 'System32');
+                    return -f File::Spec->catfile($system,$name);
+                },
+                inspect=>sub {
+                    my ($file)=@_;
+                    die "objdump unavailable" unless -f ($env->{tools}{objdump}//'');
+                    my $command=_pcdem_command($env,'objdump','-p',$file);
+                    my $output=qx{$command 2>&1}; my $exit=$?;
+                    die "objdump failed ($exit): $output" if $exit;
+                    require App::Martha::Provenance;
+                    my $imports=App::Martha::Provenance::parse_objdump_imports($output);
+                    die "No PE format header" unless keys %$imports;
+                    my $kind=$output =~ /file format pei?-x86-64/i?'x64':$output =~ /file format pei?-i386/i?'x86':'';
+                    return {imports=>[map {@$_} values %$imports],architecture=>$kind};
+                });
+            for my $edge (@{$graph->{edges}}) {
+                $record->('PE import table (recursive)', $edge->{parent}, $edge->{path}) if $edge->{path};
+            }
+            for my $warning (@{$graph->{warnings}}) { $qref->enqueue("[DLL coverage] $warning\n") }
+            if (@{$graph->{blocked}}) {
+                $qref->enqueue("[DLL graph] $_\n") for @{$graph->{blocked}};
+                $qref->enqueue({type=>'DONE',exit_code=>1,error=>'Unresolved native dependencies. See Output.'});
+                return;
+            }
+            push @filtered_libs,@{$graph->{paths}};
+            %seen=();
+            @filtered_libs=grep {!$seen{_packaging_path_key($_)}++} @filtered_libs;
             my %basename;
             for my $path (@filtered_libs) {
                 my $name = lc File::Basename::basename($path);
@@ -6492,39 +7015,19 @@ sub _scan_project {
             my $origin = $env->{standalone} ? "# Martha Perl: $env->{perl}\n"
                 : "# PCDEM environment: $env->{id}\n";
             my $release_label = App::Martha::release_label();
-            my $makefile = <<EOF;
-# -- BEGIN MAKEFILE --
-# Generated by $release_label
-$origin# Martha Source: $build_source
-# Martha source digest: $source_digest
-SHELL   := cmd.exe
-.SHELLFLAGS := /D /C
-CBIN    := $cbin
-DIST    := $dist
-RELEASE := $release
-EXE     := $exe
-TARGET  := \$(DIST)/\$(EXE)
-STAGED  := \$(DIST)/martha-build-\$(EXE)
-winpath = \$(subst /,\\,\$(1))
-
-clean:
-\t\@if exist "\$(call winpath,\$(DIST))\\*" del /Q /F "\$(call winpath,\$(DIST))\\*" 2>NUL
-\t\@if exist "\$(call winpath,\$(RELEASE))\\*" del /Q /F "\$(call winpath,\$(RELEASE))\\*" 2>NUL
-
-all: exe
-
-exe: prepdirs
-\t\@if exist "\$(call winpath,\$(STAGED))" del /Q /F "\$(call winpath,\$(STAGED))"
-\t$pack_command
-\t\@if not exist "\$(call winpath,\$(STAGED))" exit /b 1
-$icon_recipe\t\@move /Y "\$(call winpath,\$(STAGED))" "\$(call winpath,\$(TARGET))" >NUL
-
-prepdirs:
-\t\@if not exist "\$(call winpath,\$(DIST))" mkdir "\$(call winpath,\$(DIST))"
-\t\@if not exist "\$(call winpath,\$(RELEASE))" mkdir "\$(call winpath,\$(RELEASE))"
-# -- END MAKEFILE --
-
-EOF
+            require App::Martha::Artifacts;
+            my $host_perl = File::Spec->rel2abs($^X);
+            my $module_root = File::Basename::dirname(File::Basename::dirname(File::Basename::dirname(
+                File::Spec->rel2abs($INC{'App/Martha/Artifacts.pm'}))));
+            my $expected_subsystem = $console ? 3 : 2;
+            _pcdem_arg($_) for $host_perl, $module_root;
+            s/\$/\$\$/g for $host_perl, $module_root;
+            require App::Martha::MakeRecipe;
+            my $makefile = App::Martha::MakeRecipe::render(
+                release_label => $release_label, origin => $origin, build_source => $build_source,
+                source_digest => $source_digest, cbin => $cbin, dist => $dist, release => $release, exe => $exe,
+                host_perl => $host_perl, module_root => $module_root, expected_subsystem => $expected_subsystem,
+                pack_command => $pack_command, icon_recipe => $icon_recipe);
             $qref->enqueue({ type => 'DONE', exit_code => 0, dlls => \@discovered, makefile => $makefile, provenance => $provenance, environment => $environment });
             return;
         }
@@ -6611,7 +7114,6 @@ sub _collect_iss_values {
 
     my $desktop_icon = $self->{iss_chk_desktop_icon}->GetValue ? 1 : 0;
     my $launch       = $self->{iss_chk_launch}->GetValue       ? 1 : 0;
-    my $kill_running = $self->{iss_chk_kill_running}->GetValue ? 1 : 0;
 
     my $appid = _normalize_appid($appid_raw);
 
@@ -6628,23 +7130,73 @@ sub _collect_iss_values {
         $per_user,
         $desktop_icon,
         $launch,
-        $kill_running,
+
     );
+}
+
+sub _installer_art_keys {
+    my ($self) = @_;
+    return [map { my $path = $self->_branding_effective_asset($_);
+        [$_, _packaging_path_key($path), $self->_input_digest($path)] }
+        qw(app_icon setup_icon start_icon desktop_icon welcome header)];
+}
+
+sub _prepare_iss_preview {
+    my ($self, $explicit, $dashboard) = @_;
+    my $text = $self->_iss_preview_text;
+    my $path = $self->{_iss_saved_path} // '';
+    my $disk = _output_digest($path);
+    my $preview = length($text) ? App::Martha::InputKeys::bytes_hash($text) : '';
+    # Migrate previously saved identical managed preview without claiming unrelated disk edits.
+    if ($disk && $disk eq $preview && $preview eq ($self->{_generated_iss_hash} // '')) {
+        $self->{_iss_disk_hash} = $disk;
+        $self->{_iss_managed_disk_hash} = $disk;
+    }
+    my $policy = App::Martha::InputKeys::preview_policy($preview, $disk,
+        $self->{_generated_iss_hash}, $self->{_iss_disk_hash});
+    if ($policy eq 'conflict') {
+        if (!$dashboard && !$explicit && $self->{_saving_iss_as}) {
+            return 1; # Save As must use a different destination, enforced below.
+        }
+        _message_box("Both the preview and the saved script have edits. Neither has been overwritten.\n$path\nSave a separate copy of the preview or reload the saved script before continuing.",
+            'Review Installer Changes', wxOK | wxICON_WARNING, $self);
+        return;
+    }
+    if ($policy eq 'disk') {
+        return unless _message_box("The saved script was edited outside Martha. Load that version?\n$path",
+            'Review Installer Changes', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self, 'Load Saved Script', 'Cancel') == wxYES;
+        my $saved = $self->_read_text_file($path);
+        return unless length($saved) && App::Martha::InputKeys::bytes_hash($saved) eq $disk;
+        $self->_set_preview_text($saved);
+        delete $self->{_generated_iss_hash};
+        $self->{_iss_disk_hash} = $disk;
+        delete $self->{_iss_managed_disk_hash};
+        $self->_load_iss_into_form($saved, $path);
+        $policy = 'preview';
+    }
+    if ($policy eq 'preview') {
+        if (!$explicit) {
+            if ($dashboard) {
+                _message_box('A custom installer preview is selected. Review it on Inno Setup or explicitly regenerate it before packaging.',
+                    'Build Installer', wxOK | wxICON_INFORMATION, $self);
+                return;
+            }
+            return 1; # direct compile/save retains the custom text
+        }
+        return unless _message_box('Replace the edited preview with a generated script? The saved file will not be changed now.',
+            'Update Preview', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self, 'Regenerate', 'Cancel') == wxYES;
+    }
+    return $self->_render_iss_preview;
 }
 
 sub generate_iss_preview {
     my ($self, $event) = @_;
-    # wxGlade: MyFrame::generate_iss_preview <event_handler>
-    # end wxGlade
+    return $self->_prepare_iss_preview(1, 0);
+}
 
+sub _render_iss_preview {
+    my ($self) = @_;
     $self->_diagnostic('Generate installer script requested', environment => $self->_active_environment_key);
-
-    my $cur = $self->{notebook_1}->GetSelection;
-    if (!defined($cur) || $cur != TAB_INNO) {
-        $self->_append_io("[iss] Not generating preview (ISS tab not active).\n");
-        return;
-    }
-
     my $script = _trim($self->{perl_script_path}->GetValue);
     if (!$script) {
         $self->_append_io("[iss] Not generating preview (no script selected).\n");
@@ -6668,11 +7220,21 @@ sub generate_iss_preview {
         $per_user,
         $desktop_icon,
         $launch,
-        $kill_running,
+
     ) = $self->_collect_iss_values();
 
     my $raw_id = _trim($self->{iss_appid}->GetValue);
-    $appid ||= $raw_id if $raw_id =~ /\A[A-Za-z0-9_.-]+\z/;
+    # Preserve the established identity exactly, including valid custom AppIds.
+    $raw_id = '' if $raw_id eq 'not yet generated ...';
+    $appid = $raw_id if length $raw_id;
+    if (!$appid && $self->_iss_preview_text =~ /^\s*AppId\s*=\s*([^\r\n]+)/mi) {
+        $appid = _trim($1);
+        $appid='' if $appid eq 'not yet generated ...';
+    }
+    if ($appid =~ /[\r\n]/) {
+        _message_box('Invalid installer AppId.', 'Installer identity', wxOK | wxICON_ERROR, $self);
+        return;
+    }
     my ($former_version) = $self->_iss_preview_text() =~ /^\s*#define\s+MyAppVersion\s+"([0-9.]+)"/mi;
     (my $exe_base = $app_exe) =~ s/\.exe\z//i;
     if (defined($former_version) && $app_version =~ /\A[0-9]+(?:\.[0-9]+)*\z/
@@ -6682,25 +7244,26 @@ sub generate_iss_preview {
         $self->_sync_derived_fields();
     }
     my $appid_effective = $appid || ('{{' . _new_guid_upper() . '}}');
-    $self->{iss_appid}->ChangeValue($appid_effective) unless $appid;
+    $self->{iss_appid}->ChangeValue($appid_effective) unless $raw_id eq $appid_effective;
 
     my $priv_lines = $per_user
         ? "PrivilegesRequired=lowest\nPrivilegesRequiredOverridesAllowed=commandline"
         : "PrivilegesRequired=admin";
 
-    my %branding = map { $_ => $self->_branding_asset($_) } @branding_fields;
+    my %branding = map { $_ => $self->_branding_effective_asset($_) } @branding_fields;
     my @setup_art;
     my @shortcut_art;
-    for my $key (qw(setup_icon start_icon desktop_icon welcome header)) {
+    for my $key (qw(app_icon setup_icon start_icon desktop_icon welcome header)) {
         my $path = $key eq 'setup_icon' ? $icon_path : $branding{$key};
         next if !$path || ($key eq 'desktop_icon' && !$desktop_icon);
         my $pattern = $key =~ /icon$/ ? qr/\.ico\z/i : qr/\.(?:png|bmp)\z/i;
         if ($path !~ $pattern || !-f $path || $path =~ /["\r\n\{\*?]/ ||
                 ($key =~ /^(?:welcome|header)$/ && $path =~ /,/)) {
-            _message_box("Select a valid file for this branding destination:\n$path",
+            _message_box("Select a valid file for branding field $key:\n$path",
                 'Installer branding', wxOK | wxICON_ERROR, $self);
             return;
         }
+        next if $key eq 'app_icon'; # validated for the EXE, not installed as a separate asset
         my %directive = (setup_icon => 'SetupIconFile', welcome => 'WizardImageFile', header => 'WizardSmallImageFile');
         if ($directive{$key}) {
             push @setup_art, "$directive{$key}=$path";
@@ -6730,39 +7293,17 @@ TASKS
     }
 
     my $run_block = '';
-    if ($launch) {
+    my $launch_flags = App::Martha::InstallerPolicy::launch_flags($launch, $self->{iss_chk_launch_checked}->GetValue);
+    if ($launch_flags) {
         $run_block = <<RUN;
 [Run]
 
-Filename: "{app}\\{#MyAppExe}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\\{#MyAppExe}"; Description: "Launch {#MyAppName}"; Flags: $launch_flags
 RUN
     }
 
-    my $code_block = '';
-    if ($kill_running) {
-        $code_block = <<CODE;
-[Code]
-
-function InitializeSetup(): Boolean;
-var
-  ResultCode: Integer;
-begin
-  // Close running version during upgrade
-  Exec(
-    ExpandConstant('{cmd}'),
-    '/C taskkill /IM "{#MyAppExe}" /T /F >NUL 2>NUL',
-    '',
-    SW_HIDE,
-    ewWaitUntilTerminated,
-    ResultCode
-  );
-
-  Result := True;
-end;
-CODE
-    }
-
     my $release_label = App::Martha::release_label();
+    my $install_dir = $per_user ? '{localappdata}\\Programs' : '{autopf}';
     my $iss = <<"ISS";
 ; ------------------------------------------------------------
 ; Generated by $release_label (Inno Setup tab)
@@ -6781,7 +7322,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 
-DefaultDirName={localappdata}\\Programs\\{#MyAppName}
+DefaultDirName=$install_dir\\{#MyAppName}
 DefaultGroupName={#MyAppName}
 
 $priv_lines
@@ -6819,14 +7360,14 @@ ISS2
     }
 
     my $start_menu_line =
-        qq{Name: "{userprograms}\\{#MyAppName}\\{#MyAppName}"; Filename: "{app}\\{#MyAppExe}"} . $icon_param;
+        qq{Name: "{autoprograms}\\{#MyAppName}\\{#MyAppName}"; Filename: "{app}\\{#MyAppExe}"} . $icon_param;
 
     $iss .= $start_menu_line . "\n";
 
     $iss .= <<"ISS3";
 
 ; Uninstall shortcut
-Name: "{userprograms}\\{#MyAppName}\\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{autoprograms}\\{#MyAppName}\\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 ISS3
 
     if ($desktop_icon) {
@@ -6836,7 +7377,7 @@ ISS3
         }
 
         my $line =
-            qq{Name: "{userdesktop}\\{#MyAppName}"; Filename: "{app}\\{#MyAppExe}"; Tasks: desktopicon} . $icon_param;
+            qq{Name: "{autodesktop}\\{#MyAppName}"; Filename: "{app}\\{#MyAppExe}"; Tasks: desktopicon} . $icon_param;
 
         $iss .= "\n; Optional desktop shortcut\n$line\n";
     }
@@ -6844,11 +7385,15 @@ ISS3
     $iss .= "\n";
     $iss .= $run_block  if $run_block;
     $iss .= "\n";
-    $iss .= $code_block if $code_block;
 
     $self->{_review_installer_preview} = 0;
     $self->_set_preview_text($iss);
+    require Digest::SHA;
+    $self->{_generated_iss_hash} = App::Martha::InputKeys::bytes_hash($iss);
+    $self->_diagnostic('Installer branding resolved', assets => $self->_installer_art_keys,
+        script_sha256 => $self->{_generated_iss_hash});
     $self->{_q}->enqueue("[iss] Preview generated.\n");
+    return 1;
 }
 
 sub save_iss_file {
@@ -6868,7 +7413,8 @@ sub save_iss_file {
         return;
     }
 
-    $self->generate_iss_preview(undef) unless _trim($self->_iss_preview_text());
+    local $self->{_saving_iss_as} = 1;
+    return unless $self->_prepare_iss_preview(0, 0);
     my $text = $self->{iss_preview}->GetValue // '';
     if (!$text) {
         _message_box("Nothing to save (preview is empty).", "Save .iss", wxOK|wxICON_INFORMATION, $self);
@@ -6888,18 +7434,31 @@ sub save_iss_file {
         $default_dir,
         $default_name,
         "Inno Setup Script (*.iss)|*.iss|All files (*.*)|*.*",
-        Wx::wxFD_SAVE() | Wx::wxFD_OVERWRITE_PROMPT()
+        Wx::wxFD_SAVE()
     ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
         my $path = $dlg->GetPath;
 
-        if ($self->_write_text_file($path, $text)) {
+        my $old = $self->{_iss_saved_path} // '';
+        my $policy = App::Martha::InputKeys::preview_policy(App::Martha::InputKeys::bytes_hash($text),
+            _output_digest($old), $self->{_generated_iss_hash}, $self->{_iss_disk_hash});
+        if ($policy eq 'conflict' && _packaging_path_key($old) eq _packaging_path_key($path)) {
+            _message_box('Save the edited preview under a different filename to preserve the external edits.',
+                'Save .iss', wxOK | wxICON_WARNING, $self);
+            $dlg->Destroy; return;
+        }
+        my $expected = $self->_review_write_destination($path, 'Save .iss', $text);
+        if (!defined($expected)) { $dlg->Destroy; return; }
+        if ($self->_write_text_file($path, $text, 0, $expected)) {
             $self->{_iss_saved_path} = $path;
+            $self->{_iss_disk_hash} = _output_digest($path);
+            $self->{_iss_managed_disk_hash} = ($self->{_generated_iss_hash} // '') eq $self->{_iss_disk_hash}
+                ? $self->{_iss_disk_hash} : '';
             _message_box("Saved:\n$path", "Save .iss", wxOK|wxICON_INFORMATION, $self);
             $self->_append_io("[iss] Saved: $path\n");
         } else {
-            _message_box("Failed to save:\n$path\n\n$!", "Save .iss", wxOK|wxICON_ERROR, $self);
+            _message_box("Failed to save:\n$path\n\n" . ($self->{_file_write_error} // $!), "Save .iss", wxOK|wxICON_ERROR, $self);
         }
     }
 
@@ -6931,30 +7490,9 @@ sub compile_iss_file {
             wxOK | wxICON_INFORMATION, $self);
         return;
     }
-    if ($self->{_review_installer_preview}) {
-        $self->{notebook_1}->SetSelection(TAB_INNO) if $dashboard;
-        _message_box('The project location, Perl, or build configuration changed. Generate a fresh installer script, or load your reviewed script.',
-            'Compile .iss', wxOK | wxICON_INFORMATION, $self);
-        return;
-    }
-    if (!_trim($self->_iss_preview_text())) {
-        my $tab = $self->{notebook_1};
-        $tab->SetSelection(TAB_INNO) if $dashboard;
-        $self->generate_iss_preview(undef);
-        $tab->SetSelection($cur) if $dashboard;
-    }
-
-    if (my $edit = $self->{_external_iss_edit}) {
-        my ($path, $original) = @$edit;
-        if ($path eq ($self->{_iss_saved_path} // '') && -f $path) {
-            my $saved = $self->_read_text_file($path);
-            if (defined($saved) && $saved ne ($original // '')) {
-                $self->{iss_preview}->ChangeValue($saved);
-                $edit->[1] = $saved;
-            }
-        }
-    }
-
+    # Regenerate clean managed scripts from current form inputs, regardless of tab.
+    # Never silently replace external or custom edits.
+    return unless $self->_prepare_iss_preview(0, $dashboard);
     my $text = $self->_iss_preview_text();
     if (!$text) {
         _message_box(
@@ -6966,11 +7504,22 @@ sub compile_iss_file {
         return;
     }
 
-    if ($dashboard) {
+    require Digest::SHA;
+    my $managed = ($self->{_generated_iss_hash} // '') eq App::Martha::InputKeys::bytes_hash($text);
+    if (!$managed && $dashboard) {
+        _message_box('Generate or review the current installer script on Inno Setup before packaging.', 'Build Installer', wxOK | wxICON_INFORMATION, $self);
+        return;
+    }
+    if ($managed) {
+        unless ($self->_has_current_build) {
+            _message_box('Build the current EXE before compiling the generated installer.', 'Build Installer',
+                wxOK | wxICON_INFORMATION, $self);
+            return;
+        }
         my ($payload) = $text =~ /^\s*Source:\s*"([^"]+)"\s*;\s*DestDir:\s*"\{app\}"/mi;
-        if (defined($payload) && $payload =~ /[.]exe\z/i
-                && File::Spec->file_name_is_absolute($payload)
-                && _packaging_path_key($payload) ne _packaging_path_key($self->_built_exe_path)) {
+        if (!defined($payload) || $payload !~ /[.]exe\z/i
+                || !File::Spec->file_name_is_absolute($payload)
+                || _packaging_path_key($payload) ne _packaging_path_key($self->_built_exe_path)) {
             $self->{notebook_1}->SetSelection(TAB_INNO);
             _message_box('The installer points to a different executable. Review the Inno Setup script.',
                 'Build Installer', wxOK | wxICON_WARNING, $self);
@@ -6981,10 +7530,11 @@ sub compile_iss_file {
     ($preview_version) = $text =~ /^\s*AppVersion\s*=\s*"?([0-9][^"\r\n;]*)/mi
         unless defined $preview_version;
     my $version = _trim($self->{iss_app_version}->GetValue);
-    if (defined($preview_version) && _trim($preview_version) ne $version &&
-            _message_box("The script version is $preview_version. The project version is $version.\nCompile the script as written?",
-                'Review installer version', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) != wxYES) {
-        return;
+    if (defined($preview_version) && _trim($preview_version) ne $version) {
+        $managed = 0;
+        return if $dashboard;
+        return unless _message_box("The script version is $preview_version. The project version is $version.\nCompile the script as written?",
+                'Review installer version', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) == wxYES;
     }
 
     my ($preview_id) = $text =~ /^\s*AppId\s*=\s*([^\r\n]+)/mi;
@@ -6993,15 +7543,22 @@ sub compile_iss_file {
     my $project_scope = $self->{iss_install_scope}->GetSelection == 0 ? 'lowest' : 'admin';
     if ((defined($preview_id) && length($project_id) && lc(_trim($preview_id)) ne lc($project_id))
             || (defined($preview_scope) && lc($preview_scope) ne $project_scope)) {
+        $managed = 0;
+        return if $dashboard;
         return unless _message_box(
             'The installer preview uses a different AppId or install scope. Compile the script as written?',
             'Review installer identity', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) == wxYES;
     }
 
-    if ($text =~ /taskkill[^\r\n]*\/F\b/i &&
-            _message_box('This script forcibly closes the installed application. Compile it anyway?',
-                'Review upgrade behavior', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) != wxYES) {
-        return;
+    $managed = 0 if $text =~ /taskkill[^\r\n]*\/F\b/i;
+    if (!$managed) {
+        return if $dashboard;
+        return unless _message_box('This custom script will compile in a private folder. Its behavior and payload are not certified by Martha. Continue?',
+            'Custom installer script', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) == wxYES;
+        if ($text =~ /taskkill[^\r\n]*\/F\b/i) {
+            return unless _message_box('This script may forcibly close an unrelated running application and discard unsaved work. Compile it anyway?',
+                'Review upgrade behavior', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self) == wxYES;
+        }
     }
 
     my ($iscc, $compiler_info) = eval { _selected_inno_compiler() };
@@ -7017,17 +7574,25 @@ sub compile_iss_file {
         return;
     }
 
-    my $disk = -f $iss_path ? _normalized_build_text($self->_read_text_file($iss_path)) : '';
-    my $preview = _normalized_build_text($self->_iss_preview_text());
-    if ($disk ne $preview && -f $iss_path) {
+    require App::Martha::FileOps;
+    my $expected_script = eval { App::Martha::FileOps::fingerprint($iss_path) };
+    if (!defined $expected_script) { _message_box($@, 'Compile .iss', wxOK | wxICON_ERROR, $self); return; }
+    my $raw_disk = -f $iss_path ? $self->_read_text_file($iss_path) : '';
+    if (length($expected_script) && Digest::SHA::sha256_hex($raw_disk) ne $expected_script) {
+        _message_box('The installer script changed or could not be read. Review it again.', 'Compile .iss', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    my $disk = $expected_script;
+    my $preview = App::Martha::InputKeys::bytes_hash($self->_iss_preview_text());
+    if ($disk ne $preview && -f $iss_path && !($managed && $disk eq ($self->{_iss_managed_disk_hash} // ''))) {
         return unless _message_box(
             "The installer preview differs from the saved script. Replace the saved script and compile?\n$iss_path",
             'Review Installer Changes', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self,
             'Replace and Compile', 'Cancel') == wxYES;
     }
-    if ($disk ne $preview && !$self->_save_iss_to_path($iss_path)) {
+    if ($disk ne $preview && !$self->_save_iss_to_path($iss_path, $expected_script)) {
         _message_box(
-            "Failed to save the .iss file before compiling.\n\n$!",
+            "Failed to save the .iss file before compiling.\n\n" . ($self->{_file_write_error} // $!),
             "Compile .iss",
             wxOK | wxICON_ERROR,
             $self
@@ -7035,27 +7600,57 @@ sub compile_iss_file {
         return;
     }
 
+    my $current_script = eval { App::Martha::FileOps::read_bytes($iss_path) };
+    unless (defined($current_script) && App::Martha::InputKeys::bytes_hash($current_script) eq $preview) {
+        _message_box('The saved installer script no longer matches the reviewed preview.', 'Compile .iss', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    $self->{_iss_saved_path} = $iss_path;
     my $installer_path = $self->_compute_expected_installer_path($iss_path);
+    $installer_path ||= File::Spec->catfile(File::Basename::dirname($iss_path), 'manual-setup.exe') unless $managed;
+    require App::Martha::Artifacts;
+    my $stage = eval {
+        die "Choose a valid installer destination first.\n" unless length $installer_path;
+        die "Installer destination must not be the built EXE.\n" if _packaging_path_key($installer_path) eq _packaging_path_key($self->_built_exe_path);
+        my $record = App::Martha::Artifacts::stage($installer_path);
+        $record->{managed} = $managed;
+        $record->{script} = $iss_path;
+        $record->{script_hash} = Digest::SHA::sha256_hex($current_script);
+        $record->{payload} = $self->_built_exe_path;
+        $record->{payload_hash} = $managed ? App::Martha::FileOps::fingerprint($record->{payload}) : '';
+        $record->{compiler} = $iscc;
+        $record->{compiler_hash} = App::Martha::FileOps::fingerprint($iscc);
+        die "Missing installer input.\n" unless $record->{script_hash} && (!$managed || $record->{payload_hash}) && $record->{compiler_hash};
+        if ($managed) {
+            my @art = grep { length } map { $self->_branding_effective_asset($_) // '' } qw(setup_icon start_icon desktop_icon welcome header);
+            $record->{frozen_script} = App::Martha::Artifacts::freeze_script($iss_path, $current_script);
+            $record->{inputs} = App::Martha::Artifacts::capture_inputs($iss_path, $record->{frozen_script}, $record->{payload}, $iscc, @art);
+            die "Script changed during staging.\n" unless $record->{inputs}{$iss_path} eq $record->{script_hash}
+                && $record->{inputs}{$record->{frozen_script}} eq $record->{script_hash};
+        }
+        $record;
+    };
+    if (!$stage) { _message_box($@, 'Compile .iss', wxOK | wxICON_ERROR, $self); return; }
+    $self->{_installer_candidate} = $stage;
+    delete @{$self}{qw(_manual_compile_exit _manual_installer_outputs)};
 
     $self->_warn_about_disk_space('Build Installer', _packaging_temp_locations(),
         ['installer output', $installer_path ? File::Basename::dirname($installer_path) : $self->_configured_release_path]);
     $self->{_installer_build_in_progress} = 1;
-    $self->{_iss_has_compiled}        = 0;
-    $self->{_iss_last_compile_exit}   = undef;
-    $self->{_iss_last_installer_path} = '';
-
     $self->_append_io("\n=== Inno Setup compile ===\n");
     $self->_append_io("[iss] ISCC.exe=$iscc ($compiler_info)\n");
     $self->_append_io("[iss] Script=$iss_path\n");
     $self->_append_io("[iss] Expected installer=" . ($installer_path || '(unknown)') . "\n\n");
-    $self->_diagnostic('Compile installer', compiler => $iscc, script => $iss_path, expected_installer => $installer_path);
+    $self->_diagnostic('Compile installer', compiler => $iscc, script => $iss_path, expected_installer => $installer_path,
+        candidate => $stage->{candidate}, frozen_script => $stage->{frozen_script}, inputs => $stage->{inputs});
 
     my $q = $self->{_q};
 
     $self->_start_build_worker('Compile installer', 'ISS_COMPILE_DONE', sub {
-        my ($iscc_path, $script_path, $expected_installer, $qref, $verbose) = @_;
+        my ($iscc_path, $script_path, $expected_installer, $qref, $verbose, $stage) = @_;
 
-        my $cmd = qq{"$iscc_path" } . ($verbose ? '' : '/Qp ') . qq{"$script_path" 2>&1};
+        my $cmd = _pcdem_arg($iscc_path) . ' ' . ($verbose ? '' : '/Qp ')
+            . '/O' . _pcdem_arg($stage->{dir}) . ' ' . _pcdem_arg($stage->{frozen_script} // $script_path) . ' 2>&1';
         my $exit = 0;
 
         $qref->enqueue({
@@ -7071,7 +7666,7 @@ sub compile_iss_file {
                 });
             }
             close($fh);
-            $exit = $? >> 8;
+            $exit = $? == 0 ? 0 : (($? >> 8) || 1);
         } else {
             $qref->enqueue({
                 type => 'ISS_COMPILE_LINE',
@@ -7086,7 +7681,7 @@ sub compile_iss_file {
             installer_path => $expected_installer,
         });
         return;
-    }, $iscc, $iss_path, $installer_path, $q, $self->{_verbose_diagnostics});
+    }, $iscc, $iss_path, $installer_path, $q, $self->{_verbose_diagnostics}, $stage);
     $self->_packaging_stage_started('installer', 'Compiling installer...');
     return 1;
 }
@@ -7118,11 +7713,11 @@ sub load_iss_file {
 
         if ($text ne '') {
             $self->{_review_installer_preview} = 0;
+            delete $self->{_generated_iss_hash};
+            $self->{_iss_disk_hash} = _output_digest($path);
+            delete $self->{_iss_managed_disk_hash};
             $self->_set_preview_text($text);
             $self->_load_iss_into_form($text, $path);
-            $self->{_iss_has_compiled}       = 0;
-            $self->{_iss_last_compile_exit}  = undef;
-            $self->{_iss_last_installer_path}= '';
             $self->_append_io("[iss] Loaded: $path\n");
 
             _message_box(
@@ -7151,20 +7746,18 @@ sub run_app_installer {
 
     $self->_sync_derived_fields();
 
-    if ($dashboard && (!$self->_has_current_build
-            || ($self->{_compiled_package} // '') ne $self->_packaging_stage_keys->{installer}
-            || !$self->{_installer_stamp} || $self->{_installer_stamp} ne _output_stamp($self->{_iss_last_installer_path} // ''))) {
-        _message_box('Build the current installer before testing it.', 'Test Installer',
+    return if $self->{_build_in_progress} || $self->{_installer_build_in_progress} || $self->{_packaging_active};
+    if (!$self->_packaging_decision('install', 1)->{enabled}) {
+        _message_box('Build the current installer before testing it.', 'Run Installer...',
             wxOK | wxICON_INFORMATION, $self);
         return;
     }
-    my $installer = $dashboard ? $self->{_iss_last_installer_path} : $self->_installer_exe_path();
-    $installer ||= _trim($self->{_iss_last_installer_path});
+    my $installer = $self->{_iss_last_installer_path};
 
     if (!$installer) {
         _message_box(
             "Set Installer Output Directory (RELEASE) and Installer Base Filename first.",
-            "Test Installer",
+            "Run Installer...",
             wxOK | wxICON_INFORMATION,
             $self
         );
@@ -7176,7 +7769,7 @@ sub run_app_installer {
     if (!-f $installer) {
         _message_box(
             "Installer was not found:\n$installer",
-            "Test Installer",
+            "Run Installer...",
             wxOK | wxICON_ERROR,
             $self
         );
@@ -7192,7 +7785,7 @@ sub run_app_installer {
 
     $self->_diagnostic('Test installer', installer => $installer, cwd => $run_dir);
     $self->_packaging_stage_started('install', 'Testing installer...');
-    $self->_start_build_worker('Test Installer', 'INSTALLER_DONE', sub {
+    $self->_start_build_worker('Run Installer...', 'INSTALLER_DONE', sub {
         my ($path, $dir, $qref) = @_;
 
         my $orig = eval { Cwd::getcwd() } || '';
@@ -7251,27 +7844,46 @@ sub _open_project_from_path {
     my ($self, $path) = @_;
     my $text = $self->_read_text_file($path);
     if (!length $text) {
-        _message_box("Failed to load:\n$path\n\n$!", 'Open Project', wxOK | wxICON_ERROR, $self);
+        _message_box("Failed to load:\n$path\n\n" . ($self->{_file_read_error} || 'Empty project file.'), 'Open Project', wxOK | wxICON_ERROR, $self);
         return;
     }
-    my $data = eval { JSON::PP->new->decode($text) };
+    require App::Martha::ProjectFormat;
+    my $data = eval { App::Martha::ProjectFormat::parse($text) };
     unless (ref($data) eq 'HASH') {
         my $error = $@ || 'Project file is not valid JSON.';
         _message_box("Failed to parse project file:\n$path\n\n$error", 'Open Project', wxOK | wxICON_ERROR, $self);
         return;
     }
 
+    require App::Martha::Profiles;
+    my $checked = eval { App::Martha::Profiles::decode_project_paths($data, $path); 1 };
+    unless ($checked) { _message_box($@, 'Open Project', wxOK | wxICON_ERROR, $self); return; }
     return unless $self->_allow_project_change();
     # Saving the active project may have replaced the file we just opened.
     my $updated = $self->_read_text_file($path);
     if ($updated ne $text) {
-        $data = eval { JSON::PP->new->decode($updated) };
+        $data = eval { App::Martha::ProjectFormat::parse($updated) };
         unless (ref($data) eq 'HASH') {
             _message_box("The project changed while opening it:\n$path", 'Open Project', wxOK | wxICON_ERROR, $self);
             return;
         }
+        $text = $updated;
     }
-    $self->_apply_project_state($data, $path);
+    my $before = $self->_project_state_hash();
+    my $before_path = $self->{_project_saved_path};
+    my $before_hash = $self->{_project_file_hash};
+    my $applied = eval { $self->_apply_project_state($data, $path); 1 };
+    unless ($applied) {
+        my $error = $@;
+        my $restored = eval { $self->_apply_project_state($before, $before_path); 1 };
+        $self->{_project_file_hash} = $before_hash;
+        _message_box($error . ($restored ? "\nPrevious project restored." : "\nCould not restore the previous controls: $@"),
+            'Open Project', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    $self->_finish_import_draft();
+    require Digest::SHA;
+    $self->{_project_file_hash} = Digest::SHA::sha256_hex($text);
     $self->{_saved_project_settings} = $self->_project_settings_signature();
     $self->_remember_project($path);
     $self->_append_io("[project] Loaded: $path\n");
@@ -7305,10 +7917,7 @@ $path", "Save Project", wxOK | wxICON_INFORMATION, $self);
         return 1;
     }
 
-    _message_box("Failed to save:
-$path
-
-$!", "Save Project", wxOK | wxICON_ERROR, $self);
+    _message_box("Failed to save:\n$path\n\n" . ($self->{_file_write_error} // $!), "Save Project", wxOK | wxICON_ERROR, $self);
     return 0;
 }
 
@@ -7326,7 +7935,7 @@ sub save_project_file_as {
         $directory,
         $self->_project_default_name,
         "wxPerl Helper Project (*.wxp)|*.wxp|JSON files (*.json)|*.json|All files (*.*)|*.*",
-        Wx::wxFD_SAVE() | Wx::wxFD_OVERWRITE_PROMPT()
+        Wx::wxFD_SAVE()
     ));
 
     if ($dlg->ShowModal == Wx::wxID_OK()) {
@@ -7335,7 +7944,9 @@ sub save_project_file_as {
             $path .= '.wxp';
         }
 
-        if ($self->_save_project_to_path($path)) {
+        my $expected = $self->_review_write_destination($path, 'Save Project As');
+        if (!defined($expected)) { $dlg->Destroy; return 0; }
+        if ($self->_save_project_to_path($path, 0, $expected)) {
             $dlg->Destroy;
             $self->_append_io("[project] Saved: $path
 ");
@@ -7343,10 +7954,7 @@ sub save_project_file_as {
 $path", "Save Project As", wxOK | wxICON_INFORMATION, $self);
             return 1;
         } else {
-            _message_box("Failed to save:
-$path
-
-$!", "Save Project As", wxOK | wxICON_ERROR, $self);
+            _message_box("Failed to save:\n$path\n\n" . ($self->{_file_write_error} // $!), "Save Project As", wxOK | wxICON_ERROR, $self);
         }
     }
 
@@ -7367,8 +7975,9 @@ sub start_new_project {
 
 sub _reset_project {
     my ($self) = @_;
+    my %environment = map { $_ => $self->{$_} } qw(_local_environment_id _pcdem_environment_id _environment_name _environment_requirements);
     delete @{$self}{qw(_provenance _mode_artifacts _zip_exports _zip_folder)};
-    delete @{$self}{qw(_packaging_checks _packaging_results _packaging_result_keys _compiled_package _disk_warning _installer_stamp _zip_path _zip_stamp _running_previous_exe)};
+    delete @{$self}{qw(_packaging_checks _packaging_results _packaging_result_keys _packaging_attempts _compiled_package _disk_warning _installer_stamp _installer_hash _generated_iss_hash _iss_disk_hash _iss_managed_disk_hash _zip_path _zip_stamp _zip_hash _zip_input_key _last_output_path _running_previous_exe _package_operation)};
     $self->_finish_import_draft();
     $self->{perl_script_path}->ChangeValue('') if $self->{perl_script_path};
     $self->_replace_output();
@@ -7395,6 +8004,7 @@ sub _reset_project {
     $self->{_dist_dir}                 = '';
     $self->{_release_dir}              = '';
     $self->{_generated_makefile}       = '';
+    delete @{$self}{qw(_generated_recipe_hash _recipe_input_key _pending_recipe_key)};
     $self->{_makefile_saved_path}      = '';
     $self->{_last_make_exit_code}      = undef;
     $self->{_iss_saved_path}           = '';
@@ -7423,10 +8033,12 @@ sub _reset_project {
         if $self->{iss_chk_desktop_icon};
     $self->{iss_chk_launch}->SetValue(1)
         if $self->{iss_chk_launch};
-    $self->{iss_chk_kill_running}->SetValue(0)
-        if $self->{iss_chk_kill_running};
+    $self->{iss_chk_launch_checked}->SetValue(1);
+    $self->{iss_chk_launch_checked}->Enable(1);
 
-    $self->_use_current_pcdem();
+    @{$self}{keys %environment}=values %environment;
+    delete $self->{_standalone_environment};
+    $self->_show_pcdem_environment();
     $self->_sync_derived_fields();
     $self->{notebook_1}->SetSelection(TAB_GENERAL)
         if $self->{notebook_1};

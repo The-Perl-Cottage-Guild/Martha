@@ -79,9 +79,24 @@ sub canonical_path {
 sub relative_inside {
     my ($base, $path) = @_;
     return unless length($base // '') && length($path // '');
+    return unless File::Spec->file_name_is_absolute($path);
     my $relative = File::Spec->abs2rel($path, $base);
     return if File::Spec->file_name_is_absolute($relative);
     return if grep { $_ eq '..' } File::Spec->splitdir($relative);
+    if (-d $base) {
+        my $parent = $path;
+        while (!-e $parent) {
+            my $next = dirname($parent);
+            last if $next eq $parent;
+            $parent = $next;
+        }
+        my ($actual_base, $actual_parent) = (canonical_path($base), canonical_path($parent));
+        if (defined($actual_base) && defined($actual_parent)) {
+            my $physical = File::Spec->abs2rel($actual_parent, $actual_base);
+            return if File::Spec->file_name_is_absolute($physical)
+                || grep { $_ eq '..' } File::Spec->splitdir($physical);
+        }
+    }
     return $relative;
 }
 
@@ -121,7 +136,26 @@ sub encode_project_paths {
     $data->{always_include} = [map { relative_inside($root, $_) // $_ } @{$data->{always_include}}];
     # Generated commands can contain absolute paths. Remember where they were
     # prepared so the loader can require review after a move.
-    $data->{build_file_root} = $root if $data->{makefile_text} || $data->{iss_preview_text};
+    $data->{build_file_root} = $root;
+    for my $mode (values %{$data->{build_modes} // {}}) {
+        for my $field (qw(dist release)) {
+            my $value = $mode->{$field} // '';
+            $mode->{$field} = relative_inside($root, $value) // $value if File::Spec->file_name_is_absolute($value);
+        }
+    }
+    for my $record (values %{$data->{mode_artifacts} // {}}) {
+        for my $field (qw(makefile_saved_path iss_saved_path iss_last_installer_path zip_path last_output_path)) {
+            my $value = $record->{$field} // '';
+            $record->{$field} = relative_inside($root, $value) // $value if File::Spec->file_name_is_absolute($value);
+        }
+        if (my $build = $record->{build}) {
+            my $value = $build->{exe} // '';
+            $build->{exe} = relative_inside($root, $value) // $value if File::Spec->file_name_is_absolute($value);
+        }
+    }
+    if (File::Spec->file_name_is_absolute($data->{zip_folder} // '')) {
+        $data->{zip_folder} = relative_inside($root, $data->{zip_folder}) // $data->{zip_folder};
+    }
     delete $data->{makefile_fields}{cbin};
     return $data;
 }
@@ -129,7 +163,7 @@ sub encode_project_paths {
 sub decode_project_paths {
     my ($data, $path) = @_;
     return $data unless ($data->{version} // 0) >= 7 && length($data->{source_root} // '');
-    my %project = %$data;
+    my %project = %{JSON::PP->new->decode(JSON::PP->new->encode($data))};
     my $dir = dirname(File::Spec->rel2abs($path));
     my $root = File::Spec->rel2abs($project{source_root}, $dir);
     $project{source_root} = $root;
@@ -139,6 +173,60 @@ sub decode_project_paths {
     }
     $project{always_include} = [map { File::Spec->rel2abs($_, $root) }
         grep { defined && !ref && length } @{ref($data->{always_include}) eq 'ARRAY' ? $data->{always_include} : []}];
+    my $old = $project{build_file_root} // '';
+    my $moved = length($old) && lc(File::Spec->canonpath($old)) ne lc(File::Spec->canonpath($root));
+    # v7 stored nested paths as absolute. Map those under the recorded root.
+    my $rebase = sub {
+        my ($value, $write) = @_;
+        return '' unless length($value // '');
+        if (File::Spec->file_name_is_absolute($value)) {
+            if ($moved && defined(my $relative = relative_inside($old, $value))) {
+                return File::Spec->rel2abs($relative, $root);
+            }
+            return '' if $write && ($moved || !length($old));
+            return $value;
+        }
+        my $absolute = File::Spec->rel2abs($value, $root);
+        return '' if $write && !defined(relative_inside($root, $absolute));
+        return $absolute;
+    };
+    if ($moved || !length($old)) {
+        for my $field (qw(makefile_saved_path iss_saved_path)) {
+            $project{$field} = $rebase->($data->{$field}, 1);
+        }
+        my %modes = (%{$project{build_modes} // {}}, active => $project{makefile_fields} // {});
+        for my $mode (keys %modes) {
+            my $fields = $modes{$mode};
+            for my $field (qw(dist release)) {
+                my $value = $fields->{$field} // '';
+                next unless length $value;
+                my $safe = $rebase->($value,1);
+                $fields->{$field} = $safe ? (relative_inside($root,$safe) // $safe)
+                    : $field . (($mode eq 'console' || ($mode eq 'active' && ($project{build_mode} // '') eq 'console')) ? '-console' : '');
+            }
+        }
+        $project{makefile_stale} = 1 if length($project{makefile_text} // '');
+        $project{review_installer_preview} = 1 if length($project{iss_preview_text} // '');
+        $project{packaging_checks} = {};
+    }
+    for my $field (qw(makefile_saved_path iss_saved_path)) {
+        if (length($data->{$field} // '') && !File::Spec->file_name_is_absolute($data->{$field})) {
+            $project{$field} = $rebase->($data->{$field}, 1);
+        }
+    }
+    $project{zip_folder} = $rebase->($project{zip_folder},1) if length($project{zip_folder} // '');
+    for my $record (values %{$project{mode_artifacts} // {}}) {
+        for my $field (qw(makefile_saved_path iss_saved_path iss_last_installer_path zip_path last_output_path)) {
+            $record->{$field} = $rebase->($record->{$field}, 1) if length($record->{$field} // '');
+        }
+        if ($moved || !length($old)) {
+            delete @{$record}{qw(recipe_input_key pending_recipe_key iss_disk_hash iss_managed_disk_hash build checks results result_keys attempts compiled_package installer_stamp installer_hash iss_has_compiled iss_last_compile_exit iss_last_installer_path zip_stamp zip_path zip_hash zip_input_key last_output_path)};
+            $record->{scan_failed} = 1;
+            $record->{review_installer_preview} = 1 if length($record->{iss_preview} // '');
+        } elsif ($record->{build} && length($record->{build}{exe} // '')) {
+            $record->{build}{exe} = $rebase->($record->{build}{exe},0);
+        }
+    }
     return \%project;
 }
 

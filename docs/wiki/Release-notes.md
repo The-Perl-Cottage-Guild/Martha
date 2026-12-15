@@ -1,5 +1,17 @@
 # Martha release notes
 
+## 0.005_35 — development acceptance build
+
+- Preserve last known good executables and installers; validate new candidates.
+- Import local directories in place or copy them; preserve Perl profile choices.
+- Follow reachable Perl modules and recursive native imports; review unresolved edges.
+- Detect source, recipe, branding and startup behavior changes before packaging.
+- Synchronize versioned diagnostic output; stop safely after the current stage.
+- Convert images to multi-size Windows ICOs; Finish-page launch defaults to checked.
+- Verify portable ZIP contents and reveal the latest output.
+
+Windows interactive acceptance remains pending. See the repository acceptance checklist.
+
 ## 0.005_34
 
 - See whether the selected startup configuration is ready to build, up to date,

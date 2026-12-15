@@ -207,7 +207,7 @@ my $ok = eval {
     $frame->generate_iss_preview;
     my $preview = $frame->_iss_preview_text;
     die 'NHC installer is missing the Finish-page launch option'
-        unless $preview =~ /Flags:[^\r\n]*postinstall[^\r\n]*skipifsilent[^\r\n]*unchecked/;
+        unless $preview =~ /Flags:[^\r\n]*postinstall[^\r\n]*skipifsilent/ && $preview !~ /Flags:[^\r\n]*postinstall[^\r\n]*unchecked/;
     $frame->{_iss_saved_path} = File::Spec->catfile($root, 'NHC Explorer.iss');
     die 'Could not compile the NHC installer' unless $frame->compile_iss_file;
     my $compile_deadline = time + 120;

@@ -10,13 +10,13 @@ Install Inno Setup 6.7.4. With its ISCC.exe available in PATH, run this command 
 
     ISCC.exe packaging\windows\Martha.iss
 
-The recipe takes App-Martha-0.005_31.tar.gz from the repository root. The resulting executable is dist\Martha-Setup-0.005_31-x64.exe.
+The recipe takes App-Martha-0.005_35.tar.gz from the repository root. The resulting executable is dist\Martha-Setup-0.005_35-x64.exe.
 
 ## Unattended verification
 
 Run this command from cmd.exe, substituting a portable wxPerl directory on your machine.
 
-    start /wait "" Martha-Setup-0.005_31-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PERLROOT="G:\Perls\My portable Perl" /LOG="%TEMP%\martha-setup.log"
+    start /wait "" Martha-Setup-0.005_35-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PERLROOT="G:\Perls\My portable Perl" /LOG="%TEMP%\martha-setup.log"
     echo %ERRORLEVEL%
 
 A successful installation exits with 0. Build and test output is saved under %LOCALAPPDATA%\Martha\Logs. Open Martha from the Start menu to verify the GUI.
@@ -73,3 +73,5 @@ The script records the installer, compiler and support-file SHA-256 hashes.
 - 7-Zip 25.01 licenses and source come from the matching [Inno Setup fork](https://github.com/jrsoftware/is7z/tree/56202a4829ccafa6ef6002509e9024c93a511729). The bundle includes the source archive.
 - The bzip2 license and zlib notice (`zlib-dll/zlib.h`) come from [Inno Setup's compression support](https://github.com/jrsoftware/iscompress/tree/6cd23a60d342c966a80e2aae85009172efdeca3e).
 - The Pascal Script license comes from the [submodule commit pinned by Inno Setup 6.5.4](https://github.com/remobjects/pascalscript/tree/8ccfdbf63707a0756ee86f714e6cb9f4643bbdb7).
+
+The four-part installer file version maps the Perl development version 0.005_35 to 0.0.5.35. This is a development acceptance release; interactive installer qualification is pending.

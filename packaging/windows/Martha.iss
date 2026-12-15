@@ -1,4 +1,4 @@
-#define MarthaVersion "0.005_34"
+#define MarthaVersion "0.005_35"
 #define MarthaArchive "App-Martha-" + MarthaVersion + ".tar.gz"
 #define RepoRoot "..\..\"
 
@@ -20,7 +20,7 @@ SetupIconFile={#RepoRoot}share\martha-rose.ico
 UninstallDisplayIcon={app}\martha-rose.ico
 OutputDir={#RepoRoot}dist
 OutputBaseFilename=Martha-Setup-{#MarthaVersion}-x64
-VersionInfoVersion=0.0.5.18
+VersionInfoVersion=0.0.5.35
 Compression=lzma2
 SolidCompression=yes
 
@@ -37,6 +37,9 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 [Icons]
 Name: "{group}\Martha"; Filename: "{app}\launch-martha.cmd"; Parameters: """{code:PerlRoot}"""; WorkingDir: "{userdocs}"; IconFilename: "{app}\martha-rose.ico"
 Name: "{userdesktop}\Martha"; Filename: "{app}\launch-martha.cmd"; Parameters: """{code:PerlRoot}"""; WorkingDir: "{userdocs}"; IconFilename: "{app}\martha-rose.ico"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\launch-martha.cmd"; Parameters: """{code:PerlRoot}"""; WorkingDir: "{userdocs}"; Description: "Run Martha"; Flags: shellexec nowait postinstall skipifsilent
 
 [Code]
 var

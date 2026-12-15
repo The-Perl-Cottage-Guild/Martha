@@ -36,58 +36,31 @@ sub application_root {
 sub requirements {
     my ($root, $entry, @forced) = @_;
     $root = application_root($root, $entry);
-    my $requirements = CPAN::Meta::Requirements->new;
-    my %origins;
-    my $add = sub {
-        my ($found, $method, $file) = @_;
-        $requirements->add_requirements($found);
-        push @{$origins{$_}}, { method => $method, required_by => $file }
-            for sort keys %{$found->as_string_hash};
-    };
-    my @files = ($entry);
-    my $lib = File::Spec->catdir($root, 'lib');
-    if (-d $lib) {
-        File::Find::find({ no_chdir => 1, wanted => sub {
-            push @files, $File::Find::name if -f $_ && !-l $_ && /\.pm\z/i;
-        } }, $lib);
-    }
-
+    require App::Martha::LocalGraph;
+    my @declared;
+    my @notes;
     for my $name (qw(META.json META.yml)) {
         my $path = File::Spec->catfile($root, $name);
         next unless -f $path;
         my $metadata = CPAN::Meta->load_file($path);
-        $add->($metadata->effective_prereqs->requirements_for('runtime', 'requires'), 'CPAN metadata', $path);
+        push @declared, [$metadata->effective_prereqs->requirements_for('runtime','requires'),'CPAN metadata',$path];
         last;
     }
-    my $scanner = Perl::PrereqScanner->new;
-    for my $file (sort @files) {
-        $add->($scanner->scan_file($file), 'Perl source scan', $file);
-    }
-
-    my $modules = $requirements->as_string_hash;
-    for my $module (@forced) {
-        $modules->{$module} //= '0';
-        push @{$origins{$module}}, { method => 'Project packaging options',
-            required_by => 'Forced module or enabled bundle' };
-    }
-    my @local;
-    for my $module (sort keys %$modules) {
-        next unless $module =~ /\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a;
-        my @parts = split /::/, $module;
-        $parts[-1] .= '.pm';
-        for my $path (File::Spec->catfile($lib, @parts), File::Spec->catfile($root, @parts)) {
-            next unless -f $path;
-            push @local, { module => $module, required => $modules->{$module},
-                state => 'Included in project', detail => $path, path => $path, resolution => 'Project file' };
-            delete $modules->{$module};
-            last;
-        }
-    }
+    push @notes, "cpanfile present: declarations not executed; review requirements manually."
+        if -f File::Spec->catfile($root,'cpanfile');
+    my $forced_req=CPAN::Meta::Requirements->new;
+    $forced_req->add_minimum($_,0) for @forced;
+    push @declared,[$forced_req,'Project packaging options','Forced module or enabled bundle'];
+    my $scanner=Perl::PrereqScanner->new;
+    my ($modules,$local,$origins,$dynamic)=App::Martha::LocalGraph::collect(
+        entry=>$entry, dirs=>[File::Spec->catdir($root,'lib'),$root],
+        declared=>\@declared,scan=>sub {$scanner->scan_file($_[0])});
+    push @notes,@$dynamic;
     for my $addon (sort grep { /\APDL::/ } keys %$modules) {
         $modules->{PDL} //= '0';
-        push @{$origins{PDL}}, { method => 'PDL prerequisite rule', required_by => $addon };
+        push @{$origins->{PDL}}, { method => 'PDL prerequisite rule', required_by => $addon };
     }
-    return wantarray ? ($modules, \@local, \%origins) : $modules;
+    return wantarray ? ($modules, $local, $origins, \@notes) : $modules;
 }
 
 # Run by the selected Perl. Keep this probe limited to Perl core modules so

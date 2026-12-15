@@ -9,7 +9,7 @@ can be registered as named environments. PGDEM remains optional.
 
 Open the intended Strawberry Perl shell and run:
 
-    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_34/releases/App-Martha-0.005_34.tar.gz
+    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_35/releases/App-Martha-0.005_35.tar.gz
     martha
 
 The test archive installs the PAR tools automatically. Install [Inno Setup](https://jrsoftware.org/isdl.php)
@@ -87,6 +87,24 @@ and select a compatible local Perl if its previous profile is unavailable.
 Restoring a path to a different Perl or missing DLL is an explicit choice.
 Review and regenerate Makefiles and installer scripts for the new location.
 Existing custom files stay in place until you choose to save over them.
+The WXP schema 8 records both startup modes' relative paths and review state.
+A moved project must review its previously external output destinations.
+
+## Preserve build outputs
+
+Newly generated Makefiles use a private candidate folder and publish only
+after validation. Both bare `gmake -f Martha.mk` and the explicit `all` goal
+build the executable; the installed Martha finalizer is required. The
+`clean` target no longer deletes unrelated files. Regenerate older Martha
+Makefiles before running them. Edited or custom Makefiles run only with
+manual acknowledgement and do not produce a verified packaging result.
+
+Generated installer scripts also compile into a private release folder.
+Only the fresh expected installer for the verified EXE is promoted; a
+failed compile does not replace the old installer. Custom scripts are
+compiled manually and their output location is logged without certifying
+them for Test Installer. Generated scripts use cooperative close behavior
+instead of forced termination by executable filename.
 
 For editor choices and examples, see the [README](../../README.md). For the
 release history, see [Changes](../../Changes).
@@ -99,3 +117,29 @@ distinguish files found by the packaging scanner from import links confirmed
 by the selected toolchain. Save the project to preserve the reports. Verbose
 output also includes the free space measured for the temporary and output
 folders. Low-space warnings appear even with verbose output disabled.
+
+## Development release 0.005_35
+
+This development build offers the choice of importing a local source
+folder in place or making a working copy. In-place import does not give
+Martha permission to delete the source folder. Preserve a backup of your
+original work and use a copy for acceptance testing.
+
+The packaging dashboard checks source, environment, startup behavior, recipe
+and artifact identity before proceeding. Generated recipes can be refreshed;
+custom recipes and installer scripts require explicit ownership decisions.
+Package App does not automatically run the resulting application or installer.
+Stop after this step prevents the remaining stages from starting; it is not
+an immediate process kill.
+
+The dependency graph reports reachable Perl modules and discovered native
+imports. Static discovery cannot guarantee discovery of runtime-loaded
+plugins. Review unresolved or ambiguous DLLs. Verbose output is synchronized
+and redacts recognized credentials, but inspect diagnostics before sharing:
+arbitrary program output may still contain private information.
+
+For a new project, the Finish page offers to run the installed application
+and checks that choice by default. Existing explicit choices are retained.
+Branding changes invalidate the relevant artifact; ordinary images can be
+converted to project-local multi-size ICO files. Native wizard appearance and
+actual executable icon extraction still require Windows qualification.

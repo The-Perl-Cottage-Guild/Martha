@@ -1,5 +1,19 @@
 Revision history for App-Martha
 
+0.005_35  2026-12-15
+    - Stage and validate generated artifacts before replacing previous outputs;
+      preserve custom Makefile and installer script changes.
+    - Unify packaging state and preflight, including startup mode, source,
+      environment, recipe, native libraries and branding fingerprints.
+    - Offer in-place local project import and follow reachable local
+      dependencies; record native dependency graph and artifact provenance.
+    - Keep diagnostic output synchronized and redact common credential forms;
+      offer safe stop after the active stage.
+    - Default the installer Finish launch choice to checked, distinguish setup
+      outcome, honor installation scope and support local ICO conversion.
+    - Verify portable ZIP payload and reveal the latest output location.
+    - Add portable regression suites and a native qualification checklist.
+
 0.005_34  2026-12-14
     - Distinguish fresh completion from verified existing builds and report
       missing or changed EXEs, recipes and project inputs on the dashboard.

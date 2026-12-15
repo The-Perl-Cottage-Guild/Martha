@@ -969,16 +969,17 @@
                                                                     <border>0</border>
                                                                     <flag>wxEXPAND</flag>
                                                                     <object class="wxCheckBox" name="iss_chk_launch" base="EditCheckBox">
-                                                                        <label>Launch after install (postinstall)</label>
+                                                                        <label>Offer to launch the app on the Finish page</label>
                                                                         <checked>1</checked>
                                                                     </object>
                                                                 </object>
                                                                 <object class="sizeritem">
                                                                     <option>0</option>
-                                                                    <border>0</border>
-                                                                    <flag>wxEXPAND</flag>
-                                                                    <object class="wxCheckBox" name="iss_chk_kill_running" base="EditCheckBox">
-                                                                        <label>Force close the running app on upgrade (advanced)</label>
+                                                                    <border>24</border>
+                                                                    <flag>wxLEFT</flag>
+                                                                    <object class="wxCheckBox" name="iss_chk_launch_checked" base="EditCheckBox">
+                                                                        <label>Checked by default</label>
+                                                                        <checked>1</checked>
                                                                     </object>
                                                                 </object>
                                                             </object>
@@ -1041,7 +1042,7 @@
                                                                         <events>
                                                                             <handler event="EVT_BUTTON">run_app_installer</handler>
                                                                         </events>
-                                                                        <label>Test Installer</label>
+                                                                        <label>Run Installer...</label>
                                                                     </object>
                                                                 </object>
                                                             </object>
