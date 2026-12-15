@@ -49,7 +49,7 @@ my $main_loop = \&Wx::App::MainLoop;
             $window->_apply_project_state($loaded, $saved);
             die 'Application art did not persist' unless $window->{art_app_icon}->GetValue eq 'app_icon.ico';
             die 'Wrong environment' unless ($window->{_pcdem_environment_id} // '') eq ($expected_id // '');
-            $window->{notebook_1}->SetSelection(2);
+            $window->{notebook_1}->SetSelection(MyFrame::TAB_INNO());
             $window->generate_iss_preview;
             my $text = $window->_iss_preview_text;
             die 'Missing setup branding' unless $text =~ /^SetupIconFile=.*setup_icon\.ico$/m;
@@ -68,7 +68,7 @@ my $main_loop = \&Wx::App::MainLoop;
             die 'Default setup icon did not inherit app icon' unless $text =~ /^SetupIconFile=.*app_icon\.ico$/m;
             die 'Inherited shortcuts override icon' if $text =~ /IconFilename:/;
             print "One-icon defaults verified. Script with overrides: $iss\n";
-            $window->{notebook_1}->SetSelection(4);
+            $window->{notebook_1}->SetSelection(MyFrame::TAB_BRANDING());
             if ($ENV{MARTHA_QA_SCREENSHOT}) {
                 Wx::Yield();
                 $window->Update();

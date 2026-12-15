@@ -106,13 +106,27 @@ Martha reports a missing packaging tool. Older projects with a saved PGDEM
 selection can still use it. **Perl environment** on Package Application switches
 back to the Perl running Martha.
 
-Set your artwork in **Branding**. Choose one application icon to reuse it
-for Setup and both shortcuts. Clear an override field to inherit the default.
-The older project's **Application Icon** was used for Setup and the shortcuts.
-It now loads into those three override fields. The application EXE icon
-is a separate choice. The welcome and header previews show the artwork
-scaled to a reference area. Actual dimensions depend on Windows display scaling
-and the Inno Setup version. PNG wizard artwork requires Inno Setup 6.5.2 or newer. Use BMP with older compilers.
+Open **Icons & Branding** beside Makefile or use the shortcut next to the
+EXE name on Package Application. Choose an ICO, or use **Convert to ICO**
+with PNG, JPEG or BMP artwork. Fit keeps the whole image. Switch to Crop
+to see the centered square before applying it. Inspect the stored ICO
+frames with **Preview**. The converted file lives under the project's
+branding folder. You can keep an original file outside the project or
+copy the selected artwork into it from Browse.
+
+For a first release, choose one icon and leave Setup and the shortcuts
+following it. Build the EXE, then create a ZIP or compile the installer.
+For a later release, customize the Setup icon, then change the application
+icon. Setup and Uninstall keep the custom icon while Start Menu follows
+the new EXE. Choose **Use application icon** to resume following it.
+The Desktop override is kept when the shortcut offer is off. The person
+installing the app can decline the shortcut.
+
+Window and taskbar icons may be set in the application's own wxPerl code.
+An older project's installer icon still loads into its Setup and shortcut
+overrides. Setup's Welcome and Finish image and header can be customized
+separately. PNG wizard artwork requires Inno Setup 6.5.2 or newer. Use BMP
+with older compilers.
 
 For application EXE icons, install [rcedit 2.0.0](https://github.com/electron/rcedit/releases/tag/v2.0.0)
 and set its full path in the Strawberry Perl shell before starting Martha:

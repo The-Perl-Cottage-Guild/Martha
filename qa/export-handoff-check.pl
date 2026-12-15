@@ -128,7 +128,7 @@ my $ok = eval {
             $payload->read("$root/release/app-$version-portable.zip") == Archive::Zip::AZ_OK()
             && $payload->extractMember('app.exe', $exe) == Archive::Zip::AZ_OK();
         check_app($version, $exe);
-        $frame->{notebook_1}->SetSelection(2);
+        $frame->{notebook_1}->SetSelection(MyFrame::TAB_INNO());
         $frame->{iss_chk_launch}->SetValue(1);
         $frame->generate_iss_preview;
         my $preview = $frame->_iss_preview_text;

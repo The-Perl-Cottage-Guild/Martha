@@ -603,7 +603,7 @@ set_publisher('');
 is(($frame->_collect_iss_values)[3], '', 'global publisher can be cleared');
 $frame->_use_perl_script(File::Spec->rel2abs('share/roundtrip/app.pl'));
 set_publisher('Installer Default');
-$frame->{notebook_1}->SetSelection(2);
+$frame->{notebook_1}->SetSelection(MyFrame::TAB_INNO());
 $frame->generate_iss_preview(undef);
 like($frame->_iss_preview_text, qr/^#define MyAppPublisher "Installer Default"$/m, 'generated script contains global publisher');
 $frame->{iss_app_publisher}->SetValue('Installer Override');

@@ -5,7 +5,7 @@ use File::Spec;
 use File::Path qw(make_path);
 use Digest::SHA qw(sha256_hex);
 use App::Martha::FileOps ();
-sub layer_sizes { (16,24,32,48,256) }
+sub layer_sizes { (16,24,32,48,64,256) }
 # A 32-bit DIB per ICO layer with bottom-up BGRA and an AND mask.
 # Input is row-major straight RGBA, transparent pixels get mask bits.
 sub encode_ico {
@@ -37,14 +37,30 @@ sub encode_ico {
 }
 sub save_derivative {
     my ($root,$bytes) = @_;
+    return _save_artwork($root,$bytes,'icon','ico');
+}
+
+sub copy_artwork {
+    my ($root,$source) = @_;
+    my ($extension) = $source =~ /[.](ico|bmp|png)\z/i;
+    die "Select an ICO, BMP or PNG artwork file.\n" unless $extension && -f $source;
+    die "Artwork must be smaller than 32 MiB.\n" if -s $source > 32*1024*1024;
+    my $bytes = App::Martha::FileOps::read_bytes($source);
+    die "Artwork is empty.\n" unless length $bytes;
+    return _save_artwork($root,$bytes,'artwork',lc $extension);
+}
+
+sub _save_artwork {
+    my ($root,$bytes,$prefix,$extension) = @_;
     die "Choose a project folder first\n" unless -d $root;
     my $folder = File::Spec->catdir($root,'branding');
     die "Branding folder is a link\n" if -l $folder;
     make_path($folder) unless -d $folder;
     my $hash=sha256_hex($bytes);
-    my $path=File::Spec->catfile($folder,"icon-$hash.ico");
+    my $path=File::Spec->catfile($folder,"$prefix-$hash.$extension");
+    die "Artwork destination is a link: $path\n" if -l $path;
     my $existing=App::Martha::FileOps::fingerprint($path);
-    die "Icon destination conflicts with existing content: $path\n" if length($existing) && $existing ne $hash;
+    die "Artwork destination conflicts with existing content: $path\n" if length($existing) && $existing ne $hash;
     App::Martha::FileOps::write_bytes($path,$bytes,'') unless length $existing;
     return $path;
 }

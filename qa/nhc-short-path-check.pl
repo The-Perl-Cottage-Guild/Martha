@@ -202,7 +202,7 @@ my $ok = eval {
         unless App::Martha::Provenance::describe($read_back->{perl}) eq $perl_report
             && App::Martha::Provenance::describe($read_back->{dll}) eq $dll_report;
     print "NHC Explorer retained Perl and DLL discovery paths and PE import evidence.\n";
-    $frame->{notebook_1}->SetSelection(2);
+    $frame->{notebook_1}->SetSelection(MyFrame::TAB_INNO());
     $frame->{iss_chk_launch}->SetValue(1);
     $frame->generate_iss_preview;
     my $preview = $frame->_iss_preview_text;

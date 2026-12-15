@@ -1,0 +1,56 @@
+name: Check application and installer branding on Windows
+on:
+  push:
+    branches: [icons-and-branding]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  branding:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare Strawberry Perl with wxPerl
+        shell: pwsh
+        run: |
+          $archive = 'strawberry-perl-5.42.3.1-64bit-wx-3.011-portable.zip'
+          $url = 'https://github.com/oodler577/Perl-Dist-Strawberry/releases/download/community-wx-5.42.3.1-2/'
+          curl.exe -fLsS --retry 3 -o "$env:RUNNER_TEMP/$archive" ($url + $archive)
+          if ($LASTEXITCODE -or (Get-FileHash "$env:RUNNER_TEMP/$archive").Hash -ne 'e6110363cf68f28e55271c744035c6a883dce487df59d7fb9544ad6e98752f05') {
+            throw 'Strawberry Perl archive failed verification'
+          }
+          New-Item -ItemType Directory C:/martha-perl | Out-Null
+          tar.exe -xf "$env:RUNNER_TEMP/$archive" -C C:/martha-perl
+          if ($LASTEXITCODE) { throw 'Could not extract Strawberry Perl' }
+      - name: Test the project and application controls
+        shell: cmd
+        run: |
+          call C:\martha-perl\portableshell.bat /SETENV || exit /b 1
+          perl -Ilib qa/branding-check.pl || exit /b 1
+      - name: Prepare the Windows proof tools
+        shell: pwsh
+        run: |
+          python -m pip install Pillow pywinauto
+          if ($LASTEXITCODE) { throw 'Could not install Python test tools' }
+          curl.exe -fLsS --retry 3 -o rcedit.exe https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe
+          if ($LASTEXITCODE) { throw 'Could not download rcedit' }
+      - name: Check the packaged EXE and installed application
+        shell: pwsh
+        run: |
+          python qa/icon-check.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python qa/installer-check.py
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: branding-proof
+          path: |
+            installed-app.png
+            installer-welcome.png
+            recipient.log
+            upgrade-*.log

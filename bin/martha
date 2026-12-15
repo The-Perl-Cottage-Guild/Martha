@@ -79,10 +79,11 @@ use strict;
 use constant {
     TAB_GENERAL  => 0,
     TAB_MAKEFILE => 1,
-    TAB_INNO     => 2,
+    TAB_BRANDING => 2,
+    TAB_INNO     => 3,
 
     CURRENT_PERL_NAME => 'Current Strawberry Perl',
-    PROJECT_FORMAT_VERSION => 8,
+    PROJECT_FORMAT_VERSION => 9,
 };
 
 sub new {
@@ -344,6 +345,123 @@ sub new {
     $self->{txt_cmd_io}->SetMinSize(Wx::Size->new(400, 120));
     $self->{makefile_main_sizer}->Add($self->{txt_cmd_io}, 1, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
 
+    $self->{branding_tab} = Wx::Panel->new($self->{notebook_1}, wxID_ANY);
+    $self->{notebook_1}->AddPage($self->{branding_tab}, "Icons && Branding");
+
+    $self->{branding_sizer} = Wx::BoxSizer->new(wxVERTICAL);
+
+    my $branding_help = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Choose one application icon to use throughout. Convert to ICO creates an icon from an image. Blank overrides inherit the application icon.");
+    $self->{branding_sizer}->Add($branding_help, 0, wxALL|wxEXPAND, 12);
+
+    my $label_app_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Application EXE icon (.ico)");
+    $self->{branding_sizer}->Add($label_app_icon, 0, wxEXPAND|wxLEFT|wxTOP, 12);
+
+    $self->{row_app_icon} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{branding_sizer}->Add($self->{row_app_icon}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
+
+    $self->{art_app_icon} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
+    $self->{row_app_icon}->Add($self->{art_app_icon}, 1, wxEXPAND, 0);
+
+    $self->{choose_app_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
+    $self->{row_app_icon}->Add($self->{choose_app_icon}, 0, wxLEFT, 6);
+
+    $self->{convert_app_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Convert to ICO\N{U+2026}");
+    $self->{convert_app_icon}->SetToolTip("Convert a PNG, JPEG or BMP image into a Windows icon");
+    $self->{row_app_icon}->Add($self->{convert_app_icon}, 0, wxLEFT, 6);
+
+    $self->{preview_app_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
+    $self->{row_app_icon}->Add($self->{preview_app_icon}, 0, wxLEFT, 6);
+
+    my $label_setup_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Installer EXE icon (.ico)");
+    $self->{branding_sizer}->Add($label_setup_icon, 0, wxEXPAND|wxLEFT|wxTOP, 12);
+
+    $self->{row_setup_icon} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{branding_sizer}->Add($self->{row_setup_icon}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
+
+    $self->{art_setup_icon} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
+    $self->{row_setup_icon}->Add($self->{art_setup_icon}, 1, wxEXPAND, 0);
+
+    $self->{choose_setup_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
+    $self->{row_setup_icon}->Add($self->{choose_setup_icon}, 0, wxLEFT, 6);
+
+    $self->{convert_setup_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Convert to ICO\N{U+2026}");
+    $self->{convert_setup_icon}->SetToolTip("Convert a PNG, JPEG or BMP image into a Windows icon");
+    $self->{row_setup_icon}->Add($self->{convert_setup_icon}, 0, wxLEFT, 6);
+
+    $self->{preview_setup_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
+    $self->{row_setup_icon}->Add($self->{preview_setup_icon}, 0, wxLEFT, 6);
+
+    my $label_start_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Start Menu shortcut icon (.ico)");
+    $self->{branding_sizer}->Add($label_start_icon, 0, wxEXPAND|wxLEFT|wxTOP, 12);
+
+    $self->{row_start_icon} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{branding_sizer}->Add($self->{row_start_icon}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
+
+    $self->{art_start_icon} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
+    $self->{row_start_icon}->Add($self->{art_start_icon}, 1, wxEXPAND, 0);
+
+    $self->{choose_start_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
+    $self->{row_start_icon}->Add($self->{choose_start_icon}, 0, wxLEFT, 6);
+
+    $self->{convert_start_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Convert to ICO\N{U+2026}");
+    $self->{convert_start_icon}->SetToolTip("Convert a PNG, JPEG or BMP image into a Windows icon");
+    $self->{row_start_icon}->Add($self->{convert_start_icon}, 0, wxLEFT, 6);
+
+    $self->{preview_start_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
+    $self->{row_start_icon}->Add($self->{preview_start_icon}, 0, wxLEFT, 6);
+
+    my $label_desktop_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Desktop shortcut icon (.ico)");
+    $self->{branding_sizer}->Add($label_desktop_icon, 0, wxEXPAND|wxLEFT|wxTOP, 12);
+
+    $self->{row_desktop_icon} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{branding_sizer}->Add($self->{row_desktop_icon}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
+
+    $self->{art_desktop_icon} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
+    $self->{row_desktop_icon}->Add($self->{art_desktop_icon}, 1, wxEXPAND, 0);
+
+    $self->{choose_desktop_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
+    $self->{row_desktop_icon}->Add($self->{choose_desktop_icon}, 0, wxLEFT, 6);
+
+    $self->{convert_desktop_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Convert to ICO\N{U+2026}");
+    $self->{convert_desktop_icon}->SetToolTip("Convert a PNG, JPEG or BMP image into a Windows icon");
+    $self->{row_desktop_icon}->Add($self->{convert_desktop_icon}, 0, wxLEFT, 6);
+
+    $self->{preview_desktop_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
+    $self->{row_desktop_icon}->Add($self->{preview_desktop_icon}, 0, wxLEFT, 6);
+
+    my $label_welcome = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Welcome and completion image (.png or .bmp)");
+    $self->{branding_sizer}->Add($label_welcome, 0, wxEXPAND|wxLEFT|wxTOP, 12);
+
+    $self->{row_welcome} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{branding_sizer}->Add($self->{row_welcome}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
+
+    $self->{art_welcome} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
+    $self->{row_welcome}->Add($self->{art_welcome}, 1, wxEXPAND, 0);
+
+    $self->{choose_welcome} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
+    $self->{row_welcome}->Add($self->{choose_welcome}, 0, wxLEFT, 6);
+
+    $self->{preview_welcome} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
+    $self->{row_welcome}->Add($self->{preview_welcome}, 0, wxLEFT, 6);
+
+    my $label_header = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Installer header image (.png or .bmp)");
+    $self->{branding_sizer}->Add($label_header, 0, wxEXPAND|wxLEFT|wxTOP, 12);
+
+    $self->{row_header} = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{branding_sizer}->Add($self->{row_header}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
+
+    $self->{art_header} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
+    $self->{row_header}->Add($self->{art_header}, 1, wxEXPAND, 0);
+
+    $self->{choose_header} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
+    $self->{row_header}->Add($self->{choose_header}, 0, wxLEFT, 6);
+
+    $self->{preview_header} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
+    $self->{row_header}->Add($self->{preview_header}, 0, wxLEFT, 6);
+
+
+    $self->{branding_tab}->SetSizer($self->{branding_sizer});
+
     $self->{inno_container} = Wx::Panel->new($self->{notebook_1}, wxID_ANY);
     $self->{notebook_1}->AddPage($self->{inno_container}, "Inno Setup");
 
@@ -500,123 +618,6 @@ sub new {
     $self->{iss_preview} = Wx::TextCtrl->new($self->{inno_setup_tab}, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_BESTWRAP|wxTE_MULTILINE|wxTE_RICH2);
     $self->{iss_preview}->SetMinSize(Wx::Size->new(520, 1100));
     $self->{iss_right_sizer}->Add($self->{iss_preview}, 1, wxEXPAND|wxTOP, 6);
-
-    $self->{branding_tab} = Wx::Panel->new($self->{inno_pages}, wxID_ANY);
-    $self->{inno_pages}->AddPage($self->{branding_tab}, "Branding");
-
-    $self->{branding_sizer} = Wx::BoxSizer->new(wxVERTICAL);
-
-    my $branding_help = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Choose one application icon to use throughout. Convert to ICO creates an icon from an image. Blank overrides inherit the application icon.");
-    $self->{branding_sizer}->Add($branding_help, 0, wxALL|wxEXPAND, 12);
-
-    my $label_app_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Application EXE icon (.ico)");
-    $self->{branding_sizer}->Add($label_app_icon, 0, wxEXPAND|wxLEFT|wxTOP, 12);
-
-    $self->{row_app_icon} = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{branding_sizer}->Add($self->{row_app_icon}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
-
-    $self->{art_app_icon} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
-    $self->{row_app_icon}->Add($self->{art_app_icon}, 1, wxEXPAND, 0);
-
-    $self->{choose_app_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
-    $self->{row_app_icon}->Add($self->{choose_app_icon}, 0, wxLEFT, 6);
-
-    $self->{convert_app_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Convert to ICO\N{U+2026}");
-    $self->{convert_app_icon}->SetToolTip("Convert a PNG, JPEG or BMP image into a Windows icon");
-    $self->{row_app_icon}->Add($self->{convert_app_icon}, 0, wxLEFT, 6);
-
-    $self->{preview_app_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
-    $self->{row_app_icon}->Add($self->{preview_app_icon}, 0, wxLEFT, 6);
-
-    my $label_setup_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Installer EXE icon (.ico)");
-    $self->{branding_sizer}->Add($label_setup_icon, 0, wxEXPAND|wxLEFT|wxTOP, 12);
-
-    $self->{row_setup_icon} = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{branding_sizer}->Add($self->{row_setup_icon}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
-
-    $self->{art_setup_icon} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
-    $self->{row_setup_icon}->Add($self->{art_setup_icon}, 1, wxEXPAND, 0);
-
-    $self->{choose_setup_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
-    $self->{row_setup_icon}->Add($self->{choose_setup_icon}, 0, wxLEFT, 6);
-
-    $self->{convert_setup_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Convert to ICO\N{U+2026}");
-    $self->{convert_setup_icon}->SetToolTip("Convert a PNG, JPEG or BMP image into a Windows icon");
-    $self->{row_setup_icon}->Add($self->{convert_setup_icon}, 0, wxLEFT, 6);
-
-    $self->{preview_setup_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
-    $self->{row_setup_icon}->Add($self->{preview_setup_icon}, 0, wxLEFT, 6);
-
-    my $label_start_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Start Menu shortcut icon (.ico)");
-    $self->{branding_sizer}->Add($label_start_icon, 0, wxEXPAND|wxLEFT|wxTOP, 12);
-
-    $self->{row_start_icon} = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{branding_sizer}->Add($self->{row_start_icon}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
-
-    $self->{art_start_icon} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
-    $self->{row_start_icon}->Add($self->{art_start_icon}, 1, wxEXPAND, 0);
-
-    $self->{choose_start_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
-    $self->{row_start_icon}->Add($self->{choose_start_icon}, 0, wxLEFT, 6);
-
-    $self->{convert_start_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Convert to ICO\N{U+2026}");
-    $self->{convert_start_icon}->SetToolTip("Convert a PNG, JPEG or BMP image into a Windows icon");
-    $self->{row_start_icon}->Add($self->{convert_start_icon}, 0, wxLEFT, 6);
-
-    $self->{preview_start_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
-    $self->{row_start_icon}->Add($self->{preview_start_icon}, 0, wxLEFT, 6);
-
-    my $label_desktop_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Desktop shortcut icon (.ico)");
-    $self->{branding_sizer}->Add($label_desktop_icon, 0, wxEXPAND|wxLEFT|wxTOP, 12);
-
-    $self->{row_desktop_icon} = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{branding_sizer}->Add($self->{row_desktop_icon}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
-
-    $self->{art_desktop_icon} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
-    $self->{row_desktop_icon}->Add($self->{art_desktop_icon}, 1, wxEXPAND, 0);
-
-    $self->{choose_desktop_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
-    $self->{row_desktop_icon}->Add($self->{choose_desktop_icon}, 0, wxLEFT, 6);
-
-    $self->{convert_desktop_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Convert to ICO\N{U+2026}");
-    $self->{convert_desktop_icon}->SetToolTip("Convert a PNG, JPEG or BMP image into a Windows icon");
-    $self->{row_desktop_icon}->Add($self->{convert_desktop_icon}, 0, wxLEFT, 6);
-
-    $self->{preview_desktop_icon} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
-    $self->{row_desktop_icon}->Add($self->{preview_desktop_icon}, 0, wxLEFT, 6);
-
-    my $label_welcome = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Welcome and completion image (.png or .bmp)");
-    $self->{branding_sizer}->Add($label_welcome, 0, wxEXPAND|wxLEFT|wxTOP, 12);
-
-    $self->{row_welcome} = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{branding_sizer}->Add($self->{row_welcome}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
-
-    $self->{art_welcome} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
-    $self->{row_welcome}->Add($self->{art_welcome}, 1, wxEXPAND, 0);
-
-    $self->{choose_welcome} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
-    $self->{row_welcome}->Add($self->{choose_welcome}, 0, wxLEFT, 6);
-
-    $self->{preview_welcome} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
-    $self->{row_welcome}->Add($self->{preview_welcome}, 0, wxLEFT, 6);
-
-    my $label_header = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Installer header image (.png or .bmp)");
-    $self->{branding_sizer}->Add($label_header, 0, wxEXPAND|wxLEFT|wxTOP, 12);
-
-    $self->{row_header} = Wx::BoxSizer->new(wxHORIZONTAL);
-    $self->{branding_sizer}->Add($self->{row_header}, 0, wxEXPAND|wxLEFT|wxRIGHT, 12);
-
-    $self->{art_header} = Wx::TextCtrl->new($self->{branding_tab}, wxID_ANY, "");
-    $self->{row_header}->Add($self->{art_header}, 1, wxEXPAND, 0);
-
-    $self->{choose_header} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Browse\N{U+2026}");
-    $self->{row_header}->Add($self->{choose_header}, 0, wxLEFT, 6);
-
-    $self->{preview_header} = Wx::Button->new($self->{branding_tab}, wxID_ANY, "Preview\N{U+2026}");
-    $self->{row_header}->Add($self->{preview_header}, 0, wxLEFT, 6);
-
-
-    $self->{branding_tab}->SetSizer($self->{branding_sizer});
 
     $self->{iss_form_grid}->AddGrowableCol(1);
 
@@ -787,6 +788,7 @@ sub new {
         my $idx = $evt->GetSelection;
 
         $win->_sync_derived_fields();
+        $win->_refresh_branding if defined($idx) && $idx == TAB_BRANDING;
 
         if (defined($idx) && $idx == TAB_INNO) {
             my $p = _trim($win->{perl_script_path}->GetValue // '');
@@ -810,6 +812,7 @@ sub new {
     $self->{menu_save_project}->SetItemLabel("Save Project\tCtrl+S");
     $self->_init_recent_projects();
     $self->_bind_package_actions();
+    $self->_init_branding_tab;
     $self->_add_makefile_shortcuts();
     _rose_window($self);
     my $help = $self->{frame_menubar}->GetMenu($self->{frame_menubar}->FindMenu('Help'));
@@ -1388,6 +1391,7 @@ sub _refresh_packaging_dashboard {
     my $controls = $self->{_packaging_controls} or return;
     my $snapshot = $self->_packaging_snapshot;
     $self->_refresh_play_button($snapshot);
+    $self->_refresh_branding($snapshot);
     my ($active, $busy, $source, $compiled) = @{$snapshot}{qw(active busy source_present compiled)};
     $self->{package_stop}->Enable($busy && $self->{_worker_active_attempt} && !$self->{_stop_after_step} ? 1:0)
         if $self->{package_stop};
@@ -2232,7 +2236,7 @@ sub _sync_derived_fields {
 sub _bind_canonical_field_events {
     my ($self) = @_;
 
-    for my $name (qw(makefile_cbin makefile_dist makefile_exe makefile_release art_app_icon)) {
+    for my $name (qw(makefile_cbin makefile_dist makefile_exe makefile_release)) {
         my $ctrl = $self->{$name} or next;
         Wx::Event::EVT_TEXT($self, $ctrl, sub {
             my ($win, $evt) = @_;
@@ -2242,6 +2246,16 @@ sub _bind_canonical_field_events {
         });
     }
 
+    for my $key (qw(app_icon setup_icon start_icon desktop_icon welcome header)) {
+        Wx::Event::EVT_TEXT($self, $self->{"art_$key"}, sub {
+            $key eq 'app_icon' ? $self->_refresh_run_makefile_button_state : $self->_refresh_packaging_dashboard;
+            $_[1]->Skip;
+        });
+    }
+    Wx::Event::EVT_CHECKBOX($self, $self->{iss_chk_desktop_icon}->GetId, sub {
+        $self->_refresh_packaging_dashboard;
+        $_[1]->Skip;
+    });
     if (my $ctrl = $self->{iss_output_base}) {
         Wx::Event::EVT_TEXT($self, $ctrl, sub {
             my ($win, $evt) = @_;
@@ -2297,6 +2311,7 @@ sub _build_configuration_digest {
         map({ $self->{$_} // [] } qw(_package_choices _force_modules _resources)),
         ($profile ? $profile->{dlls} : []),
         [map { [_packaging_path_key($_), $self->_input_digest($_)] } @assets],
+        $assets[0] ? [_packaging_path_key($ENV{MARTHA_RCEDIT}), $self->_input_digest($ENV{MARTHA_RCEDIT})] : (),
     ];
     return Digest::SHA::sha256_hex(JSON::PP->new->ascii->canonical->encode($data));
 }
@@ -2317,7 +2332,7 @@ sub _native_build_paths {
         push @paths, $path;
     }
     my $icon = $self->_branding_effective_asset('app_icon');
-    push @paths, $icon if length($icon // '');
+    push @paths, grep { length($_ // '') } ($icon, $ENV{MARTHA_RCEDIT}) if length($icon // '');
     my %seen;
     return sort grep { !$seen{_packaging_path_key($_)}++ } @paths;
 }
@@ -2372,7 +2387,10 @@ sub _show_makefile_next_step {
     if (!$idle) {
         $text = 'Wait for the current scan or build to finish.';
     } elsif ($self->{_pending_makefile}) {
-        $text = 'Edit or save the generated Makefile. Run it after saving to enable Run EXE.';
+        local $self->{_display_only} = 1;
+        $text = ($self->{_pending_recipe_key} // '') eq (eval { $self->_makefile_inputs } // '')
+            ? 'Edit or save the generated Makefile. Run it after saving to enable Run EXE.'
+            : 'Build inputs changed. Generate a fresh Makefile before saving the draft.';
     } elsif ($self->{_scan_failed} && $saved) {
         $text = 'Generate and save a fresh Makefile after changing the build settings.';
     } elsif (!$saved) {
@@ -3546,7 +3564,7 @@ sub _resolve_path_from_base {
 
     $value = _expand_env_vars_windows($value);
 
-    if ($value =~ /^[A-Za-z]:[\\\/]/ || $value =~ m{^[\\\/]{2}}) {
+    if (File::Spec->file_name_is_absolute($value) || $value =~ /^[A-Za-z]:[\\\/]/ || $value =~ m{^[\\\/]{2}}) {
         return $value;
     }
 
@@ -3570,8 +3588,47 @@ sub _parse_bool_from_iss {
     return $text =~ $regex ? 1 : 0;
 }
 
-sub _load_iss_into_form {
+sub _iss_artwork_import {
     my ($self, $text, $path) = @_;
+    my $hash = App::Martha::InputKeys::bytes_hash($text);
+    # The project's raw choices govern its own generated script, including
+    # older scripts whose rendered paths did not distinguish inheritance.
+    return {} if grep { $hash eq ($_ // '') }
+        @{$self}{qw(_generated_iss_hash _iss_managed_disk_hash)};
+    my $base = $path ? File::Basename::dirname($path) : $self->_project_root_path;
+    my %art;
+    for my $pair ([setup_icon=>'SetupIconFile'], [welcome=>'WizardImageFile'], [header=>'WizardSmallImageFile']) {
+        my ($key, $directive) = @$pair;
+        if ($text =~ /^\h*\Q$directive\E\h*=\h*([^\r\n]+)$/mi) {
+            my $value = _trim($1);
+            $value =~ s/^"(.+)"$/$1/;
+            next if $value =~ /[{}*,?;]/ || $value =~ /^compiler:/i;
+            $art{$key} = _resolve_path_from_base($base, $value);
+        }
+    }
+    for my $key (qw(start_icon desktop_icon)) {
+        if ($text =~ /^\h*Source:\h*"([^"]+)"[^\r\n]*DestName:\h*"\Q$key\E[.]ico"/mi) {
+            my $value = $1;
+            next if $value =~ /[{}*,?]/;
+            $art{$key} = _resolve_path_from_base($base, $value);
+        }
+    }
+    # Compare raw choices. A currently inherited icon can have the same path
+    # as an independent choice and still have different behavior next time.
+    for my $key (keys %art) {
+        delete $art{$key} if _packaging_path_key($art{$key}) eq
+            _packaging_path_key($self->_branding_asset($key));
+    }
+    return {} unless %art;
+    my $description = join "\n", map { _branding_label($_) . ": " . $art{$_} } sort keys %art;
+    my $choice = _message_box("Use these explicit artwork choices in the project?\n\n$description\n\nKeeping project choices still loads the script as written.",
+        'Installer artwork', wxYES_NO | wxCANCEL | wxNO_DEFAULT | wxICON_QUESTION,
+        $self, 'Import Artwork Choices', 'Keep Project Choices');
+    return $choice == wxYES ? \%art : $choice == wxNO ? {} : undef;
+}
+
+sub _load_iss_into_form {
+    my ($self, $text, $path, $import_art) = @_;
 
     my %vals;
 
@@ -3612,17 +3669,9 @@ sub _load_iss_into_form {
         ? File::Basename::dirname($path)
         : ($self->_project_root_path() || '');
 
-    for my $pair ([setup_icon=>'SetupIconFile'], [welcome=>'WizardImageFile'], [header=>'WizardSmallImageFile']) {
-        my ($key, $directive) = @$pair;
-        if ($text =~ /^\s*\Q$directive\E\s*=\s*(.+?)\s*$/mi) {
-            my $value = _trim($1); $value =~ s/^"(.+)"$/$1/;
-            next if $value =~ /[{}*,?]/; # custom Inno expressions stay in the script
-            $self->{"art_$key"}->ChangeValue(_resolve_path_from_base($iss_dir, $value));
-        }
-    }
-    for my $key (qw(start_icon desktop_icon)) {
-        if ($text =~ /^\s*Source:\s*"([^"]+)"[^\r\n]*DestName:\s*"\Q$key\E[.]ico"/mi) {
-            $self->{"art_$key"}->ChangeValue(_resolve_path_from_base($iss_dir, $1));
+    if ($import_art) {
+        for my $key (keys %$import_art) {
+            $self->{"art_$key"}->ChangeValue($self->_path_for_project_field($import_art->{$key}));
         }
     }
 
@@ -3703,6 +3752,219 @@ sub _project_default_name {
 }
 
 my @branding_fields = qw(app_icon setup_icon start_icon desktop_icon welcome header);
+my %branding_label = (
+    app_icon => 'Application EXE', setup_icon => 'Setup and Uninstall',
+    start_icon => 'Start Menu shortcut', desktop_icon => 'Desktop shortcut',
+    welcome => 'Welcome and Finish image', header => 'Installer header',
+    zip => 'Portable ZIP', installed_apps => 'Windows installed-apps entry',
+);
+sub _branding_label { $branding_label{$_[0]} }
+
+sub _init_branding_tab {
+    my ($self) = @_;
+    my ($panel,$sizer) = @{$self}{qw(branding_tab branding_sizer)};
+    for my $idx (0..$#branding_fields) {
+        my $key = $branding_fields[$idx];
+        my $label = $self->{_branding_labels}{$key} = $sizer->GetItem(1 + 2*$idx)->GetWindow;
+        $label->SetLabel($idx ? _branding_label($key) : 'Application icon');
+        $self->{"art_$key"}->SetName(_branding_label($key) . ' artwork path');
+        for my $action (qw(choose convert preview)) {
+            my $button = $self->{$action . '_' . $key} or next;
+            $button->SetName($button->GetLabel . ' ' . _branding_label($key));
+        }
+    }
+    $sizer->GetItem(0)->GetWindow->SetLabel('Choose the application icon once. Customize individual destinations below.');
+    my $font = $self->{_branding_labels}{app_icon}->GetFont;
+    $font->SetWeight(wxFONTWEIGHT_BOLD);
+    $self->{_branding_labels}{app_icon}->SetFont($font);
+
+    my $application = Wx::BoxSizer->new(wxHORIZONTAL);
+    for my $size (16,48) {
+        my $picture = $self->{_branding_app_picture}{$size} = Wx::StaticBitmap->new($panel, wxID_ANY, Wx::Bitmap->new($size,$size));
+        $picture->SetName("Application icon preview at $size pixels");
+        $application->Add($picture, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+    }
+    $self->{_branding_app_status} = Wx::StaticText->new($panel, wxID_ANY, "\n\n", wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE);
+    $application->Add($self->{_branding_app_status}, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+    my $default = $self->{_branding_default} = Wx::Button->new($panel, wxID_ANY, 'Use default');
+    $default->SetName('Use default application icon');
+    $application->Add($default, 0, wxALIGN_CENTER_VERTICAL);
+    Wx::Event::EVT_BUTTON($self, $default, sub { $self->{art_app_icon}->SetValue('') });
+    $sizer->Insert(3, $application, 0, wxEXPAND | wxALL, 12);
+    $default->MoveAfterInTabOrder($self->{preview_app_icon});
+
+    my $box = Wx::StaticBox->new($panel, wxID_ANY, 'Where the artwork appears');
+    my $overview = Wx::StaticBoxSizer->new($box, wxVERTICAL);
+    my $grid = Wx::FlexGridSizer->new(0, 3, 4, 12);
+    $grid->AddGrowableCol(2);
+    for my $key (qw(zip setup_icon start_icon desktop_icon installed_apps welcome header)) {
+        my $picture = Wx::StaticBitmap->new($panel, wxID_ANY, Wx::Bitmap->new(24,24));
+        $picture->SetName(_branding_label($key) . ' preview');
+        my $label = Wx::StaticText->new($panel, wxID_ANY, _branding_label($key));
+        my $status = Wx::StaticText->new($panel, wxID_ANY, ' ', wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE);
+        $self->{_branding_destinations}{$key} = [$picture, $status];
+        $grid->Add($_, 0, wxALIGN_CENTER_VERTICAL) for ($picture, $label);
+        $grid->Add($status, 1, wxEXPAND);
+    }
+    $overview->Add($grid, 0, wxALL | wxEXPAND, 8);
+    $sizer->Insert(4, $overview, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
+
+    my $details = Wx::BoxSizer->new(wxHORIZONTAL);
+    my $which = $self->{_branding_destination_picker} = Wx::Choice->new(
+        $panel, wxID_ANY, wxDefaultPosition, wxDefaultSize, [map { _branding_label($_) } @branding_fields[1..$#branding_fields]]);
+    $which->SetName('Artwork destination to customize');
+    $which->SetSelection(0);
+    $details->Add(Wx::StaticText->new($panel, wxID_ANY, 'Customize'), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+    $details->Add($which, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+    my $use_default = $self->{_branding_use_default} = Wx::Button->new($panel, wxID_ANY, 'Use application icon');
+    $details->Add($use_default, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+    my $options = $self->{_branding_options} = Wx::Button->new($panel, wxID_ANY, 'Installer options');
+    $details->Add($options, 0, wxALIGN_CENTER_VERTICAL);
+    $sizer->Insert(5, $details, 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
+    $which->MoveAfterInTabOrder($default);
+    $use_default->MoveAfterInTabOrder($which);
+    $options->MoveAfterInTabOrder($use_default);
+    Wx::Event::EVT_CHOICE($self, $which->GetId, sub { $self->_show_branding_destination });
+    Wx::Event::EVT_BUTTON($self, $use_default, sub {
+        my $key = $branding_fields[1 + $which->GetSelection];
+        $self->{"art_$key"}->SetValue('');
+    });
+    Wx::Event::EVT_BUTTON($self, $options, sub {
+        $self->{notebook_1}->SetSelection(TAB_INNO);
+        $self->{iss_chk_desktop_icon}->SetFocus;
+    });
+    $self->{_branding_detail_hint} = Wx::StaticText->new($panel, wxID_ANY, ' ',
+        wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE);
+    $sizer->Add($self->{_branding_detail_hint}, 0, wxEXPAND | wxALL, 12);
+
+    my $package = $self->{_branding_package_link} = Wx::Button->new(
+        $self->{general_config_tab}, wxID_ANY, 'Icons && Branding');
+    $self->{makefile_exe_row}->Add($package, 0, wxEXPAND | wxLEFT, 6);
+    $package->MoveAfterInTabOrder($self->{makefile_btn_browse_exe});
+    my $inno = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, 'Installer artwork');
+    $self->{iss_opt_sizer}->Add($inno, 0, wxTOP | wxBOTTOM, 4);
+    $inno->MoveAfterInTabOrder($self->{iss_chk_launch_checked});
+    Wx::Event::EVT_BUTTON($self, $package, sub {
+        $self->{notebook_1}->SetSelection(TAB_BRANDING);
+        $self->{art_app_icon}->SetFocus;
+    });
+    Wx::Event::EVT_BUTTON($self, $inno, sub {
+        $self->{notebook_1}->SetSelection(TAB_BRANDING);
+        $which->SetSelection(0);
+        $self->_show_branding_destination;
+        $which->SetFocus;
+    });
+    $self->_show_branding_destination;
+}
+
+sub _show_branding_destination {
+    my ($self) = @_;
+    my $idx = $self->{_branding_destination_picker}->GetSelection;
+    return if $idx < 0;
+    my $key = $branding_fields[$idx+1];
+    for my $field (@branding_fields[1..$#branding_fields]) {
+        my $visible = $field eq $key;
+        $self->{branding_sizer}->Show($self->{"row_$field"}, $visible, 1);
+        $self->{branding_sizer}->Show($self->{_branding_labels}{$field}, $visible, 1);
+    }
+    $self->{_branding_use_default}->SetLabel($key =~ /_icon$/ ? 'Use application icon' : 'Use Inno default');
+    $self->{_branding_use_default}->SetName($self->{_branding_use_default}->GetLabel . ' for ' . _branding_label($key));
+    $self->{_branding_options}->Show($key eq 'desktop_icon');
+    $self->_refresh_branding;
+    $self->{branding_tab}->Layout;
+}
+
+sub _branding_preview_bitmap {
+    my ($path, $size) = @_;
+    if (length($path) && -f $path && -s $path <= 32*1024*1024) {
+        my $image;
+        if ($path =~ /[.]ico\z/i) {
+            for my $index (0..63) {
+                my $frame = Wx::Image->new($path, wxBITMAP_TYPE_ICO, $index);
+                last unless $frame->IsOk;
+                my $width = $frame->GetWidth;
+                next if $image && abs($image->GetWidth-$size) <= abs($width-$size);
+                $image = $frame;
+                last if $width == $size && $frame->GetHeight == $size;
+            }
+        } else {
+            $image = Wx::Image->new($path, wxBITMAP_TYPE_ANY);
+        }
+        if ($image && $image->IsOk) {
+            return Wx::Bitmap->new($image) if $image->GetWidth == $size && $image->GetHeight == $size;
+            return _icon_bitmap(_icon_layer($image,$size,0));
+        }
+    }
+    return Wx::ArtProvider::GetBitmap('wxART_NORMAL_FILE', 'wxART_OTHER', Wx::Size->new($size,$size));
+}
+
+sub _branding_set_picture {
+    my ($self, $widget, $path, $size) = @_;
+    my $identity = join("\0", $path, _output_stamp($path));
+    my $id = $widget->GetId;
+    return if ($self->{_branding_pictures}{$id} // '') eq $identity;
+    $widget->SetBitmap(_branding_preview_bitmap($path, $size));
+    $self->{_branding_pictures}{$id} = $identity;
+}
+
+sub _refresh_branding {
+    my ($self, $snapshot) = @_;
+    return unless $self->{_branding_app_status};
+    my $path = $self->_branding_asset('app_icon');
+    my $exe = $self->_configured_exe_name || 'Application EXE';
+    my $status = length($path) ? !-f $path ? 'Artwork missing'
+        : $path !~ /[.]ico\z/i ? 'Choose an ICO or convert this image'
+        : !-f ($ENV{MARTHA_RCEDIT} // '') ? 'Set MARTHA_RCEDIT to embed this icon'
+        : 'Application icon selected'
+        : 'Using the default icon. Custom artwork is optional.';
+    my $link = $self->{_branding_package_link};
+    $self->_branding_set_picture($link, $path, 16);
+    $link->SetToolTip($status);
+    return unless $self->{notebook_1}->GetSelection == TAB_BRANDING;
+
+    $snapshot ||= $self->_packaging_snapshot;
+    my $record = $self->{_mode_artifacts}{$self->{_build_mode} // 'release'}{build} // {};
+    my $build = $snapshot->{build}[0] ? 'EXE is current'
+        : $record->{hash} ? 'Previous EXE recorded. Build to apply current settings'
+        : 'Build the EXE to apply these settings';
+    $self->{_branding_app_status}->SetLabel("$exe\n$status\n$build");
+    $self->{_branding_default}->Enable(length($path) ? 1 : 0);
+    for my $size (16,48) {
+        $self->_branding_set_picture($self->{_branding_app_picture}{$size}, $path, $size);
+    }
+    for my $key (sort keys %{$self->{_branding_destinations}}) {
+        my ($picture,$label) = @{$self->{_branding_destinations}{$key}};
+        my $active = $key ne 'desktop_icon' || $self->{iss_chk_desktop_icon}->GetValue;
+        my $from_exe = $key eq 'zip' || $key eq 'installed_apps';
+        my $own = $from_exe ? '' : $self->_branding_asset($key);
+        my $effective = $from_exe ? $path : $self->_branding_effective_asset($key);
+        my $text = !$active ? ($own ? 'Shortcut offer off. Custom choice saved' : 'Shortcut offer off')
+            : $key eq 'installed_apps' ? 'Uses the installed application EXE'
+            : $key eq 'zip' ? 'Contains the application EXE'
+            : $own ? (-f $own ? 'Custom artwork' : 'Custom artwork missing')
+            : $key =~ /_icon$/ ? ($effective && !-f $effective ? 'Application icon missing' : 'Uses application icon')
+            : 'Uses Inno default';
+        $text .= ' (optional during installation)' if $active && $key eq 'desktop_icon';
+        $text .= ' / PNG needs Inno Setup 6.5.2+' if $active && $own =~ /[.]png\z/i;
+        $text .= ' / Enables the Welcome page' if $key eq 'welcome' && $own && -f $own;
+        $text .= ' / ' . App::Martha::BuildState::evaluate($snapshot,'zip')->{label} if $key eq 'zip';
+        if (($key eq 'setup_icon' || $key eq 'welcome' || $key eq 'header') && $snapshot->{compiled}) {
+            $text .= ' / Installer current';
+        }
+        $label->SetLabel($text);
+        $label->SetToolTip($active && $effective ? "$text\nSelected artwork: $effective" : $text);
+        $self->_branding_set_picture($picture, $active ? $effective : '', 24);
+    }
+    my $idx = $self->{_branding_destination_picker}->GetSelection;
+    my $key = $branding_fields[$idx + 1];
+    $self->{_branding_use_default}->Enable(length($self->_branding_asset($key)) ? 1 : 0);
+    my $name = $self->{"art_$key"}->GetValue;
+    my $detail = $key =~ /_icon$/ ? 'Leave the path blank to follow the application icon.'
+        : 'Choose a PNG or BMP. The preview shows its proportions and placement.';
+    $detail = 'External artwork. Keep the file available if you move the project.'
+        if $name && File::Spec->file_name_is_absolute($name);
+    $self->{_branding_detail_hint}->SetLabel($detail);
+}
 
 sub _branding_asset {
     my ($self, $key) = @_;
@@ -3736,19 +3998,54 @@ sub _choose_branding_asset {
     my $filter = $convert ? 'Source image (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp'
         : $key =~ /_icon$/ ? 'Icon or image (*.ico;*.png;*.jpg;*.jpeg;*.bmp)|*.ico;*.png;*.jpg;*.jpeg;*.bmp'
         : 'Installer image (*.png;*.bmp)|*.png;*.bmp';
-    my $title = $convert ? 'Choose image to convert to ICO' : 'Select branding artwork';
-    my $picker = _rose_window(Wx::FileDialog->new($self, $title, $self->_project_root_path(),
-        '', $filter, wxFD_OPEN | wxFD_FILE_MUST_EXIST));
-    if ($picker->ShowModal == wxID_OK) {
-        my $path = $picker->GetPath;
-        if ($convert || ($key =~ /_icon$/ && $path !~ /[.]ico\z/i)) {
-            my $converted = eval { $self->_convert_branding_icon($path) };
-            _message_box($@, 'Convert icon', wxOK | wxICON_ERROR, $self) if $@;
-            $path = $converted;
-        }
-        $self->{"art_$key"}->SetValue($self->_path_for_project_field($path)) if $path;
+    my $current = $self->_branding_asset($key);
+    my $conversion = $self->{_branding_conversions}{$key} // {};
+    my $previous = $self->_resolve_project_file($conversion->{source} // '');
+    my $revisiting = $convert && -f $previous &&
+        $current eq $self->_resolve_project_file($conversion->{icon} // '');
+    my $path = $current if $convert && -f $current && $current =~ /[.](?:png|jpe?g|bmp)\z/i;
+    unless ($path) {
+        my $title = $convert ? 'Choose image to convert to ICO' : 'Select branding artwork';
+        my $default_file = $revisiting ? $previous : $current;
+        my $dir = -f $default_file ? File::Basename::dirname($default_file) : $self->_project_root_path;
+        my $picker = _rose_window(Wx::FileDialog->new($self, $title, $dir,
+            $revisiting ? File::Basename::basename($previous) : '', $filter, wxFD_OPEN | wxFD_FILE_MUST_EXIST));
+        $path = $picker->GetPath if $picker->ShowModal == wxID_OK;
+        $picker->Destroy;
+        return unless $path;
     }
-    $picker->Destroy;
+    if ($convert || ($key =~ /_icon$/ && $path !~ /[.]ico\z/i)) {
+        my ($ico,$crop) = eval { $self->_convert_branding_icon($path, $key,
+            $revisiting && $path eq $previous && $conversion->{crop}) };
+        if ($@) {
+            _message_box($@, 'Convert icon', wxOK | wxICON_ERROR, $self);
+            return;
+        }
+        return unless $ico;
+        $self->{_branding_conversions}{$key} = {
+            source => $self->_path_for_project_field($path),
+            icon => $self->_path_for_project_field($ico), crop => $crop ? 1 : 0,
+        };
+        $path = $ico;
+    } else {
+        my $root = $self->_project_root_path;
+        if ($root && $self->_path_for_project_field($path) eq $path && _is_absolute_path($path)) {
+            my $choice = _message_box("This file is outside the project. Copy it into the project to keep the artwork with the build?",
+                'External artwork', wxYES_NO | wxCANCEL | wxNO_DEFAULT | wxICON_QUESTION,
+                $self, 'Copy into Project', 'Keep External Path');
+            return if $choice == wxCANCEL;
+            if ($choice == wxYES) {
+                my $copy = eval { App::Martha::IconAssets::copy_artwork($root,$path) };
+                unless ($copy) {
+                    _message_box($@ || 'Could not copy the artwork.', 'External artwork', wxOK | wxICON_ERROR, $self);
+                    return;
+                }
+                $path = $copy;
+            }
+        }
+        delete $self->{_branding_conversions}{$key};
+    }
+    $self->{"art_$key"}->SetValue($self->_path_for_project_field($path));
 }
 
 # wxImage decodes and scales ordinary artwork; write a multi-layer ICO locally.
@@ -3768,53 +4065,146 @@ sub _icon_layer {
     my ($dx,$dy)=(int(($size-$sw)/2),int(($size-$sh)/2));
     my $rgba='';
     my $alpha=$scaled->HasAlpha;
+    my $mask=$scaled->HasMask;
     for my $y (0..$size-1) {
         for my $x (0..$size-1) {
             my ($sx,$sy)=($x-$dx,$y-$dy);
             if ($sx<0 || $sy<0 || $sx>=$sw || $sy>=$sh) { $rgba .= "\0"x4; next }
+            my @rgb = ($scaled->GetRed($sx,$sy),$scaled->GetGreen($sx,$sy),$scaled->GetBlue($sx,$sy));
             my $a = $alpha ? $scaled->GetAlpha($sx,$sy) : 255;
-            $rgba .= pack('C4',$scaled->GetRed($sx,$sy),$scaled->GetGreen($sx,$sy),$scaled->GetBlue($sx,$sy),$a);
+            $a = 0 if $mask && $rgb[0] == $scaled->GetMaskRed && $rgb[1] == $scaled->GetMaskGreen && $rgb[2] == $scaled->GetMaskBlue;
+            $rgba .= pack('C4',@rgb,$a);
         }
     }
     return [$size,$rgba];
 }
 
+sub _icon_bitmap {
+    my ($layer, $background) = @_;
+    my ($n,$rgba) = @$layer;
+    my $preview = Wx::Image->new($n,$n);
+    my $alpha = '';
+    my $pixel = 0;
+    for my $y (0..$n-1) {
+        for my $x (0..$n-1) {
+            my ($r,$g,$b,$a) = unpack('C4', substr($rgba,$pixel,4));
+            $pixel += 4;
+            if (defined $background) {
+                ($r,$g,$b) = map { int(($_*$a+$background*(255-$a))/255+.5) } ($r,$g,$b);
+                $a = 255;
+            }
+            $preview->SetRGB($x,$y,$r,$g,$b);
+            $alpha .= chr($a);
+        }
+    }
+    $preview->SetAlpha($alpha);
+    return Wx::Bitmap->new($preview);
+}
+
+sub _fit_artwork {
+    my ($image,$width,$height) = @_;
+    my ($w,$h) = ($image->GetWidth,$image->GetHeight);
+    my $ratio = $w*$height > $h*$width ? $width/$w : $height/$h;
+    return $image->Scale(int($w*$ratio+.5)||1,int($h*$ratio+.5)||1,wxIMAGE_QUALITY_HIGH);
+}
+
 sub _convert_branding_icon {
-    my ($self,$path)=@_;
-    die "Image must be smaller than 32 MiB.\n" unless -f $path && -s $path <= 32*1024*1024;
+    my ($self,$path,$key,$crop) = @_;
+    die "Select a readable PNG, JPEG or BMP smaller than 32 MiB.\n" unless -f $path && -s $path <= 32*1024*1024;
     my $image = Wx::Image->new($path,wxBITMAP_TYPE_ANY);
     die "Could not decode image: $path\n" unless $image->IsOk;
-    my ($w,$h)=($image->GetWidth,$image->GetHeight);
-    die "Image too large or empty. Choose artwork below 16 million pixels.\n" unless $w && $h && $w*$h<=16_000_000;
-    my $note = $w<32 || $h<32 ? "\nThe source is small; larger sizes may look blurred." : '';
-    my $choice=_message_box("Create a multi-size icon from $w x $h artwork?$note\nOriginal image will remain unchanged.",
-        'Convert icon',wxYES_NO | wxCANCEL | wxNO_DEFAULT | wxICON_QUESTION,$self,'Fit with transparency','Crop to square');
-    return unless $choice==wxYES || $choice==wxNO;
-    my @layers=map { _icon_layer($image,$_,$choice==wxNO) } App::Martha::IconAssets::layer_sizes();
-    my $dialog=_rose_window(Wx::Dialog->new($self,wxID_ANY,'Preview converted icon'));
-    my $sizer=Wx::BoxSizer->new(wxHORIZONTAL);
-    for my $layer (@layers[0,3,4]) {
-        my ($n,$rgba)=@$layer;
-        my $preview=Wx::Image->new($n,$n);
-        my @a;
-        for my $y (0..$n-1) { for my $x (0..$n-1) {
-            my ($r,$g,$b,$alpha)=unpack('C4',substr($rgba,4*($y*$n+$x),4));
-            $preview->SetRGB($x,$y,$r,$g,$b); push @a,$alpha;
-        }}
-        $preview->SetAlpha(pack('C*',@a));
-        $sizer->Add(Wx::StaticBitmap->new($dialog,wxID_ANY,Wx::Bitmap->new($preview)),0,wxALL|wxALIGN_CENTER_VERTICAL,8);
+    my ($w,$h) = ($image->GetWidth,$image->GetHeight);
+    die "Image is empty or exceeds 16 million pixels.\n" unless $w && $h && $w*$h<=16_000_000;
+
+    my $root = $self->_project_root_path;
+    unless ($root && -d $root) {
+        my $picker = _rose_window(Wx::DirDialog->new($self, 'Choose a folder for the converted icon',
+            File::Basename::dirname($path), wxDD_DIR_MUST_EXIST));
+        $root = $picker->ShowModal == wxID_OK ? $picker->GetPath : '';
+        $picker->Destroy;
+        return unless length $root;
     }
-    my $outer=Wx::BoxSizer->new(wxVERTICAL);
-    $outer->Add($sizer,0,wxALL,8);
-    $outer->Add($dialog->CreateButtonSizer(wxOK|wxCANCEL),0,wxALL|wxEXPAND,8);
+    my $dialog = _rose_window(Wx::Dialog->new($self,wxID_ANY,'Convert to ICO'));
+    my $outer = Wx::BoxSizer->new(wxVERTICAL);
+    my $controls = Wx::BoxSizer->new(wxHORIZONTAL);
+    my $source = Wx::BoxSizer->new(wxVERTICAL);
+    $source->Add(Wx::StaticText->new($dialog,wxID_ANY,"Source ($w x $h)"),0,wxBOTTOM,4);
+    my $source_preview = Wx::StaticBitmap->new($dialog,wxID_ANY,Wx::Bitmap->new(128,128));
+    $source->Add($source_preview,0,wxALIGN_CENTER_HORIZONTAL);
+    $controls->Add($source,0,wxRIGHT,14);
+    my $settings = Wx::BoxSizer->new(wxVERTICAL);
+    my $destination = _branding_label($key);
+    $settings->Add(Wx::StaticText->new($dialog,wxID_ANY,"Use for $destination"),0,wxBOTTOM,6);
+    my $method = Wx::Choice->new($dialog,wxID_ANY,wxDefaultPosition,wxDefaultSize,
+        ['Fit with transparency','Crop to square']);
+    $method->SetName('Image fit');
+    $method->SetSelection($crop ? 1 : 0);
+    $settings->Add($method,0,wxBOTTOM,6);
+    my $dark = Wx::CheckBox->new($dialog,wxID_ANY,'Dark preview background');
+    $settings->Add($dark,0,wxBOTTOM,6);
+    my $note = Wx::StaticText->new($dialog,wxID_ANY," \n ",
+        wxDefaultPosition,Wx::Size->new(380,-1),wxST_NO_AUTORESIZE);
+    $settings->Add($note,0,wxEXPAND);
+    my $output = Wx::StaticText->new($dialog,wxID_ANY,'Save in ' . File::Spec->catdir($root,'branding'));
+    $output->Wrap(360);
+    $settings->Add($output,0,wxTOP,6);
+    $controls->Add($settings,1,wxEXPAND);
+    $outer->Add($controls,0,wxALL|wxEXPAND,10);
+
+    my $grid = Wx::BoxSizer->new(wxHORIZONTAL);
+    my @sizes = App::Martha::IconAssets::layer_sizes();
+    my @pictures;
+    for my $n (@sizes) {
+        my $column = Wx::BoxSizer->new(wxVERTICAL);
+        $column->Add(Wx::StaticText->new($dialog,wxID_ANY,"$n px"),0,wxALIGN_CENTER_HORIZONTAL|wxBOTTOM,4);
+        my $picture = Wx::StaticBitmap->new($dialog,wxID_ANY,Wx::Bitmap->new($n,$n));
+        $picture->SetName("$n pixel icon frame");
+        push @pictures, $picture;
+        $column->Add($picture,0,wxALIGN_CENTER_HORIZONTAL);
+        $grid->Add($column,0,wxRIGHT,8);
+    }
+    $outer->Add($grid,0,wxLEFT|wxRIGHT|wxBOTTOM,10);
+    my %rendered;
+    my $update = sub {
+        my $crop = $method->GetSelection == 1;
+        my $side = $w < $h ? $w : $h;
+        my ($x,$y) = (int(($w-$side)/2),int(($h-$side)/2));
+        my $info = $crop ? "Centered crop: $side x $side, starting at ($x, $y)." : 'Uses the entire image with transparent margins.';
+        $info .= "\nSmall source. Large frames may appear soft." if $side < 32;
+        $note->SetLabel($info);
+        my $source_layer = _icon_layer($image,128,0);
+        if ($crop) {
+            my $factor = 128 / ($w > $h ? $w : $h);
+            my $box = int($side*$factor+.5) || 1;
+            my $low = int((128-$box)/2);
+            my $high = $low+$box-1;
+            my $blue = pack('C4',0,122,220,255);
+            for my $i ($low .. $high) {
+                substr($source_layer->[1],4*($low*128+$i),4) = $blue;
+                substr($source_layer->[1],4*($high*128+$i),4) = $blue;
+                substr($source_layer->[1],4*($i*128+$low),4) = $blue;
+                substr($source_layer->[1],4*($i*128+$high),4) = $blue;
+            }
+        }
+        $source_preview->SetBitmap(_icon_bitmap($source_layer));
+        my $layers = $rendered{$crop} //= [map { _icon_layer($image,$_,$crop) } @sizes];
+        $pictures[$_]->SetBitmap(_icon_bitmap($layers->[$_],$dark->GetValue ? 35 : 248)) for 0..$#sizes;
+    };
+    Wx::Event::EVT_CHOICE($dialog,$method->GetId,$update);
+    Wx::Event::EVT_CHECKBOX($dialog,$dark->GetId,$update);
+    $outer->Add($dialog->CreateButtonSizer(wxOK|wxCANCEL),0,wxALL|wxEXPAND,10);
+    $dialog->FindWindow(wxID_OK)->SetLabel('Create and use');
+    $dialog->FindWindow(wxID_CANCEL)->SetDefault;
+    $update->();
     $dialog->SetSizerAndFit($outer);
-    my $accept=$dialog->ShowModal==wxID_OK;
+    my $accept = $dialog->ShowModal == wxID_OK;
+    $crop = $method->GetSelection == 1;
     $dialog->Destroy;
     return unless $accept;
-    my $bytes=App::Martha::IconAssets::encode_ico(\@layers);
-    my $saved=App::Martha::IconAssets::save_derivative($self->_project_root_path,$bytes);
-    $self->_diagnostic('Converted branding icon',source=>$path,destination=>$saved,source_sha256=>_output_digest($path),icon_sha256=>_output_digest($saved),crop=>$choice==wxNO?1:0);
-    return $saved;
+    my $bytes = App::Martha::IconAssets::encode_ico($rendered{$crop});
+    my $saved = App::Martha::IconAssets::save_derivative($root,$bytes);
+    $self->_diagnostic('Converted branding icon',source=>$path,destination=>$saved,source_sha256=>_output_digest($path),icon_sha256=>_output_digest($saved),crop=>$crop?1:0);
+    return ($saved,$crop);
 }
 
 sub preview_branding {
@@ -3824,24 +4214,57 @@ sub preview_branding {
     my ($key) = grep { $self->{"preview_$_"}->GetId == $event->GetId } @branding_fields;
     return unless defined $key;
     my $asset = $self->_branding_effective_asset($key);
-    if (!$asset || !-f $asset) {
+    unless ($asset && -f $asset) {
         _message_box($asset ? "Artwork was not found:\n$asset" : 'This destination uses its default artwork.',
             'Branding preview', wxOK | wxICON_INFORMATION, $self);
         return;
     }
-    my $image = Wx::Image->new($asset, wxBITMAP_TYPE_ANY);
-    if (!$image->IsOk) {
+    my @frames;
+    if ($asset =~ /[.]ico\z/i) {
+        for my $index (0..255) {
+            my $frame = Wx::Image->new($asset,wxBITMAP_TYPE_ICO,$index);
+            last unless $frame->IsOk;
+            push @frames,$frame;
+        }
+    } else {
+        my $image = Wx::Image->new($asset,wxBITMAP_TYPE_ANY);
+        @frames = ($image) if $image->IsOk;
+    }
+    unless (@frames) {
         _message_box("Could not read the image:\n$asset", 'Branding preview', wxOK | wxICON_ERROR, $self);
         return;
     }
-    my ($w, $h) = $key eq 'welcome' ? (164, 314) : $key eq 'header' ? (55, 55) : (48, 48);
-    my $scaled = $image->Scale($w, $h, wxIMAGE_QUALITY_HIGH);
-    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Branding preview'));
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, _branding_label($key)));
     my $sizer = Wx::BoxSizer->new(wxVERTICAL);
-    my $dimensions = $image->GetWidth . ' × ' . $image->GetHeight;
-    $sizer->Add(Wx::StaticText->new($dialog, wxID_ANY, "Source: $dimensions. Preview: $w × $h."), 0, wxALL, 10);
-    $sizer->Add(Wx::StaticBitmap->new($dialog, wxID_ANY, Wx::Bitmap->new($scaled)), 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 10);
-    $sizer->Add($dialog->CreateButtonSizer(wxOK), 0, wxALL | wxEXPAND, 10);
+    if ($asset =~ /[.]ico\z/i) {
+        my @labels = map { sprintf('Frame %d (%d x %d)',$_+1,$frames[$_]->GetWidth,$frames[$_]->GetHeight) } 0..$#frames;
+        my $choice = Wx::Choice->new($dialog,wxID_ANY,wxDefaultPosition,wxDefaultSize,\@labels);
+        $choice->SetName('Stored ICO frame');
+        my ($smallest) = sort { $frames[$a]->GetWidth <=> $frames[$b]->GetWidth } 0..$#frames;
+        $choice->SetSelection($smallest);
+        my $picture = Wx::StaticBitmap->new($dialog,wxID_ANY,Wx::Bitmap->new($frames[$smallest]));
+        $picture->SetName('Icon frame at actual size');
+        $sizer->Add(Wx::StaticText->new($dialog,wxID_ANY,'Frames stored in this ICO, shown at actual size.'),0,wxALL,10);
+        $sizer->Add($choice,0,wxEXPAND|wxLEFT|wxRIGHT,10);
+        my $canvas = Wx::BoxSizer->new(wxVERTICAL);
+        $canvas->SetMinSize(256,256);
+        $canvas->Add($picture,0,wxALL|wxALIGN_CENTER_HORIZONTAL,6);
+        $sizer->Add($canvas,0,wxALL|wxALIGN_CENTER_HORIZONTAL,6);
+        Wx::Event::EVT_CHOICE($dialog,$choice->GetId,sub {
+            $picture->SetBitmap(Wx::Bitmap->new($frames[$choice->GetSelection]));
+            $dialog->Layout;
+        });
+    } else {
+        my ($w,$h) = $key eq 'welcome' ? (164,314) : (55,55);
+        my $dimensions = sprintf('%d x %d',$frames[0]->GetWidth,$frames[0]->GetHeight);
+        my $placement = $key eq 'welcome' ? 'left side of Welcome and Finish' : 'installer header';
+        my $text = "Source: $dimensions px\nPlacement: $placement\nAspect-preserving reference preview ($w x $h px)";
+        $text .= "\nPNG requires Inno Setup 6.5.2 or newer." if $asset =~ /[.]png\z/i;
+        $sizer->Add(Wx::StaticText->new($dialog,wxID_ANY,$text),0,wxALL,10);
+        $sizer->Add(Wx::StaticBitmap->new($dialog,wxID_ANY,Wx::Bitmap->new(_fit_artwork($frames[0],$w,$h))),
+            0,wxALL|wxALIGN_CENTER_HORIZONTAL,10);
+    }
+    $sizer->Add($dialog->CreateButtonSizer(wxOK),0,wxALL|wxEXPAND,10);
     $dialog->SetSizerAndFit($sizer);
     $dialog->ShowModal;
     $dialog->Destroy;
@@ -4045,7 +4468,6 @@ sub _project_state_hash {
         force_modules       => $self->{_force_modules} // [],
         resources           => $self->{_resources} // [],
         always_include      => $self->{_always_include} // [],
-        installer_tab       => $self->{inno_pages}->GetSelection,
         selected_tab        => ($self->{notebook_1} ? $self->{notebook_1}->GetSelection : TAB_GENERAL),
         perl_script_path    => ($self->{perl_script_path}->GetValue // ''),
         source_root         => ($self->{_source_root} // ''),
@@ -4062,6 +4484,7 @@ sub _project_state_hash {
             exe     => ($self->{makefile_exe}->GetValue // ''),
         },
         branding            => { map { $_ => $self->_path_for_project_field($self->{"art_$_"}->GetValue) } @branding_fields },
+        branding_conversions => { %{$self->{_branding_conversions} // {}} },
         iss_fields          => {
             app_name      => ($self->{iss_app_name}->GetValue // ''),
             app_version   => ($self->{iss_app_version}->GetValue // ''),
@@ -4182,6 +4605,16 @@ sub _apply_project_state {
         $branding = { map { $_ => $legacy_icon } qw(setup_icon start_icon desktop_icon) };
     }
     $self->{"art_$_"}->ChangeValue($branding->{$_} // '') for @branding_fields;
+    $self->{_branding_conversions} = {};
+    if (ref($data->{branding_conversions}) eq 'HASH') {
+        for my $key (grep { /_icon$/ } @branding_fields) {
+            my $record = $data->{branding_conversions}{$key};
+            next unless ref($record) eq 'HASH' && !ref($record->{source}) && !ref($record->{icon});
+            $self->{_branding_conversions}{$key} = {
+                source => $record->{source} // '', icon => $record->{icon} // '', crop => $record->{crop} ? 1 : 0,
+            };
+        }
+    }
     $self->{iss_install_scope}->SetSelection(
         defined($iss->{install_scope}) ? $iss->{install_scope} : 0
     );
@@ -4282,13 +4715,12 @@ sub _apply_project_state {
 
     my $installer_tab = $data->{installer_tab} // 0;
     if ($version >= 2 && $version <= 4 && defined $tab) {
-        ($tab, $installer_tab) = (TAB_INNO, 1) if $tab == 4;
+        ($tab, $installer_tab) = (2, 1) if $tab == 4;
         $tab = TAB_GENERAL if $tab == 3;
     }
-    $self->{inno_pages}->SetSelection(
-        $installer_tab =~ /\A[012]\z/ && $installer_tab < $self->{inno_pages}->GetPageCount
-            ? $installer_tab : 0
-    );
+    if (defined($tab) && $version < 9 && $version > 1 && $tab == 2) {
+        $tab = $installer_tab == 1 ? TAB_BRANDING : TAB_INNO;
+    }
     if (defined($tab) && $self->{notebook_1}) {
         my $count = $self->{notebook_1}->GetPageCount;
         $self->{notebook_1}->SetSelection($tab)
@@ -6337,7 +6769,10 @@ sub run_makefile_file {
     $self->_diagnostic('Run Makefile requested', makefile => $self->{_makefile_saved_path},
         environment => $self->_active_environment_key);
 
-    if ($self->{_scan_failed}) {
+    my $saved_recipe = $self->{_makefile_saved_path};
+    if ($self->{_scan_failed} || ($self->{_recipe_input_key} && $self->{_generated_recipe_hash}
+            && $self->{_generated_recipe_hash} eq _output_digest($saved_recipe)
+            && $self->{_recipe_input_key} ne (eval { $self->_makefile_inputs } // ''))) {
         _message_box('Generate and save the Makefile for the current settings before running it.',
             'Makefile', wxOK | wxICON_WARNING, $self);
         return;
@@ -7138,7 +7573,6 @@ sub _collect_iss_values {
     my $dist_exe_path = $self->_built_exe_path();
     my $output_dir    = $self->_configured_release_path();
     my $output_base   = _trim($self->{iss_output_base}->GetValue);
-    my $icon_path     = $self->_branding_effective_asset('setup_icon');
 
     $output_base =~ s/\.exe\z//i;
 
@@ -7161,7 +7595,6 @@ sub _collect_iss_values {
         $dist_exe_path,
         $output_dir,
         $output_base,
-        $icon_path,
         $per_user,
         $desktop_icon,
         $launch,
@@ -7169,11 +7602,22 @@ sub _collect_iss_values {
     );
 }
 
+# Setup copies the selected picture into its own program. A shortcut that
+# follows the application can use the icon already embedded in the target EXE.
+sub _installer_artwork {
+    my ($self) = @_;
+    my %art = (setup_icon => $self->_branding_effective_asset('setup_icon'));
+    $art{$_} = $self->_branding_asset($_) for qw(start_icon welcome header);
+    $art{desktop_icon} = $self->_branding_asset('desktop_icon')
+        if $self->{iss_chk_desktop_icon}->GetValue;
+    return { map { ($_ => $art{$_}) } grep { length($art{$_}) } keys %art };
+}
+
 sub _installer_art_keys {
     my ($self) = @_;
-    return [map { my $path = $self->_branding_effective_asset($_);
-        [$_, _packaging_path_key($path), $self->_input_digest($path)] }
-        qw(app_icon setup_icon start_icon desktop_icon welcome header)];
+    my $art = $self->_installer_artwork;
+    return [map { [$_, _packaging_path_key($art->{$_}), $self->_input_digest($art->{$_})] }
+        sort keys %$art];
 }
 
 sub _prepare_iss_preview {
@@ -7202,11 +7646,12 @@ sub _prepare_iss_preview {
             'Review Installer Changes', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self, 'Load Saved Script', 'Cancel') == wxYES;
         my $saved = $self->_read_text_file($path);
         return unless length($saved) && App::Martha::InputKeys::bytes_hash($saved) eq $disk;
+        my $art = $self->_iss_artwork_import($saved, $path) or return;
         $self->_set_preview_text($saved);
         delete $self->{_generated_iss_hash};
         $self->{_iss_disk_hash} = $disk;
         delete $self->{_iss_managed_disk_hash};
-        $self->_load_iss_into_form($saved, $path);
+        $self->_load_iss_into_form($saved, $path, $art);
         $policy = 'preview';
     }
     if ($policy eq 'preview') {
@@ -7251,7 +7696,6 @@ sub _render_iss_preview {
         $dist_exe_path,
         $output_dir,
         $output_base,
-        $icon_path,
         $per_user,
         $desktop_icon,
         $launch,
@@ -7285,12 +7729,12 @@ sub _render_iss_preview {
         ? "PrivilegesRequired=lowest\nPrivilegesRequiredOverridesAllowed=commandline"
         : "PrivilegesRequired=admin";
 
-    my %branding = map { $_ => $self->_branding_effective_asset($_) } @branding_fields;
+    my %branding = %{ $self->_installer_artwork };
     my @setup_art;
     my @shortcut_art;
-    for my $key (qw(app_icon setup_icon start_icon desktop_icon welcome header)) {
-        my $path = $key eq 'setup_icon' ? $icon_path : $branding{$key};
-        next if !$path || ($key eq 'desktop_icon' && !$desktop_icon);
+    for my $key (qw(setup_icon start_icon desktop_icon welcome header)) {
+        my $path = $branding{$key};
+        next unless $path;
         my $pattern = $key =~ /icon$/ ? qr/\.ico\z/i : qr/\.(?:png|bmp)\z/i;
         if ($path !~ $pattern || !-f $path || $path =~ /["\r\n\{\*?]/ ||
                 ($key =~ /^(?:welcome|header)$/ && $path =~ /,/)) {
@@ -7298,7 +7742,6 @@ sub _render_iss_preview {
                 'Installer branding', wxOK | wxICON_ERROR, $self);
             return;
         }
-        next if $key eq 'app_icon'; # validated for the EXE, not installed as a separate asset
         my %directive = (setup_icon => 'SetupIconFile', welcome => 'WizardImageFile', header => 'WizardSmallImageFile');
         if ($directive{$key}) {
             push @setup_art, "$directive{$key}=$path";
@@ -7657,7 +8100,7 @@ sub compile_iss_file {
         $record->{compiler_hash} = App::Martha::FileOps::fingerprint($iscc);
         die "Missing installer input.\n" unless $record->{script_hash} && (!$managed || $record->{payload_hash}) && $record->{compiler_hash};
         if ($managed) {
-            my @art = grep { length } map { $self->_branding_effective_asset($_) // '' } qw(setup_icon start_icon desktop_icon welcome header);
+            my @art = values %{ $self->_installer_artwork };
             $record->{frozen_script} = App::Martha::Artifacts::freeze_script($iss_path, $current_script);
             $record->{inputs} = App::Martha::Artifacts::capture_inputs($iss_path, $record->{frozen_script}, $record->{payload}, $iscc, @art);
             die "Script changed during staging.\n" unless $record->{inputs}{$iss_path} eq $record->{script_hash}
@@ -7747,12 +8190,20 @@ sub load_iss_file {
         my $text = $self->_read_text_file($path);
 
         if ($text ne '') {
+            my $art = $self->_iss_artwork_import($text, $path);
+            unless (defined $art) {
+                $dlg->Destroy;
+                return;
+            }
+            my $hash = App::Martha::InputKeys::bytes_hash($text);
+            my $managed = $hash eq ($self->{_generated_iss_hash} // '')
+                || $hash eq ($self->{_iss_managed_disk_hash} // '');
             $self->{_review_installer_preview} = 0;
-            delete $self->{_generated_iss_hash};
+            $self->{_generated_iss_hash} = $managed ? $hash : '';
             $self->{_iss_disk_hash} = _output_digest($path);
-            delete $self->{_iss_managed_disk_hash};
+            $self->{_iss_managed_disk_hash} = $managed ? $hash : '';
             $self->_set_preview_text($text);
-            $self->_load_iss_into_form($text, $path);
+            $self->_load_iss_into_form($text, $path, $art);
             $self->_append_io("[iss] Loaded: $path\n");
 
             _message_box(
@@ -8062,6 +8513,7 @@ sub _reset_project {
     $self->{iss_output_base}->SetValue('myprog-setup')
         if $self->{iss_output_base};
     $self->{"art_$_"}->ChangeValue('') for @branding_fields;
+    $self->{_branding_conversions} = {};
     $self->{iss_install_scope}->SetSelection(0)
         if $self->{iss_install_scope};
     $self->{iss_chk_desktop_icon}->SetValue(1)
