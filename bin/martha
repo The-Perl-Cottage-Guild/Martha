@@ -244,7 +244,7 @@ sub new {
     $self->{package_actions} = Wx::BoxSizer->new(wxVERTICAL);
     $self->{general_config_sizer}->Add($self->{package_actions}, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
 
-    $self->{package_test_source} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Test Source");
+    $self->{package_test_source} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Run Perl Source");
     $self->{package_actions}->Add($self->{package_test_source}, 0, 0, 0);
 
     $self->{package_build} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Build EXE");
@@ -253,7 +253,7 @@ sub new {
     $self->{package_test_exe} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Run EXE");
     $self->{package_actions}->Add($self->{package_test_exe}, 0, wxLEFT, 6);
 
-    $self->{package_zip} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Create Portable ZIP");
+    $self->{package_zip} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Create ZIP");
     $self->{package_actions}->Add($self->{package_zip}, 0, wxLEFT, 6);
 
     $self->{package_installer} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Build Installer");
@@ -843,7 +843,7 @@ sub _rose_window {
 }
 
 sub _message_box {
-    my ($message, $title, $style, $parent, $yes, $no) = @_;
+    my ($message, $title, $style, $parent, $yes, $no, $remember) = @_;
     my $frame = $parent;
     $frame = $frame->GetParent while $frame && !$frame->isa('MyFrame');
     my %origin = _diagnostic_origin(1);
@@ -853,11 +853,18 @@ sub _message_box {
     my $label = Wx::StaticText->new($dialog, wxID_ANY, $message);
     $label->Wrap(560);
     $layout->Add($label, 0, wxALL | wxEXPAND, 14);
+    my $checkbox;
+    if ($remember) {
+        $checkbox = Wx::CheckBox->new($dialog, wxID_ANY, 'Always overwrite generated Makefiles');
+        $checkbox->SetValue(0);
+        $layout->Add($checkbox, 0, wxLEFT | wxRIGHT | wxBOTTOM, 14);
+    }
     my $buttons = $style & (wxOK | wxYES_NO | wxCANCEL);
     $layout->Add($dialog->CreateButtonSizer($buttons || wxOK), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);
     $dialog->FindWindow(wxID_YES)->SetLabel($yes) if defined $yes;
     $dialog->FindWindow(wxID_NO)->SetLabel($no) if defined $no;
+    $dialog->Fit;
     # Use the actual controls so custom Save, Discard and Cancel actions
     # return their own dialog result on Windows.
     if ($buttons & wxYES_NO) {
@@ -871,6 +878,7 @@ sub _message_box {
         $no->SetDefault if $no;
     }
     my $result = $dialog->ShowModal;
+    $$remember = $result == wxID_YES && $checkbox->GetValue ? 1 : 0 if $remember;
     $dialog->Destroy;
     my %labels = (wxID_OK() => 'OK', wxID_YES() => ($yes // 'Yes'), wxID_NO() => ($no // 'No'));
     $frame->_diagnostic('Dialog closed', %origin, title => $title, response => ($labels{$result} // 'Cancel')) if $frame;
@@ -1019,12 +1027,13 @@ sub _add_packaging_dashboard {
             system(1, $explorer, $dir) > 0 or die "Could not open $dir.\n";
         });
     });
-    my $through = $self->{package_build_through} = Wx::Button->new($tab, wxID_ANY, 'Build Through Installer');
+    $self->{package_test_source}->SetLabel('Run Perl Source');
+    $self->{package_zip}->SetLabel('Create ZIP');
+    my $through = $self->{package_build_through} = Wx::Button->new($tab, wxID_ANY, 'Package App');
     $through->SetToolTip('Check dependencies, find DLLs, build the EXE, and compile the reviewed installer.');
     Wx::Event::EVT_BUTTON($self, $through, sub {
         $self->_run_dashboard_action('build', sub {
-            die "Complete the individual packaging stages before building through the installer.\n"
-                unless $self->_packaging_workflow_ready;
+            die "Select an existing Perl entry script.\n" unless -f $self->{perl_script_path}->GetValue;
             $self->{_build_through_installer} = 1;
             $self->_scan_project('build');
         });
@@ -1086,9 +1095,10 @@ sub _packaging_stage_keys {
         qw(perl perlVersion wxVersion wxWidgetsVersion pdlVersion architecture)
     } : {};
     $runtime->{perl} = _packaging_path_key($runtime->{perl}) if defined $runtime->{perl};
+    my $digest = eval { $self->_packaging_source_digest } // '';
     my $source = Digest::SHA::sha256_hex($json->encode([
         $self->_active_environment_key, _packaging_path_key($self->{perl_script_path}->GetValue),
-        $self->{_environment_requirements} // {}, $runtime,
+        $self->{_environment_requirements} // {}, $runtime, $digest,
     ]));
     my $make = $self->_current_makefile_text;
     my $build = Digest::SHA::sha256_hex($json->encode([
@@ -1104,8 +1114,10 @@ sub _packaging_stage_keys {
     my @compiler_stat = $compiler ? stat($compiler) : ();
     my $iss = $self->_iss_preview_text;
     my $iss_file = $self->{_iss_saved_path} // '';
+    my $exe = Digest::SHA::sha256_hex($json->encode([$build, _output_stamp($self->_built_exe_path)]));
+    my $zip = Digest::SHA::sha256_hex($json->encode([$exe, $self->{iss_app_version}->GetValue]));
     my $installer = Digest::SHA::sha256_hex($json->encode([
-        $build, _packaging_path_key($compiler), @compiler_stat[7, 9], _normalized_build_text($iss),
+        $exe, _packaging_path_key($compiler), @compiler_stat[7, 9], _normalized_build_text($iss),
         map({ $self->{$_}->GetValue } qw(iss_app_name iss_app_version iss_appid iss_app_publisher
             iss_output_base iss_chk_desktop_icon iss_chk_launch iss_chk_kill_running)),
         $self->{iss_install_scope}->GetSelection,
@@ -1113,29 +1125,24 @@ sub _packaging_stage_keys {
             $self->_branding_effective_asset('setup_icon'))),
         $iss_file && -f $iss_file ? _normalized_build_text($self->_read_text_file($iss_file)) : '',
     ]));
-    return { source => $source, build => $build, exe => $build, installer => $installer, install => $installer };
+    my $install = Digest::SHA::sha256_hex($json->encode([
+        $installer, _output_stamp($self->{_iss_last_installer_path} // '')]));
+    return { source => $source, build => $build, exe => $exe, zip => $zip,
+        installer => $installer, install => $install };
 }
 
-sub _packaging_workflow_ready {
-    my ($self, $keys) = @_;
-    return 0 unless -f $self->{perl_script_path}->GetValue
-        && -f ($self->{_makefile_saved_path} // '') && -f ($self->{_iss_saved_path} // '')
-        && !$self->{_review_installer_preview};
-    $keys //= $self->_packaging_stage_keys;
-    for my $stage (qw(source build exe installer install)) {
-        return 0 unless ($self->{_packaging_checks}{$stage} // '') eq $keys->{$stage};
-    }
-    return 1;
-}
 
 sub _packaging_stage_started {
     my ($self, $stage, $message) = @_;
     $self->{_packaging_active} = $stage;
     $self->{_packaging_started} = time;
     $self->{_packaging_phase} = $message;
-    $self->{_packaging_start_key} = $stage eq 'zip' ? undef : $self->_packaging_stage_keys->{$stage};
+    $self->{_packaging_start_key} = $self->_packaging_stage_keys->{$stage};
+    delete $self->{_packaging_results}{$stage};
+    $self->_diagnostic('Packaging stage started', stage => $stage, key => $self->{_packaging_start_key},
+        mode => $self->{_build_mode}, environment => $self->_active_environment_key);
     $self->_set_build_activity($message);
-    $self->_refresh_packaging_dashboard;
+    $self->_refresh_run_makefile_button_state;
 }
 
 sub _packaging_stage_finished {
@@ -1151,8 +1158,11 @@ sub _packaging_stage_finished {
     }
     $self->{_packaging_results}{$stage} = $exit ? 'Failed'
         : $changed ? 'Settings changed' : 'Complete';
+    $self->_diagnostic('Packaging stage finished', stage => $stage, exit_code => $exit,
+        current_key => $keys->{$stage}, changed => $changed ? 1 : 0,
+        mode => $self->{_build_mode}, environment => $self->_active_environment_key);
     $self->SetStatusText($message) if defined $message;
-    $self->_refresh_packaging_dashboard;
+    $self->_refresh_run_makefile_button_state;
 }
 
 sub _run_dashboard_action {
@@ -1178,54 +1188,64 @@ sub _refresh_packaging_dashboard {
     my $busy = $active || $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     my $source = -f $self->{perl_script_path}->GetValue;
     my $keys = $self->_packaging_stage_keys;
-    my $ready = $self->_packaging_workflow_ready($keys);
-    my $built = !$busy && $source && $self->_has_current_build;
-    my $compiled = $built && ($self->{_compiled_package} // '') eq $keys->{installer}
-        && -f ($self->{_iss_last_installer_path} // '');
-    my %enabled = (source => $source, build => $source, exe => $built, zip => $built,
+    my ($built, $reason) = $self->_build_validity;
+    my $compiled = $built && !$self->{_review_installer_preview} && ($self->{_compiled_package} // '') eq $keys->{installer}
+        && $self->{_installer_stamp} && $self->{_installer_stamp} eq _output_stamp($self->{_iss_last_installer_path} // '');
+    my $zipped = $built && $self->{_zip_stamp}
+        && $self->{_zip_stamp} eq _output_stamp($self->{_zip_path} // '');
+    my %enabled = (source => $source, build => $source, exe => $source, zip => $built,
         installer => $built, install => $compiled);
+    my %valid = (source => $source, build => $built, exe => $built, zip => $zipped,
+        installer => $compiled, install => $compiled);
     my %colors = (working => [16, 112, 54], passed => [16, 112, 54], stale => [145, 88, 5],
         failed => [162, 35, 35], waiting => [92, 92, 92]);
-
     for my $stage (sort keys %$controls) {
         my ($button, $label) = @{$controls->{$stage}};
-        $button->Enable(!$busy && $enabled{$stage} ? 1 : 0);
+        my $enabled = !$busy && $enabled{$stage} ? 1 : 0;
+        $button->Enable($enabled);
         my $check = $self->{_packaging_checks}{$stage} // '';
         my $result = $self->{_packaging_results}{$stage} // '';
+        my $verified = $valid{$stage} && ($stage eq 'build' || ($check && $check eq $keys->{$stage}));
         my ($state, $text) = ('waiting', $enabled{$stage} ? 'Ready' : 'Waiting');
         if ($stage eq $active) {
             ($state, $text) = ('working', 'Working');
-        } elsif ($result eq 'Failed') {
+        } elsif (!$source) {
+            ($state, $text) = ('waiting', 'Waiting');
+        } elsif ($result eq 'Failed' && (!$check || $check eq $keys->{$stage})) {
             ($state, $text) = ('failed', 'Failed. See Output.');
-        } elsif ($result eq 'Settings changed' || ($check && $check ne ($keys->{$stage} // ''))) {
-            ($state, $text) = ('stale', 'Needs review');
-        } elsif (!$busy && $result eq 'Complete'
-                && (($stage =~ /\A(?:build|exe|zip)\z/ && !$built)
-                    || ($stage =~ /\A(?:installer|install)\z/ && !$compiled))) {
-            ($state, $text) = ('stale', 'Rebuild required');
-        } elsif ($check || $result eq 'Complete') {
-            ($state, $text) = ('passed', $result || 'Verified');
+        } elsif ($verified) {
+            ($state, $text) = ('passed', $result eq 'Complete' && $check eq $keys->{$stage} ? 'Complete' : 'Up to date');
+        } elsif ($stage eq 'build' || $stage eq 'exe') {
+            if (!$built) {
+                ($state, $text) = ($reason eq 'Build required' ? 'waiting' : 'stale',
+                    $stage eq 'build' && $reason eq 'Build required' ? 'Ready to build' : $reason);
+            }
+        } elsif ($check || $result eq 'Complete' || $result eq 'Settings changed') {
+            ($state, $text) = ('stale', !$built && $stage ne 'source' ? 'Rebuild required' : 'Needs review');
         }
         my $dot = $state eq 'working' && time % 2 ? "\N{U+25CB}" : "\N{U+25CF}";
         my $message = "$dot $text";
-        if ($label->GetLabel ne $message) {
+        if ($label->GetLabel ne $message || ($self->{_dashboard_enabled}{$stage} // -1) != $enabled) {
             $label->SetForegroundColour(Wx::Colour->new(@{$colors{$state}}));
             $label->SetLabel($message);
+            $label->SetToolTip($text);
+            $self->{_dashboard_enabled}{$stage} = $enabled;
+            $self->_diagnostic('Dashboard state changed', stage => $stage, status => $text,
+                enabled => $enabled, mode => $self->{_build_mode}, environment => $self->_active_environment_key,
+                build_reason => $reason, exe => $self->_built_exe_path);
         }
     }
 
-    $self->{package_build_through}->Enable(!$busy && $ready ? 1 : 0);
+    $self->{package_build_through}->Enable(!$busy && $source ? 1 : 0);
     $self->{package_output_folder}->Enable(-d ($self->{_zip_folder} // '') || -d ($self->_configured_release_path // '') ? 1 : 0);
     my $summary = $active ? "$self->{_packaging_phase} (" . (time - $self->{_packaging_started}) . " s)"
-        : ($self->{_packaging_results}{build} // '') eq 'Failed' ? 'Build failed. See Output.'
-        : ($self->{_packaging_results}{installer} // '') eq 'Failed' ? 'Installer build failed. See Output.'
         : !$source ? 'Select a Perl source to start.'
-        : $ready ? 'Verified workflow. Ready to build through installer.'
-        : !$built ? 'Test the source, then build and test the EXE.'
-        : !$compiled ? 'Build the installer after testing the EXE.'
-        : 'Test the installer to finish setup.';
+        : !$built ? 'Build the EXE or choose Package App.'
+        : !$compiled ? 'Run the EXE, build the installer or choose Package App.'
+        : 'Installer available. Test it when ready.';
     $summary .= " $self->{_disk_warning}" if $self->{_disk_warning};
     $self->{packaging_summary}->SetLabel($summary) if $self->{packaging_summary}->GetLabel ne $summary;
+    $self->_set_makefile_button_enabled('button_5', !$busy && $source ? 1 : 0);
 }
 
 sub _label_button_icon {
@@ -1508,14 +1528,14 @@ sub _playable_project_exe {
 sub _refresh_play_button {
     my ($self) = @_;
     my $button = $self->{project_play} or return;
-    my $enabled = !$self->{_build_in_progress} &&
+    my $enabled = !$self->{_build_in_progress} && !$self->{_packaging_active} && !$self->{_installer_build_in_progress} &&
         (-f _trim($self->{perl_script_path}->GetValue) || $self->_playable_project_exe()) ? 1 : 0;
     $button->Enable($enabled) if $button->IsEnabled != $enabled;
 }
 
 sub _play_project {
     my ($self) = @_;
-    return if $self->{_build_in_progress};
+    return if $self->{_build_in_progress} || $self->{_packaging_active} || $self->{_installer_build_in_progress};
     my $exe = $self->_playable_project_exe();
     my $has_source = -f _trim($self->{perl_script_path}->GetValue);
     return $self->_launch_project_exe($exe) if $exe && ($self->_has_current_build() || !$has_source);
@@ -1531,7 +1551,10 @@ sub _play_project {
         my $answer = _message_box(
             "This EXE is from an earlier build or the project has changed.\n\n$exe\n\nWhat would you like to run?",
             'Play', wxYES_NO | wxCANCEL | wxNO_DEFAULT, $self, 'Run EXE', 'Run Source');
-        return $self->_launch_project_exe($exe) if $answer == wxYES;
+        if ($answer == wxYES) {
+            $self->{_running_previous_exe} = 1;
+            return $self->_launch_project_exe($exe);
+        }
         return unless $answer == wxNO;
     } else {
         return unless _message_box('No usable Windows executable was found. Run the Perl source instead?',
@@ -1577,7 +1600,9 @@ sub _build_project_exe {
         makefile => $self->{_makefile_saved_path}, environment => $self->_active_environment_key);
     die "A build is already running.\n" if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     die "Select an existing Perl entry script.\n" unless -f $self->{perl_script_path}->GetValue;
-    if (!$self->{_scan_failed} || $self->{_pending_makefile}) {
+    my $record = $self->{_mode_artifacts}{$self->{_build_mode} // 'release'}{build} // {};
+    my $configuration_changed = $record->{configuration} && $record->{configuration} ne $self->_build_configuration_digest;
+    if ((!$configuration_changed && !$self->{_scan_failed} && -f ($self->{_makefile_saved_path} // '')) || $self->{_pending_makefile}) {
         my $text = $self->{_pending_makefile} || $self->_current_makefile_text();
         my ($snapshot) = $text =~ /^# Martha source digest: ([a-f0-9]{64})\r?$/m;
         if (defined $snapshot && $snapshot ne $self->_packaging_source_digest()) {
@@ -1672,6 +1697,8 @@ sub _record_portable_zip {
         $self->{_zip_exports}{lc $stem} = $number if $number > ($self->{_zip_exports}{lc $stem} // 0);
     }
     $self->{_zip_folder} = File::Basename::dirname($path);
+    $self->{_zip_path} = $path;
+    $self->{_zip_stamp} = _output_stamp($path);
     $self->_append_io("[zip] $path\n");
 }
 
@@ -1706,6 +1733,7 @@ sub _export_portable_zip {
     }
     _write_portable_zip($exe, $filename, $path);
     $self->_record_portable_zip($path, $stem);
+    $self->{_packaging_checks}{zip} = $self->_packaging_stage_keys->{zip};
 }
 
 sub _write_portable_zip {
@@ -2059,7 +2087,7 @@ sub _reset_run_exe_state {
 
     $self->{_makefile_has_run}    = 0;
     $self->{_last_make_exit_code} = undef;
-    delete @{$self}{qw(_built_inputs _built_stamp _built_recipe)};
+    delete @{$self}{qw(_built_inputs _built_stamp _built_recipe _built_configuration _built_hash)};
     $self->_set_run_exe_button_state(0);
 }
 
@@ -2071,14 +2099,57 @@ sub _mark_makefile_run_complete {
     $self->_set_run_exe_button_state($self->{_makefile_has_run});
 }
 
+sub _build_configuration_digest {
+    my ($self) = @_;
+    require Digest::SHA;
+    my $profiles = eval { _local_profiles() } // [];
+    my ($profile) = grep { $_->{id} eq ($self->{_local_environment_id} // '') } @$profiles;
+    my @assets = ($self->_branding_effective_asset('app_icon'), @{$self->{_always_include} // []});
+    my $runtime = $self->{_dashboard_runtime}{$self->_active_environment_key} // {};
+    my $data = [
+        $self->_makefile_inputs, $self->{_environment_requirements} // {},
+        [map { $runtime->{$_} // '' } qw(perl perlVersion wxVersion wxWidgetsVersion pdlVersion architecture)],
+        map({ $self->{$_} // [] } qw(_package_choices _force_modules _resources)),
+        ($profile ? $profile->{dlls} : []),
+        [map { [_packaging_path_key($_), _output_stamp($_)] } @assets],
+    ];
+    return Digest::SHA::sha256_hex(JSON::PP->new->ascii->canonical->encode($data));
+}
+
+sub _build_validity {
+    my ($self, $check_bytes) = @_;
+    my $mode = $self->{_build_mode} // 'release';
+    my $record = $self->{_mode_artifacts}{$mode}{build} // {};
+    my $path = $self->_built_exe_path;
+    return (0, 'Build required') unless keys(%$record) || $self->{_built_inputs};
+    return (0, 'Perl unavailable') unless $self->{_dashboard_runtime}{$self->_active_environment_key};
+    return (0, 'EXE missing') unless -f $path;
+    my $expected = $mode eq 'console' ? 3 : 2;
+    my $subsystem = _pe_subsystem($path);
+    return (0, 'Wrong console mode') unless defined($subsystem) && $subsystem == $expected;
+    my $stamp = $self->{_built_stamp} // $record->{stamp} // '';
+    my $hash = $self->{_built_hash} // $record->{hash} // '';
+    return (0, 'EXE changed') if $check_bytes && $hash && $hash ne _output_digest($path);
+    my $previous = $record && ($record->{exe} // '') eq _packaging_path_key($path)
+        && ($record->{environment} // '') eq $self->_active_environment_key
+        && $stamp && $stamp eq _output_stamp($path);
+    return (0, 'EXE changed') unless $previous || ($self->{_built_stamp} && $stamp eq _output_stamp($path));
+    my $inputs = eval { $self->_packaging_source_digest };
+    return (0, 'Source changed', $previous) unless defined($inputs) && $inputs eq ($self->{_built_inputs} // $record->{inputs} // '');
+    return (0, 'Makefile changed', $previous) unless -f ($self->{_makefile_saved_path} // '')
+        && ($self->{_built_recipe} // $record->{recipe} // '') eq $self->_build_recipe_digest;
+    return (0, 'Makefile pending', $previous) if $self->{_pending_makefile}
+        && _makefile_recipe($self->{_pending_makefile}) ne _makefile_recipe($self->_current_makefile_text);
+    my $config = $self->{_built_configuration} // $record->{configuration} // '';
+    return (0, 'Settings changed', $previous) if ($config && $config ne $self->_build_configuration_digest)
+        || !$self->{_makefile_has_run} || $self->{_scan_failed};
+    return (1, 'Ready to run', $previous);
+}
+
 sub _has_current_build {
     my ($self) = @_;
-    return 0 unless $self->{_makefile_has_run} && $self->_playable_project_exe();
-    my $built = $self->{_built_inputs} or return 0;
-    return 0 if $self->{_built_stamp} && $self->{_built_stamp} ne _output_stamp($self->_built_exe_path);
-    return 0 if $self->{_built_recipe} && $self->{_built_recipe} ne $self->_build_recipe_digest;
-    my $current = eval { $self->_packaging_source_digest() };
-    return defined($current) && $built eq $current;
+    my ($valid) = $self->_build_validity(1);
+    return $valid && !$self->{_build_in_progress};
 }
 
 sub _mark_iss_compile_complete {
@@ -2101,8 +2172,8 @@ sub _show_makefile_next_step {
         $text = -f _trim($self->{perl_script_path}->GetValue)
             ? 'Generate or load a Makefile to edit it. Generate first to enable Save.'
             : 'Choose a Perl source on Package Application, then generate or load a Makefile.';
-    } elsif ($self->{_makefile_has_run}) {
-        $text = 'Build succeeded. Run EXE is ready. Generate a new Makefile to enable Save again.';
+    } elsif (($self->_build_validity)[0]) {
+        $text = 'EXE is up to date. Run EXE is ready. Generate a new Makefile to enable Save again.';
     } elsif (defined($self->{_last_make_exit_code}) && $self->{_last_make_exit_code}) {
         $text = 'Build failed. Check the output and run the Makefile again to enable Run EXE.';
     } else {
@@ -2118,7 +2189,7 @@ sub _refresh_run_makefile_button_state {
     my ($self) = @_;
 
     my $saved = -f ($self->{_makefile_saved_path} // '');
-    my $idle = !$self->{_build_in_progress};
+    my $idle = !$self->{_build_in_progress} && !$self->{_packaging_active} && !$self->{_installer_build_in_progress};
     $self->_set_makefile_button_enabled($_, $idle) for qw(
         find_dlls_button shared_libraries_button resources_button review_dependencies_button
         force_modules_button button_3 load_makefile
@@ -2128,6 +2199,7 @@ sub _refresh_run_makefile_button_state {
     $self->_set_makefile_button_enabled('button_2', $idle && $saved && !$self->{_scan_failed} ? 1 : 0);
     $self->_show_makefile_next_step($saved, $idle);
     $self->_refresh_play_button();
+    $self->_refresh_packaging_dashboard;
 }
 
 sub _position_build_activity {
@@ -2180,6 +2252,7 @@ sub _drain_worker_queue {
                 my $operation = delete $self->{_scan_operation};
                 my $inputs = delete $self->{_scan_inputs};
                 if ($inputs ne $self->_makefile_inputs()) {
+                    $self->_invalidate_makefile unless $operation eq 'find';
                     $self->SetStatusText('Build settings changed during the scan. Scan again.');
                 } elsif ($msg->{exit_code}) {
                     delete $self->{_dll_report};
@@ -2202,7 +2275,9 @@ sub _drain_worker_queue {
                     }
                 }
                 if (!$self->{_build_in_progress}) {
-                    delete $self->{_build_through_installer};
+                    my $followup = delete $self->{_build_through_installer} || delete $self->{_build_and_run};
+                    delete $self->{_build_and_run};
+                    $self->_append_io("[dashboard] Packaging stopped before building.\n") if $followup;
                     $self->{_packaging_results}{build} = 'Failed' if $msg->{exit_code};
                 }
                 $self->_refresh_run_makefile_button_state();
@@ -2215,17 +2290,44 @@ sub _drain_worker_queue {
                 my $exit = $msg->{exit_code};
                 $self->_diagnostic('Makefile worker finished', exit_code => $exit, expected_exe => $msg->{exe},
                     source_digest => $msg->{source_digest}, exe_exists => $msg->{exe} && -f $msg->{exe} ? 1 : 0);
+                my $subsystem = _pe_subsystem($msg->{exe} // '');
+                my $expected_subsystem = ($self->{_build_mode} // '') eq 'console' ? 3 : 2;
+                my $current_inputs = eval { $self->_packaging_source_digest };
+                my $configuration = delete $self->{_build_start_configuration};
+                my $recipe = delete $self->{_build_start_recipe};
+                my $prior_valid = delete $self->{_build_start_previous_valid};
+                my $prior_stamp = delete $self->{_build_start_stamp};
+                my $prior_hash = delete $self->{_build_start_hash};
+                my $new_stamp = _output_stamp($msg->{exe} // '');
+                my $new_hash = _output_digest($msg->{exe} // '');
+                my $unchanged = !$prior_valid && $prior_stamp && $prior_stamp eq $new_stamp && $prior_hash eq $new_hash;
+                $self->_diagnostic('Validate built EXE', expected_subsystem => $expected_subsystem,
+                    actual_subsystem => $subsystem, mode => $self->{_build_mode}, exe => $msg->{exe},
+                    source_digest => $current_inputs, build_source_digest => $msg->{source_digest},
+                    previous_stamp => $prior_stamp, output_stamp => $new_stamp, output_sha256 => $new_hash,
+                    unchanged_output => $unchanged ? 1 : 0);
                 if (!$exit && (!$msg->{exe} || !-f $msg->{exe} || $msg->{exe} ne $self->_built_exe_path()
                         || $msg->{source} ne $self->{perl_script_path}->GetValue
-                        || $msg->{environment_id} ne $self->_active_environment_key())) {
+                        || $msg->{environment_id} ne $self->_active_environment_key()
+                        || !defined($subsystem) || $subsystem != $expected_subsystem || !$new_hash || $unchanged
+                        || !defined($current_inputs) || $current_inputs ne $msg->{source_digest}
+                        || ($configuration // '') ne $self->_build_configuration_digest
+                        || ($recipe // '') ne $self->_build_recipe_digest)) {
                     $self->_append_io("[makefile] The expected EXE is unavailable or build settings changed.\n");
                     $exit = 1;
                 }
                 $self->_append_io("\n[make done] exit_code=$exit\n");
                 unless ($exit) {
                     $self->{_built_inputs} = $msg->{source_digest};
-                    $self->{_built_stamp} = _output_stamp($msg->{exe});
-                    $self->{_built_recipe} = $self->_build_recipe_digest;
+                    $self->{_built_stamp} = $new_stamp;
+                    $self->{_built_hash} = $new_hash;
+                    $self->{_built_recipe} = $recipe;
+                    $self->{_built_configuration} = $configuration;
+                }
+                unless ($exit) {
+                    delete @{$self->{_packaging_checks}}{qw(exe zip installer install)};
+                    delete @{$self->{_packaging_results}}{qw(exe zip installer install)};
+                    delete @{$self}{qw(_compiled_package _installer_stamp _zip_path _zip_stamp)};
                 }
                 $self->_mark_makefile_run_complete($exit);
                 $self->_packaging_stage_finished('build', $exit,
@@ -2235,11 +2337,14 @@ sub _drain_worker_queue {
                     $self->_remember_mode_artifacts;
                 }
                 $self->_refresh_run_makefile_button_state();
+                if (delete $self->{_build_and_run}) {
+                    $self->run_exe_file unless $exit;
+                }
                 if ($self->{_build_through_installer} && ($exit || !$self->_has_current_build
-                        || !$self->_packaging_workflow_ready || !$self->compile_iss_file(undef, 1))) {
+                        || !$self->compile_iss_file(undef, 1))) {
                     delete $self->{_build_through_installer};
-                    $self->SetStatusText('Build through installer stopped. See Output.');
-                    $self->_append_io("[dashboard] Build through installer stopped. Review the Makefile, EXE or installer settings before retrying.\n");
+                    $self->SetStatusText('Package App stopped. See Output.');
+                    $self->_append_io("[dashboard] Package App stopped. Review the Makefile, EXE or installer settings before retrying.\n");
                 }
                 next;
             }
@@ -2252,8 +2357,15 @@ sub _drain_worker_queue {
             if (($msg->{type} // '') eq 'EXE_DONE') {
                 my $exit = $msg->{exit_code};
                 $self->_append_io("[exe done] exit_code=$exit\n");
+                my $previous = delete $self->{_running_previous_exe};
                 $self->_packaging_stage_finished('exe', $exit,
                     $exit ? "EXE exited with code $exit. See build output." : 'EXE test complete.');
+                if ($previous) {
+                    delete $self->{_packaging_checks}{exe};
+                    delete $self->{_packaging_results}{exe};
+                    $self->_append_io("[exe] Previous build run. Current build still requires review.\n");
+                    $self->_refresh_packaging_dashboard;
+                }
                 next;
             }
             if (($msg->{type} // '') eq 'SOURCE_DONE' || ($msg->{type} // '') eq 'INSTALLER_DONE') {
@@ -2281,6 +2393,7 @@ sub _drain_worker_queue {
                 if (!$exit) {
                     $self->{_iss_last_installer_path} = $msg->{installer_path};
                     $self->{_compiled_package} = $self->{_packaging_start_key};
+                    $self->{_installer_stamp} = _output_stamp($msg->{installer_path});
                     $self->_append_io("[iss] installer=$msg->{installer_path}\n");
                 }
                 $self->_packaging_stage_finished('installer', $exit,
@@ -3094,7 +3207,7 @@ sub _ensure_iss_path_for_save {
     return $path if $path;
 
     my $default_dir  = $self->{_installer_dir} || $self->{_proj_root} || '';
-    my $default_name = 'installer.iss';
+    my $default_name = ($self->{_build_mode} // '') eq 'console' ? 'installer-console.iss' : 'installer.iss';
 
     my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
@@ -3349,12 +3462,23 @@ sub _build_mode_settings {
 
 my @mode_artifact_fields = qw(makefile_saved_path generated_makefile pending_makefile scan_failed
     iss_saved_path review_installer_preview iss_last_installer_path iss_has_compiled
-    iss_last_compile_exit compiled_package);
+    iss_last_compile_exit compiled_package installer_stamp zip_path zip_stamp);
 
 sub _output_stamp {
     my ($path) = @_;
+    return '' unless defined($path) && length($path);
     my @info = stat $path;
     return @info ? join(':', @info[7, 9]) : '';
+}
+
+sub _output_digest {
+    my ($path) = @_;
+    return '' unless defined($path) && -f $path;
+    require Digest::SHA;
+    open my $file, '<:raw', $path or return '';
+    my $hash = eval { Digest::SHA->new(256)->addfile($file)->hexdigest } // '';
+    close $file;
+    return $hash;
 }
 
 sub _build_recipe_digest {
@@ -3377,7 +3501,8 @@ sub _remember_mode_artifacts {
         $record->{build} = {
             inputs => $self->{_built_inputs}, stamp => $self->{_built_stamp},
             recipe => $self->{_built_recipe}, exe => _packaging_path_key($self->_built_exe_path),
-            environment => $self->_active_environment_key,
+            environment => $self->_active_environment_key, configuration => $self->{_built_configuration},
+            hash => $self->{_built_hash},
         };
     } elsif ($previous) {
         $record->{build} = $previous;
@@ -3400,7 +3525,7 @@ sub _read_mode_artifacts {
         for my $kind (qw(checks results build)) {
             my $data = $state->{$kind};
             next unless ref($data) eq 'HASH';
-            my @keys = $kind eq 'build' ? qw(inputs stamp recipe exe environment) : qw(source build exe zip installer install);
+            my @keys = $kind eq 'build' ? qw(inputs stamp recipe exe environment configuration hash) : qw(source build exe zip installer install);
             $record->{$kind} = { map { ($_ => $data->{$_}) } grep { defined($data->{$_}) && !ref($data->{$_}) } @keys };
         }
     }
@@ -3414,36 +3539,22 @@ sub _restore_mode_build {
     return unless defined($subsystem) && $subsystem == (($self->{_build_mode} // '') eq 'console' ? 3 : 2);
     my $build = $record->{build};
     my $makefile = $self->{_makefile_saved_path} // '';
-    if (!$build) {
-        # Recover verified generated pairs from projects saved before mode
-        # receipts were introduced. A custom Makefile still needs a build.
-        my $text = -f $makefile ? $self->_read_text_file($makefile) : '';
-        my ($digest) = $text =~ /^# Martha source digest: ([a-f0-9]{64})\r?$/m;
-        return unless $digest && (stat($exe))[9] >= (stat($makefile))[9];
-        my ($perl) = $text =~ /^# Martha Perl: ([^\r\n]+)\r?$/m;
-        my ($pcdem) = $text =~ /^# PCDEM environment: ([^\r\n]+)\r?$/m;
-        my $env = eval { $self->_dependency_environment };
-        return unless $env && ($perl ? _packaging_path_key($perl) eq _packaging_path_key($env->{perl})
-            : defined($pcdem) && $pcdem eq ($env->{id} // ''));
-        my $vars = $self->_parse_makefile_vars($text);
-        return unless ($vars->{EXE} // '') eq $self->_configured_exe_name
-            && _packaging_path_key($self->_resolve_project_dir($vars->{DIST} // '')) eq
-                _packaging_path_key($self->_configured_dist_path);
-        $build = { inputs => $digest, stamp => _output_stamp($exe), recipe => $self->_build_recipe_digest,
-            exe => _packaging_path_key($exe), environment => $self->_active_environment_key };
-    }
+    return unless $build && $self->{_dashboard_runtime}{$self->_active_environment_key};
     my $inputs = eval { $self->_packaging_source_digest };
     return unless defined($inputs) && $inputs eq ($build->{inputs} // '')
         && -f $makefile && ($build->{recipe} // '') eq $self->_build_recipe_digest
         && ($build->{exe} // '') eq _packaging_path_key($exe)
         && ($build->{stamp} // '') eq _output_stamp($exe)
-        && ($build->{environment} // '') eq $self->_active_environment_key;
+        && (!$build->{hash} || $build->{hash} eq _output_digest($exe))
+        && ($build->{environment} // '') eq $self->_active_environment_key
+        && (!$build->{configuration} || $build->{configuration} eq $self->_build_configuration_digest);
     $self->{_built_inputs} = $inputs;
     $self->{_built_stamp} = $build->{stamp};
+    $self->{_built_hash} = $build->{hash} || _output_digest($exe);
     $self->{_built_recipe} = $build->{recipe};
+    $self->{_built_configuration} = $self->_build_configuration_digest;
     $self->{_scan_failed} = 0;
     $self->_mark_makefile_run_complete(0);
-    $self->{_packaging_results}{build} //= 'Complete';
     $self->_diagnostic('Build retained for startup behavior', mode => $self->{_build_mode}, exe => $exe,
         makefile => $makefile, source_digest => $inputs, subsystem => $subsystem);
     return 1;
@@ -3468,7 +3579,7 @@ sub _switch_build_mode {
     my $artifacts = $self->{_mode_artifacts}{$mode} // {};
     $self->{_build_mode} = $mode;
     $self->{_packaging_checks} = { %{$artifacts->{checks} // {}} };
-    $self->{_packaging_results} = { %{$artifacts->{results} // {}} };
+    $self->{_packaging_results} = {};
     for my $field (@mode_artifact_fields) {
         $self->{"_$field"} = $artifacts->{$field};
     }
@@ -3501,6 +3612,7 @@ sub _switch_build_mode {
         restored_build => $restored ? 1 : 0, exe => $self->_built_exe_path, makefile => $self->{_makefile_saved_path});
     $self->_append_io("[build] Start up Behavior: $message\n");
     $self->_refresh_run_makefile_button_state();
+    $self->_refresh_packaging_dashboard;
 }
 
 sub _project_state_hash {
@@ -3569,12 +3681,12 @@ sub _apply_project_state {
     $data ||= {};
     require App::Martha::Provenance;
     $self->{_provenance} = App::Martha::Provenance::read_saved($data->{dependency_provenance});
-    delete @{$self}{qw(_packaging_checks _packaging_results _compiled_package _disk_warning)};
+    delete @{$self}{qw(_packaging_checks _packaging_results _compiled_package _disk_warning _installer_stamp _zip_path _zip_stamp)};
     if (ref($data->{packaging_checks}) eq 'HASH') {
         $self->{_packaging_checks} = {
             map { ($_ => $data->{packaging_checks}{$_}) }
             grep { ($data->{packaging_checks}{$_} // '') =~ /\A[a-f0-9]{64}\z/ }
-            qw(source build exe installer install)
+            qw(source build exe zip installer install)
         };
     }
     require App::Martha::Profiles;
@@ -3725,10 +3837,14 @@ sub _apply_project_state {
         if ($self->_restore_mode_build($active) && -f ($active->{iss_last_installer_path} // '')) {
             $self->{_iss_last_installer_path} = $active->{iss_last_installer_path};
             $self->{_compiled_package} = $active->{compiled_package};
+            $self->{_installer_stamp} = $active->{installer_stamp};
         }
+        $self->{_zip_path} = $active->{zip_path};
+        $self->{_zip_stamp} = $active->{zip_stamp};
     }
 
     $self->_refresh_run_makefile_button_state();
+    $self->_refresh_packaging_dashboard;
 
     my $tab = $data->{selected_tab};
 
@@ -5362,13 +5478,32 @@ sub run_exe_file {
     # wxGlade: MyFrame::run_exe_file <event_handler>
     # end wxGlade
 
-    if (!$self->_has_current_build()) {
-        _message_box(
-            "Build the current EXE before testing it. Play can open an earlier build.",
-            "Run EXE",
-            wxOK | wxICON_INFORMATION,
-            $self
-        );
+    return if $self->{_packaging_active} || $self->{_build_in_progress} || $self->{_installer_build_in_progress};
+    my ($valid, $reason, $previous) = $self->_build_validity(1);
+    $self->_diagnostic('Run EXE validation', valid => $valid ? 1 : 0, reason => $reason,
+        previous_verified => $previous ? 1 : 0, mode => $self->{_build_mode}, exe => $self->_built_exe_path);
+    if (!$valid) {
+        return unless -f $self->{perl_script_path}->GetValue;
+        my $answer = $previous
+            ? _message_box("$reason. Build a current executable or run the previous verified EXE for this mode?",
+                'Run EXE', wxYES_NO | wxCANCEL | wxICON_QUESTION, $self, 'Build and Run', 'Run Previous EXE')
+            : _message_box("$reason. Build and run the executable?",
+                'Run EXE', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self, 'Build and Run', 'Cancel');
+        if ($answer == wxYES) {
+            $self->{_build_and_run} = 1;
+            my $started = eval { $self->_build_project_exe };
+            unless ($started) {
+                delete $self->{_build_and_run};
+                if ($@) {
+                    $self->_append_io($@);
+                    _message_box($@, 'Build and Run', wxOK | wxICON_ERROR, $self);
+                }
+            }
+        } elsif ($previous && $answer == wxNO) {
+            # Running an earlier binary does not verify the current build.
+            $self->{_running_previous_exe} = 1;
+            $self->_launch_project_exe($self->_built_exe_path);
+        }
         return;
     }
 
@@ -5624,6 +5759,13 @@ sub _save_generated_makefile {
                 || _makefile_recipe($existing) eq _makefile_recipe($generated)) {
             return $self->_accept_generated_makefile($suggested);
         }
+        my $owned = $existing =~ /^# Generated by Martha /m && $generated =~ /^# Generated by Martha /m;
+        my $always = $owned && _preferences_config()->Read('AlwaysOverwriteMakefiles', '0') eq '1';
+        if ($always) {
+            $self->_diagnostic('Overwrite generated Makefile by preference', path => $suggested);
+            return $self->_accept_generated_makefile($suggested);
+        }
+        my $remember = 0;
         my @before = split /\n/, _makefile_recipe($existing);
         my @after = split /\n/, _makefile_recipe($generated);
         my $line = 0;
@@ -5634,9 +5776,19 @@ sub _save_generated_makefile {
         my $choice = _message_box(
             "The generated Makefile differs from the saved file.\n$suggested\n\n$difference",
             'Review Makefile Changes', wxYES_NO | wxCANCEL | wxNO_DEFAULT | wxICON_QUESTION,
-            $self, 'Overwrite', 'Save As');
+            $self, 'Overwrite', 'Save As', $owned ? \$remember : undef);
         return unless $choice == wxYES || $choice == wxNO;
-        return $self->_accept_generated_makefile($suggested) if $choice == wxYES;
+        if ($choice == wxYES) {
+            my $saved = $self->_accept_generated_makefile($suggested);
+            if ($saved && $remember) {
+                my $config = _preferences_config();
+                $config->Write('AlwaysOverwriteMakefiles', '1');
+                $self->_diagnostic('Remember generated Makefile overwrite preference', path => $suggested);
+                _message_box('Could not save the overwrite preference.', 'Preferences', wxOK | wxICON_ERROR, $self)
+                    unless $config->Flush;
+            }
+            return $saved;
+        }
     }
 
     my $dlg = _rose_window(Wx::FileDialog->new(
@@ -5669,7 +5821,11 @@ sub _accept_generated_makefile {
     $self->{_generated_makefile} = $makefile;
     $self->{_pending_makefile} = '';
     $self->{_scan_failed} = 0;
-    $self->_reset_run_exe_state();
+    $self->_reset_run_exe_state() unless $identical && $self->_has_current_build;
+    if ($identical && !$self->{_makefile_has_run}) {
+        my $record = $self->{_mode_artifacts}{$self->{_build_mode} // 'release'} // {};
+        $self->_restore_mode_build($record);
+    }
     $self->_append_io("[makefile] " . ($identical ? "Already up to date: " : "Saved: ") . "$path\n");
     $self->_refresh_run_makefile_button_state();
     return 1;
@@ -5702,7 +5858,7 @@ sub run_makefile_file {
     }
 
     delete $self->{_standalone_environment};
-    my $makefile_text = $self->_current_makefile_text();
+    my $makefile_text = -f $makefile_path ? $self->_current_makefile_text() : '';
     if (!$makefile_text) {
         _message_box(
             "The saved Makefile is missing or empty.",
@@ -5766,6 +5922,9 @@ sub run_makefile_file {
     $self->_warn_about_disk_space('Build EXE', _packaging_temp_locations(),
         ['EXE output', $self->_configured_dist_path])
         unless $self->{_scan_operation} || $self->{_build_through_installer};
+    $self->{_build_start_previous_valid} = $self->_has_current_build ? 1 : 0;
+    $self->{_build_start_stamp} = _output_stamp($self->_built_exe_path);
+    $self->{_build_start_hash} = _output_digest($self->_built_exe_path);
     $self->_set_makefile_button_enabled('button_2', 0);
     $self->_reset_run_exe_state();
     $self->{_build_in_progress} = 1;
@@ -5777,6 +5936,8 @@ sub run_makefile_file {
 
     my $q = $self->{_q};
 
+    $self->{_build_start_configuration} = $self->_build_configuration_digest;
+    $self->{_build_start_recipe} = $self->_build_recipe_digest;
     $self->_start_build_worker('Run Makefile', 'MAKE_DONE', sub {
         my ($dir, $qref, $env, $makefile, $make_arg, $exe, $source, $environment_id, $source_digest, $verbose) = @_;
 
@@ -6072,7 +6233,9 @@ sub _scan_project {
         }
         $icon_command = "\t$command\n";
     }
-    $self->_invalidate_makefile() unless $find_only;
+    # Keep a valid saved build while generating a candidate recipe. The save
+    # step will decide whether its recipe or inputs changed.
+    $self->{_pending_makefile} = '' unless $find_only;
     my $scan_dir = eval { File::Temp::tempdir('martha-scan-XXXXXX', TMPDIR => 1, CLEANUP => 0) };
     return $fail->("Cannot create a temporary scan directory: $@") unless $scan_dir;
     $self->{_scan_dir} = $scan_dir;
@@ -6741,8 +6904,14 @@ sub compile_iss_file {
         return;
     }
 
-    return if $self->{_installer_build_in_progress};
+    return if $self->{_installer_build_in_progress} || $self->{_packaging_active} || $self->{_build_in_progress};
+    if ($dashboard && !$self->_has_current_build) {
+        _message_box('Build the current EXE before compiling an installer.', 'Build Installer',
+            wxOK | wxICON_INFORMATION, $self);
+        return;
+    }
     if ($self->{_review_installer_preview}) {
+        $self->{notebook_1}->SetSelection(TAB_INNO) if $dashboard;
         _message_box('The project location, Perl, or build configuration changed. Generate a fresh installer script, or load your reviewed script.',
             'Compile .iss', wxOK | wxICON_INFORMATION, $self);
         return;
@@ -6776,6 +6945,17 @@ sub compile_iss_file {
         return;
     }
 
+    if ($dashboard) {
+        my ($payload) = $text =~ /^\s*Source:\s*"([^"]+)"\s*;\s*DestDir:\s*"\{app\}"/mi;
+        if (defined($payload) && $payload =~ /[.]exe\z/i
+                && File::Spec->file_name_is_absolute($payload)
+                && _packaging_path_key($payload) ne _packaging_path_key($self->_built_exe_path)) {
+            $self->{notebook_1}->SetSelection(TAB_INNO);
+            _message_box('The installer points to a different executable. Review the Inno Setup script.',
+                'Build Installer', wxOK | wxICON_WARNING, $self);
+            return;
+        }
+    }
     my ($preview_version) = $text =~ /^\s*#define\s+MyAppVersion\s+"([^"]*)"/mi;
     ($preview_version) = $text =~ /^\s*AppVersion\s*=\s*"?([0-9][^"\r\n;]*)/mi
         unless defined $preview_version;
@@ -6819,10 +6999,6 @@ sub compile_iss_file {
     my $disk = -f $iss_path ? _normalized_build_text($self->_read_text_file($iss_path)) : '';
     my $preview = _normalized_build_text($self->_iss_preview_text());
     if ($disk ne $preview && -f $iss_path) {
-        if ($self->{_build_through_installer}) {
-            $self->_append_io("[iss] The saved script changed. Review it on Inno Setup before building.\n");
-            return;
-        }
         return unless _message_box(
             "The installer preview differs from the saved script. Replace the saved script and compile?\n$iss_path",
             'Review Installer Changes', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self,
@@ -6954,6 +7130,13 @@ sub run_app_installer {
 
     $self->_sync_derived_fields();
 
+    if ($dashboard && (!$self->_has_current_build
+            || ($self->{_compiled_package} // '') ne $self->_packaging_stage_keys->{installer}
+            || !$self->{_installer_stamp} || $self->{_installer_stamp} ne _output_stamp($self->{_iss_last_installer_path} // ''))) {
+        _message_box('Build the current installer before testing it.', 'Test Installer',
+            wxOK | wxICON_INFORMATION, $self);
+        return;
+    }
     my $installer = $dashboard ? $self->{_iss_last_installer_path} : $self->_installer_exe_path();
     $installer ||= _trim($self->{_iss_last_installer_path});
 
@@ -7164,7 +7347,7 @@ sub start_new_project {
 sub _reset_project {
     my ($self) = @_;
     delete @{$self}{qw(_provenance _mode_artifacts _zip_exports _zip_folder)};
-    delete @{$self}{qw(_packaging_checks _packaging_results _compiled_package _disk_warning)};
+    delete @{$self}{qw(_packaging_checks _packaging_results _compiled_package _disk_warning _installer_stamp _zip_path _zip_stamp)};
     $self->_finish_import_draft();
     $self->{perl_script_path}->ChangeValue('') if $self->{perl_script_path};
     $self->_replace_output();
@@ -7515,6 +7698,9 @@ sub show_preferences {
         $editor->SetSelection($index) if $editors[$index][0] eq $current;
     }
     $layout->Add($editor, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
+    my $overwrite = Wx::CheckBox->new($dialog, wxID_ANY, 'Always overwrite generated Makefiles');
+    $overwrite->SetValue($config->Read('AlwaysOverwriteMakefiles', '0') eq '1');
+    $layout->Add($overwrite, 0, wxALL, 8);
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);
     while ($dialog->ShowModal == wxID_OK) {
@@ -7543,6 +7729,7 @@ sub show_preferences {
         $config->Write('ProjectsFolder', $projects);
         $config->Write('ISCC', $compiler);
         $config->Write('Publisher', $publisher);
+        $config->Write('AlwaysOverwriteMakefiles', $overwrite->GetValue ? '1' : '0');
         unless ($config->Flush) {
             _message_box('Martha could not save your preferences.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
             next;

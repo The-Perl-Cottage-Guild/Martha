@@ -174,6 +174,9 @@ sub click {
     $frame->_build_project_exe();
     $wait_for->(qr/\[make done\] exit_code=(\d+)/);
     die 'No current console build' unless $frame->_has_current_build();
+    $frame->_refresh_packaging_dashboard;
+    die 'New console build not marked complete' unless $frame->{_packaging_controls}{build}[1]->GetLabel =~ /Complete/;
+    die 'Package App was disabled after build' unless $frame->{package_build_through}->IsEnabled;
     die 'Show console produced a GUI executable' unless MyFrame::_pe_subsystem($frame->_built_exe_path) == 3;
     {
         local $ENV{MARTHA_TEST_EXE_FAILURE} = 1;
@@ -193,6 +196,10 @@ sub click {
     die 'Saved WXP is not portable' unless $saved->{version} == 7 && $saved->{source_root} eq '.'
         && $saved->{perl_script_path} eq 'app.pl' && $saved->{local_environment_id} eq $profile_id;
     $frame->_switch_build_mode('release');
+    die 'Unbuilt release configuration reports success' if $frame->{_packaging_controls}{build}[1]->GetLabel =~ /Complete|Up to date/;
+    die 'Unbuilt release configuration disables Run EXE or Package App'
+        unless $frame->{package_test_exe}->IsEnabled && $frame->{package_build_through}->IsEnabled;
+    die 'Unbuilt release configuration enables ZIP' if $frame->{package_zip}->IsEnabled;
     die 'Release lost its own Perl' unless $frame->_active_environment_key eq 'current';
     die 'Release status did not identify Current Strawberry Perl'
         unless $frame->GetStatusBar->GetStatusText(1) =~ /\ACurrent Strawberry Perl \| /;
@@ -211,6 +218,26 @@ sub click {
     $frame->_switch_build_mode('console');
     die 'Console lost the selected profile' unless $frame->_active_environment_key eq $key;
     die 'Switching back lost the existing console build' unless $frame->_has_current_build();
+    die 'Retained console build was not marked up to date' unless $frame->{_packaging_controls}{build}[1]->GetLabel =~ /Up to date/;
+    {
+        my $path = $frame->_built_exe_path;
+        my $backup = "$path.saved";
+        rename $path, $backup or die $!;
+        $frame->_refresh_packaging_dashboard;
+        die 'Missing EXE was marked complete' unless $frame->{_packaging_controls}{build}[1]->GetLabel =~ /EXE missing/;
+        die 'Missing EXE enables ZIP' if $frame->{package_zip}->IsEnabled;
+        rename $backup, $path or die $!;
+    }
+    {
+        my $original = $frame->_read_text_file($entry);
+        $frame->_write_text_file($entry, "$original\n# source edited\n") or die $!;
+        $frame->_refresh_packaging_dashboard;
+        die 'External edit did not invalidate console build' unless $frame->{_packaging_controls}{build}[1]->GetLabel =~ /Source changed/;
+        die 'Stale executable cannot be reviewed' unless $frame->{package_test_exe}->IsEnabled;
+        die 'Stale executable enables ZIP' if $frame->{package_zip}->IsEnabled;
+        $frame->_write_text_file($entry, $original) or die $!;
+        die 'Restored source did not retain build' unless $frame->_has_current_build;
+    }
     $frame->_switch_build_mode('release');
     die 'Switching back lost the existing GUI build' unless $frame->_has_current_build();
     $frame->_switch_build_mode('console');
@@ -222,6 +249,40 @@ sub click {
     die 'Reopening lost the saved GUI build' unless $frame->_has_current_build();
     $frame->_switch_build_mode('console');
     print "Run EXE attached a console and both startup modes retained their builds.\n";
+    {
+        my $saved_makefile = $frame->{_makefile_saved_path};
+        my $original = $frame->_current_makefile_text;
+        my $config = MyFrame::_preferences_config();
+        die 'Overwrite preference is on by default' unless $config->Read('AlwaysOverwriteMakefiles', '0') eq '0';
+        $frame->{_pending_makefile} = $original;
+        die 'Identical Makefile save failed' unless $frame->_save_generated_makefile;
+        die 'Identical Makefile save invalidated the EXE' unless $frame->_has_current_build;
+        my $changed = "$original\n# test overwrite preference\n";
+        $frame->{_pending_makefile} = $changed;
+        {
+            local *MyFrame::_message_box = sub {
+                die 'Unexpected overwrite dialog' unless $_[1] eq 'Review Makefile Changes' && ref($_[6]) eq 'SCALAR';
+                ${$_[6]} = 1;
+                return Wx::wxCANCEL();
+            };
+            die 'Cancelled overwrite succeeded' if $frame->_save_generated_makefile;
+        }
+        die 'Cancel remembered overwrite' if MyFrame::_preferences_config()->Read('AlwaysOverwriteMakefiles', '0') eq '1';
+        die 'Cancel modified original Makefile' unless $frame->_read_text_file($saved_makefile) eq $original;
+        {
+            local *MyFrame::_message_box = sub {
+                die 'Unexpected overwrite dialog' unless $_[1] eq 'Review Makefile Changes' && ref($_[6]) eq 'SCALAR';
+                ${$_[6]} = 1;
+                return Wx::wxYES();
+            };
+            die 'Confirmed overwrite failed' unless $frame->_save_generated_makefile;
+        }
+        die 'Overwrite preference was not saved' unless MyFrame::_preferences_config()->Read('AlwaysOverwriteMakefiles', '0') eq '1';
+        $frame->{_pending_makefile} = $original;
+        die 'Remembered overwrite failed' unless $frame->_save_generated_makefile;
+        $config->Write('AlwaysOverwriteMakefiles', '0');
+        $config->Flush or die 'Could not reset test preference';
+    }
     my $moved = File::Spec->catdir($root, 'Moved project');
     mkdir $moved or die $!;
     $frame->_write_text_file(File::Spec->catfile($moved, 'app.pl'), 'print 1;') or die $!;

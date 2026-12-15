@@ -393,7 +393,7 @@
                                             <option>0</option>
                                             <border>0</border>
                                             <object class="wxButton" name="package_test_source" base="EditButton">
-                                                <label>Test Source</label>
+                                                <label>Run Perl Source</label>
                                             </object>
                                         </object>
                                         <object class="sizeritem">
@@ -417,7 +417,7 @@
                                             <border>6</border>
                                             <flag>wxLEFT</flag>
                                             <object class="wxButton" name="package_zip" base="EditButton">
-                                                <label>Create Portable ZIP</label>
+                                                <label>Create ZIP</label>
                                             </object>
                                         </object>
                                         <object class="sizeritem">

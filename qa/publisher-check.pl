@@ -239,7 +239,7 @@ if ($^O eq 'MSWin32') {
     File::Copy::copy($^X, $exe) or die $!;
     $frame->_refresh_play_button;
     ok($frame->{project_play}->IsEnabled, 'Existing EXE activates Play before a build');
-    ok(!$frame->{package_test_exe}->IsEnabled, 'Test EXE still requires a build');
+    ok(!$frame->{package_test_exe}->IsEnabled, 'Run EXE needs a project source when no build is recorded');
     ok(!$frame->{package_zip}->IsEnabled, 'Play does not unlock release actions');
     {
         no warnings 'redefine';
@@ -271,6 +271,12 @@ if ($^O eq 'MSWin32') {
         is($exe_runs, 1, 'Run EXE can still launch an existing binary');
         $prompt = undef;
         $frame->{_built_inputs} = $frame->_packaging_source_digest();
+        $frame->{_built_stamp} = MyFrame::_output_stamp($exe);
+        $frame->{_built_hash} = MyFrame::_output_digest($exe);
+        local $frame->{_build_mode} = MyFrame::_pe_subsystem($exe) == 3 ? 'console' : 'release';
+        local $frame->{_makefile_saved_path} = File::Spec->catfile($dir, 'play-fixture.mk');
+        $frame->_write_text_file($frame->{_makefile_saved_path}, 'fixture recipe') or die $!;
+        $frame->{_built_recipe} = $frame->_build_recipe_digest;
         $frame->_mark_makefile_run_complete(0);
         $frame->_play_project;
         is($exe_runs, 2, 'Play runs a freshly built executable directly');
@@ -440,6 +446,9 @@ ok($help_menu->FindItem('Copy All Output') == Wx::wxNOT_FOUND(), 'Help omits Cop
 is($frame->{copy_output_button}->GetLabel, 'Copy Output', 'Makefile shares the Copy Output name');
 ok($frame->{copy_output_button}->GetBitmap->IsOk, 'Makefile Copy Output has an icon');
 is($frame->{package_test_exe}->GetLabel, 'Run EXE', 'The dashboard labels Run EXE');
+is($frame->{package_test_source}->GetLabel, 'Run Perl Source', 'Source action is labelled');
+is($frame->{package_zip}->GetLabel, 'Create ZIP', 'ZIP action is labelled');
+is($frame->{package_build_through}->GetLabel, 'Package App', 'Packaging pipeline is labelled');
 my ($action_width) = $frame->{package_build}->GetSizeWH;
 for my $name (qw(package_test_source package_test_exe package_zip package_installer
                  package_test_installer package_output_folder package_build_through)) {
@@ -632,10 +641,16 @@ like($frame->{package_output}->GetValue, qr/source started.*\[source done\] exit
 my $dist = $frame->_configured_dist_path();
 my $exe = $frame->_built_exe_path();
 make_path($dist);
-my $packed_payload = "MZ" . ("\0" x 58) . pack('V', 64) . "PE\0\0" . 'known packed payload';
+my $packed_payload = "MZ" . ("\0" x 58) . pack('V', 64) . "PE\0\0"
+    . ("\0" x 88) . pack('v', 2) . 'known packed payload';
 ok($frame->_write_text_file($exe, $packed_payload), 'write stand-in for EXE from make');
 ok($frame->_write_text_file(File::Spec->catfile($dist, 'stale.txt'), 'stale'), 'write unrelated dist file');
 $frame->{_built_inputs} = $frame->_packaging_source_digest();
+$frame->{_built_stamp} = MyFrame::_output_stamp($exe);
+$frame->{_built_hash} = MyFrame::_output_digest($exe);
+$frame->{_makefile_saved_path} = File::Spec->catfile($dir, 'zip-fixture.mk');
+$frame->_write_text_file($frame->{_makefile_saved_path}, 'fixture recipe') or die $!;
+$frame->{_built_recipe} = $frame->_build_recipe_digest;
 $frame->_mark_makefile_run_complete(0);
 $frame->_export_portable_zip();
 my $zip = Archive::Zip->new();

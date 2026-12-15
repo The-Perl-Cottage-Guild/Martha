@@ -26,7 +26,7 @@ Environments**. On **Package Application**, choose the entry script, Perl
 environment, and **Start up Behavior**. **Hide console** is the default.
 **Show console** builds an EXE with a console and uses its own output folders.
 The status bar reports
-the active Perl. Named environments can carry reusable DLL selections. Use **Test Source**, then **Build EXE**.
+the active Perl. Named environments can carry reusable DLL selections. Use **Run Perl Source**, then **Build EXE**.
 Martha runs the saved Makefile or generates one and asks where to save it.
 After the EXE builds, test it, export a portable ZIP, or build the installer
 from the same screen. The portable ZIP contains the packed EXE. Use

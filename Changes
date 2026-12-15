@@ -1,5 +1,16 @@
 Revision history for App-Martha
 
+0.005_34  2026-12-14
+    - Distinguish fresh completion from verified existing builds and report
+      missing or changed EXEs, recipes and project inputs on the dashboard.
+    - Validate the Windows executable subsystem and build settings before
+      accepting a successful build.
+    - Offer Build and Run or a verified earlier EXE when Run EXE needs review.
+    - Enable Package App with selected Perl source and guide installer setup.
+    - Rename Run Perl Source and Create ZIP. Offer an opt-in preference for
+      overwriting changed generated Makefiles, and preserve identical builds.
+    - Record dashboard transitions and build validation in verbose output.
+
 0.005_33  2026-12-15
     - Use consistent action button widths and familiar icons, including
       Run EXE, Find DLLs, Edit Makefile, and Copy Output.

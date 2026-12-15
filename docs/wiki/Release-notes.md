@@ -1,5 +1,14 @@
 # Martha release notes
 
+## 0.005_34
+
+- See whether the selected startup configuration is ready to build, up to date,
+  or needs rebuilding, with specific reasons and verbose diagnostics.
+- Run a current EXE or choose Build and Run when it needs rebuilding.
+- Choose **Package App** with an existing Perl source to build through the installer.
+- Use **Run Perl Source** and **Create ZIP**. Review changed generated Makefiles
+  or opt into always overwriting them in Preferences.
+
 ## 0.005_33
 
 - Use consistent button widths and icons, including **Run EXE**, **Find DLLs**,
