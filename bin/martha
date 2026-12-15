@@ -959,9 +959,11 @@ sub _bind_package_actions {
     $version->ChangeValue($self->{iss_app_version}->GetValue);
     Wx::Event::EVT_TEXT($self, $version, sub {
         $self->{iss_app_version}->ChangeValue($version->GetValue);
+        $self->_refresh_packaging_dashboard;
     });
     Wx::Event::EVT_TEXT($self, $self->{iss_app_version}, sub {
         $version->ChangeValue($self->{iss_app_version}->GetValue);
+        $self->_refresh_packaging_dashboard;
     });
 
     $self->_add_packaging_dashboard();
@@ -1139,6 +1141,7 @@ sub _packaging_stage_started {
     $self->{_packaging_phase} = $message;
     $self->{_packaging_start_key} = $self->_packaging_stage_keys->{$stage};
     delete $self->{_packaging_results}{$stage};
+    delete $self->{_packaging_result_keys}{$stage};
     $self->_diagnostic('Packaging stage started', stage => $stage, key => $self->{_packaging_start_key},
         mode => $self->{_build_mode}, environment => $self->_active_environment_key);
     $self->_set_build_activity($message);
@@ -1158,6 +1161,7 @@ sub _packaging_stage_finished {
     }
     $self->{_packaging_results}{$stage} = $exit ? 'Failed'
         : $changed ? 'Settings changed' : 'Complete';
+    $self->{_packaging_result_keys}{$stage} = $keys->{$stage};
     $self->_diagnostic('Packaging stage finished', stage => $stage, exit_code => $exit,
         current_key => $keys->{$stage}, changed => $changed ? 1 : 0,
         mode => $self->{_build_mode}, environment => $self->_active_environment_key);
@@ -1211,7 +1215,7 @@ sub _refresh_packaging_dashboard {
             ($state, $text) = ('working', 'Working');
         } elsif (!$source) {
             ($state, $text) = ('waiting', 'Waiting');
-        } elsif ($result eq 'Failed' && (!$check || $check eq $keys->{$stage})) {
+        } elsif ($result eq 'Failed' && ($self->{_packaging_result_keys}{$stage} // '') eq $keys->{$stage}) {
             ($state, $text) = ('failed', 'Failed. See Output.');
         } elsif ($verified) {
             ($state, $text) = ('passed', $result eq 'Complete' && $check eq $keys->{$stage} ? 'Complete' : 'Up to date');
@@ -2106,9 +2110,15 @@ sub _build_configuration_digest {
     my ($profile) = grep { $_->{id} eq ($self->{_local_environment_id} // '') } @$profiles;
     my @assets = ($self->_branding_effective_asset('app_icon'), @{$self->{_always_include} // []});
     my $runtime = $self->{_dashboard_runtime}{$self->_active_environment_key} // {};
+    # The WXP stores relative paths and may restore different slash styles.
+    # Fingerprint the effective paths, rather than the text in the controls.
     my $data = [
-        $self->_makefile_inputs, $self->{_environment_requirements} // {},
-        [map { $runtime->{$_} // '' } qw(perl perlVersion wxVersion wxWidgetsVersion pdlVersion architecture)],
+        $self->_active_environment_key, $self->{_build_mode} // 'release',
+        map({ _packaging_path_key($_) } ($self->_project_root_path,
+            $self->{perl_script_path}->GetValue, $self->_built_exe_path,
+            $self->_configured_release_path, $self->{makefile_cbin}->GetValue, $runtime->{perl})),
+        $self->{_environment_requirements} // {},
+        [map { $runtime->{$_} // '' } qw(perlVersion wxVersion wxWidgetsVersion pdlVersion architecture)],
         map({ $self->{$_} // [] } qw(_package_choices _force_modules _resources)),
         ($profile ? $profile->{dlls} : []),
         [map { [_packaging_path_key($_), _output_stamp($_)] } @assets],
@@ -2278,7 +2288,10 @@ sub _drain_worker_queue {
                     my $followup = delete $self->{_build_through_installer} || delete $self->{_build_and_run};
                     delete $self->{_build_and_run};
                     $self->_append_io("[dashboard] Packaging stopped before building.\n") if $followup;
-                    $self->{_packaging_results}{build} = 'Failed' if $msg->{exit_code};
+                    if ($msg->{exit_code}) {
+                        $self->{_packaging_results}{build} = 'Failed';
+                        $self->{_packaging_result_keys}{build} = $self->_packaging_stage_keys->{build};
+                    }
                 }
                 $self->_refresh_run_makefile_button_state();
                 $self->_refresh_packaging_dashboard;
@@ -3541,18 +3554,25 @@ sub _restore_mode_build {
     my $makefile = $self->{_makefile_saved_path} // '';
     return unless $build && $self->{_dashboard_runtime}{$self->_active_environment_key};
     my $inputs = eval { $self->_packaging_source_digest };
-    return unless defined($inputs) && $inputs eq ($build->{inputs} // '')
-        && -f $makefile && ($build->{recipe} // '') eq $self->_build_recipe_digest
-        && ($build->{exe} // '') eq _packaging_path_key($exe)
-        && ($build->{stamp} // '') eq _output_stamp($exe)
-        && (!$build->{hash} || $build->{hash} eq _output_digest($exe))
-        && ($build->{environment} // '') eq $self->_active_environment_key
-        && (!$build->{configuration} || $build->{configuration} eq $self->_build_configuration_digest);
+    my $configuration = $self->_build_configuration_digest;
+    my %matches = (
+        source => defined($inputs) && $inputs eq ($build->{inputs} // '') ? 1 : 0,
+        recipe => -f $makefile && ($build->{recipe} // '') eq $self->_build_recipe_digest ? 1 : 0,
+        path => ($build->{exe} // '') eq _packaging_path_key($exe) ? 1 : 0,
+        stamp => ($build->{stamp} // '') eq _output_stamp($exe) ? 1 : 0,
+        bytes => !$build->{hash} || $build->{hash} eq _output_digest($exe) ? 1 : 0,
+        environment => ($build->{environment} // '') eq $self->_active_environment_key ? 1 : 0,
+        configuration => !$build->{configuration} || $build->{configuration} eq $configuration ? 1 : 0,
+    );
+    $self->_diagnostic('Validate retained build', mode => $self->{_build_mode}, exe => $exe,
+        makefile => $makefile, matches => \%matches, subsystem => $subsystem,
+        configuration => $configuration, saved_configuration => $build->{configuration});
+    return if grep { !$_ } values %matches;
     $self->{_built_inputs} = $inputs;
     $self->{_built_stamp} = $build->{stamp};
     $self->{_built_hash} = $build->{hash} || _output_digest($exe);
     $self->{_built_recipe} = $build->{recipe};
-    $self->{_built_configuration} = $self->_build_configuration_digest;
+    $self->{_built_configuration} = $configuration;
     $self->{_scan_failed} = 0;
     $self->_mark_makefile_run_complete(0);
     $self->_diagnostic('Build retained for startup behavior', mode => $self->{_build_mode}, exe => $exe,
@@ -3580,6 +3600,7 @@ sub _switch_build_mode {
     $self->{_build_mode} = $mode;
     $self->{_packaging_checks} = { %{$artifacts->{checks} // {}} };
     $self->{_packaging_results} = {};
+    $self->{_packaging_result_keys} = {};
     for my $field (@mode_artifact_fields) {
         $self->{"_$field"} = $artifacts->{$field};
     }
@@ -3681,7 +3702,7 @@ sub _apply_project_state {
     $data ||= {};
     require App::Martha::Provenance;
     $self->{_provenance} = App::Martha::Provenance::read_saved($data->{dependency_provenance});
-    delete @{$self}{qw(_packaging_checks _packaging_results _compiled_package _disk_warning _installer_stamp _zip_path _zip_stamp)};
+    delete @{$self}{qw(_packaging_checks _packaging_results _packaging_result_keys _compiled_package _disk_warning _installer_stamp _zip_path _zip_stamp _running_previous_exe)};
     if (ref($data->{packaging_checks}) eq 'HASH') {
         $self->{_packaging_checks} = {
             map { ($_ => $data->{packaging_checks}{$_}) }
@@ -7347,7 +7368,7 @@ sub start_new_project {
 sub _reset_project {
     my ($self) = @_;
     delete @{$self}{qw(_provenance _mode_artifacts _zip_exports _zip_folder)};
-    delete @{$self}{qw(_packaging_checks _packaging_results _compiled_package _disk_warning _installer_stamp _zip_path _zip_stamp)};
+    delete @{$self}{qw(_packaging_checks _packaging_results _packaging_result_keys _compiled_package _disk_warning _installer_stamp _zip_path _zip_stamp _running_previous_exe)};
     $self->_finish_import_draft();
     $self->{perl_script_path}->ChangeValue('') if $self->{perl_script_path};
     $self->_replace_output();

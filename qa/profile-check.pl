@@ -243,8 +243,15 @@ sub click {
     $frame->_switch_build_mode('console');
     die 'Could not save both builds' unless $frame->_save_project_to_path($project);
     $saved = decode_json($frame->_read_text_file($project));
-    $frame->_apply_project_state($saved, $project);
-    die 'Reopening lost the current console build' unless $frame->_has_current_build();
+    {
+        local $frame->{_verbose_diagnostics} = 1;
+        $frame->_apply_project_state($saved, $project);
+    }
+    unless ($frame->_has_current_build()) {
+        my @details = grep /Validate retained build|Startup behavior switched/, split /\n/, $frame->{txt_cmd_io}->GetValue;
+        my (undef, $reason) = $frame->_build_validity(1);
+        die "Reopening lost the current console build ($reason). @details";
+    }
     $frame->_switch_build_mode('release');
     die 'Reopening lost the saved GUI build' unless $frame->_has_current_build();
     $frame->_switch_build_mode('console');
