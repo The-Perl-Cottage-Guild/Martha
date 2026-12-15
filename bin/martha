@@ -7,6 +7,7 @@
 
 use strict;
 use warnings;
+use Encode ();
 
 # These commands do not need to load the GUI.
 BEGIN {
@@ -114,6 +115,7 @@ sub new {
     $self->{menu_preferences} = $wxglade_tmp_menu->Append(wxID_ANY, "Preferences...", "");
     $self->{menu_environment} = $wxglade_tmp_menu->Append(wxID_ANY, "Perl Environments\N{U+2026}", "");
     $self->{menu_environment_details} = $wxglade_tmp_menu->Append(wxID_ANY, "Environment Details...", "");
+    $self->{menu_provenance} = $wxglade_tmp_menu->Append(wxID_ANY, "Dependency Provenance...", "");
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "Config");
     $wxglade_tmp_menu = Wx::Menu->new();
     $self->{Aboutt} = $wxglade_tmp_menu->Append(wxID_ANY, "About", "");
@@ -220,7 +222,7 @@ sub new {
     $self->{makefile_vars_grid}->Add($general_lbl_built_exe, 0, wxALIGN_CENTER_VERTICAL, 0);
 
     $self->{built_exe_path} = Wx::TextCtrl->new($self->{general_config_tab}, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
-    $self->{built_exe_path}->SetToolTip("Computed from Project Root, Build Output Directory (DIST), and Executable Filename (EXE). This is the file tested by Test EXE and packaged by Inno Setup.");
+    $self->{built_exe_path}->SetToolTip("Computed from Project Root, Build Output Directory (DIST), and Executable Filename (EXE). This is the file tested by Run EXE and packaged by Inno Setup.");
     $self->{makefile_vars_grid}->Add($self->{built_exe_path}, 1, wxEXPAND, 0);
 
     my $makefile_lbl_release = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Installer Output Directory (RELEASE)");
@@ -248,7 +250,7 @@ sub new {
     $self->{package_build} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Build EXE");
     $self->{package_actions}->Add($self->{package_build}, 0, wxLEFT, 6);
 
-    $self->{package_test_exe} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Test EXE");
+    $self->{package_test_exe} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Run EXE");
     $self->{package_actions}->Add($self->{package_test_exe}, 0, wxLEFT, 6);
 
     $self->{package_zip} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Create Portable ZIP");
@@ -317,7 +319,7 @@ sub new {
     $self->{makefile_action_row}->Add($self->{button_1}, 0, 0, 0);
     $self->{button_2} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Run Makefile");
     $self->{makefile_action_row}->Add($self->{button_2}, 0, wxLEFT, 6);
-    $self->{button_5} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Test EXE");
+    $self->{button_5} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Run EXE");
     $self->{button_5}->SetToolTip("Run the built application.");
     $self->{makefile_action_row}->Add($self->{button_5}, 0, wxLEFT, 6);
 
@@ -328,7 +330,7 @@ sub new {
     $makefile_preview_title->SetFont(Wx::Font->new(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, 0, ""));
     $self->{txt_cmd_io_actions}->Add($makefile_preview_title, 1, wxALIGN_CENTER_VERTICAL, 0);
     $self->{txt_cmd_io_actions}->Add($self->{makefile_action_row}, 0, wxRIGHT|wxALIGN_CENTER_VERTICAL, 12);
-    $self->{copy_output_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Copy All Output");
+    $self->{copy_output_button} = Wx::Button->new($self->{makefile_tab}, wxID_ANY, "Copy Output");
     $self->{txt_cmd_io_actions}->Add($self->{copy_output_button}, 0, 0, 0);
 
     $self->{txt_cmd_io} = Wx::TextCtrl->new($self->{makefile_tab}, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_BESTWRAP|wxTE_MULTILINE|wxTE_RICH2);
@@ -619,6 +621,7 @@ sub new {
     Wx::Event::EVT_MENU($self, $self->{menu_preferences}->GetId, $self->can('show_preferences'));
     Wx::Event::EVT_MENU($self, $self->{menu_environment}->GetId, $self->can('select_pcdem_environment'));
     Wx::Event::EVT_MENU($self, $self->{menu_environment_details}->GetId, $self->can('show_environment_details'));
+    Wx::Event::EVT_MENU($self, $self->{menu_provenance}->GetId, $self->can('show_dependency_provenance'));
     Wx::Event::EVT_MENU($self, $self->{Aboutt}->GetId, $self->can('show_license_dialog'));
     Wx::Event::EVT_BUTTON($self, $self->{button_browse_pl}->GetId, $self->can('select_perl_script'));
     Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_cbin}->GetId, $self->can('select_makefile_cbin'));
@@ -938,6 +941,7 @@ sub _bind_package_actions {
     $output_actions->Add($copy, 0, 0, 0);
     $layout->Add($output_actions, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 8);
     $layout->Add($self->{package_output}, 1, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 8);
+    _label_button_icon($copy, sub { _packaging_icon('copy', $_[0]) });
     Wx::Event::EVT_BUTTON($self, $copy->GetId, sub {
         $self->_copy_text($self->{package_output}->GetValue);
     });
@@ -971,7 +975,7 @@ sub _add_packaging_dashboard {
             sub { $self->_build_project_exe }],
         [exe => 'package_test_exe', 'Run the current EXE and capture its output and exit code.',
             sub { $self->run_exe_file }],
-        [zip => 'package_zip', 'Create a portable ZIP from the current EXE in the RELEASE directory.',
+        [zip => 'package_zip', 'Choose where to save a versioned portable ZIP of the current EXE.',
             sub { $self->_export_portable_zip(1) }],
         [installer => 'package_installer', 'Compile the installer from the current EXE and the reviewed Inno Setup script.',
             sub { $self->compile_iss_file(undef, 1) }],
@@ -979,6 +983,14 @@ sub _add_packaging_dashboard {
             sub { $self->run_app_installer(undef, 1) }],
     );
 
+    my %stage_icons = (
+        source => 'wxART_NORMAL_FILE',
+        build => sub { _packaging_icon('gears', $_[0]) },
+        exe => \&_play_bitmap,
+        zip => sub { _packaging_icon('vise', $_[0]) },
+        installer => 'wxART_HARDDISK',
+        install => 'wxART_EXECUTABLE_FILE',
+    );
     for my $action (@actions) {
         my ($stage, $name, $tooltip, $run) = @$action;
         my $button = $self->{$name};
@@ -988,6 +1000,7 @@ sub _add_packaging_dashboard {
             $button = $self->{$name} = Wx::Button->new($tab, wxID_ANY, 'Test Installer');
         }
         $button->SetToolTip($tooltip);
+        _label_button_icon($button, $stage_icons{$stage});
         my $indicator = Wx::StaticText->new($tab, wxID_ANY, 'Waiting', wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE);
         $self->{_packaging_controls}{$stage} = [$button, $indicator];
         $grid->Add($button, 0, wxALIGN_CENTER_VERTICAL);
@@ -996,10 +1009,11 @@ sub _add_packaging_dashboard {
     }
     my $folder = $self->{package_output_folder};
     $old->Detach($folder);
-    $folder->SetToolTip('Open the RELEASE directory containing portable ZIPs and installers.');
+    $folder->SetToolTip('Open the folder of the last portable ZIP, or the RELEASE folder.');
+    _label_button_icon($folder, 'wxART_FOLDER_OPEN');
     Wx::Event::EVT_BUTTON($self, $folder, sub {
         $self->_run_dashboard_action(undef, sub {
-            my $dir = $self->_configured_release_path();
+            my $dir = -d ($self->{_zip_folder} // '') ? $self->{_zip_folder} : $self->_configured_release_path();
             die "Build a ZIP or installer first.\n" unless $dir && -d $dir;
             my $explorer = File::Spec->catfile($ENV{SystemRoot}, 'explorer.exe');
             system(1, $explorer, $dir) > 0 or die "Could not open $dir.\n";
@@ -1018,6 +1032,8 @@ sub _add_packaging_dashboard {
     my $summary = $self->{packaging_summary} = Wx::StaticText->new(
         $tab, wxID_ANY, 'Select a Perl source to start.', wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE
     );
+    _label_button_icon($through, \&_generate_makefile_bitmap);
+    _equal_button_widths($through, $folder, map { $_->[0] } values %{$self->{_packaging_controls}});
     my $footer = Wx::BoxSizer->new(wxHORIZONTAL);
     $footer->Add($through, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
     $footer->Add($folder, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
@@ -1199,7 +1215,7 @@ sub _refresh_packaging_dashboard {
     }
 
     $self->{package_build_through}->Enable(!$busy && $ready ? 1 : 0);
-    $self->{package_output_folder}->Enable(-d ($self->_configured_release_path // '') ? 1 : 0);
+    $self->{package_output_folder}->Enable(-d ($self->{_zip_folder} // '') || -d ($self->_configured_release_path // '') ? 1 : 0);
     my $summary = $active ? "$self->{_packaging_phase} (" . (time - $self->{_packaging_started}) . " s)"
         : ($self->{_packaging_results}{build} // '') eq 'Failed' ? 'Build failed. See Output.'
         : ($self->{_packaging_results}{installer} // '') eq 'Failed' ? 'Installer build failed. See Output.'
@@ -1208,7 +1224,68 @@ sub _refresh_packaging_dashboard {
         : !$built ? 'Test the source, then build and test the EXE.'
         : !$compiled ? 'Build the installer after testing the EXE.'
         : 'Test the installer to finish setup.';
+    $summary .= " $self->{_disk_warning}" if $self->{_disk_warning};
     $self->{packaging_summary}->SetLabel($summary) if $self->{packaging_summary}->GetLabel ne $summary;
+}
+
+sub _label_button_icon {
+    my ($button, $art) = @_;
+    my $scale = $button->can('GetDPIScaleFactor') ? $button->GetDPIScaleFactor : 1;
+    my $size = int(16 * $scale);
+    my $bitmap = ref($art) eq 'CODE' ? $art->($size)
+        : Wx::ArtProvider::GetBitmap($art, 'wxART_BUTTON', Wx::Size->new($size, $size));
+    $button->SetBitmap($bitmap) if $bitmap->IsOk;
+}
+
+sub _equal_button_widths {
+    my (@buttons) = @_;
+    my $width = 0;
+    for my $button (@buttons) {
+        my $best = $button->GetBestSize->GetWidth;
+        $width = $best if $best > $width;
+    }
+    $_->SetMinSize(Wx::Size->new($width, $_->GetBestSize->GetHeight)) for @buttons;
+}
+
+sub _packaging_icon {
+    my ($name, $size) = @_;
+    # Each shape uses the same pixel grid as the existing toolbar artwork.
+    my %shapes = (
+        gears => [qw(
+            ................ .....BB......... ..B.BBB.B....... ...BBBBB........
+            .BBBB.BBBB...... .BBB...BBB...... ..B.....B....... .BBB...BB..DD.D.
+            .BBBB.BBB.DDDDD. ...BBBBB..DD.DDD ..B.BBB.B.D...DD .....BB...DD.DDD
+            ..........DDDDD. ...........DD.D. ................ ................
+        )],
+        vise => [qw(
+            ................ ................ ..BBB.....BBB... ..BBB.....BBB...
+            ..BBBBBBBBBBB... ..BBBAAAAABBB... ..BBBAADAABBB... ..BBBAADAABBB...
+            ..BBBAADAABBB... ..BBBBBBBBBBB... ...DDDDDDDDDAAA. ....DDDDDD..A...
+            ....DDDDDD..A... ..DDDDDDDDDD.... ..DDDDDDDDDD.... ................
+        )],
+        pencil => [qw(
+            ................ ............RR.. ...........RRR.. ..........RRRD..
+            .........DDRD... ........DAAD.... .......DAAD..... ......DAAD......
+            .....DAAD....... ....DAAD........ ...DAAD......... ..DPPD..........
+            ..DPD........... .DDD............ .DD............. ................
+        )],
+        find => [qw(
+            ................ .....BBBB....... ...BBBBBBBB..... ..BBB....BBB....
+            ..BB......BB.... .BB........BB... .BB........BB... .BB........BB...
+            ..BB......BB.... ..BBB....BBB.... ...BBBBBBBBBD... .....BBBB..DDD..
+            ............DDD. .............DDD ..............DD ................
+        )],
+        copy => [qw(
+            ................ ....BBBBBBBB.... ....BWWWWWBB.... ....BWWWWWWBB...
+            ....BWWWWWWWB... ..DDDDDDDDDWB... ..DWWWWWWDDWB... ..DWWWWWWWDD...
+            ..DWBBBBWWWWD... ..DWWWWWWWWWD... ..DWBBBBWWWWD... ..DWWWWWWWWWD...
+            ..DWBBBBWWWWD... ..DWWWWWWWWWD... ..DDDDDDDDDDD... ................
+        )],
+    );
+    return _toolbar_bitmap($size, {
+        B => [26, 100, 151], D => [48, 61, 75], A => [236, 162, 48],
+        R => [173, 66, 60], P => [241, 205, 143], W => [243, 248, 251],
+    }, @{$shapes{$name}});
 }
 
 sub _style_icon_button {
@@ -1234,9 +1311,32 @@ sub _style_icon_button {
 
 sub _add_makefile_shortcuts {
     my ($self) = @_;
-    my $generate = $self->{button_3};
-    my $scale = $generate->can('GetDPIScaleFactor') ? $generate->GetDPIScaleFactor : 1;
-    $generate->SetBitmap(_generate_makefile_bitmap(int(16 * $scale)));
+    my $edit = sub { _packaging_icon('pencil', $_[0]) };
+    my $find = sub { _packaging_icon('find', $_[0]) };
+    my $copy = sub { _packaging_icon('copy', $_[0]) };
+    my $gears = sub { _packaging_icon('gears', $_[0]) };
+    for my $action (
+        [button_3 => \&_generate_makefile_bitmap],
+        [find_dlls_button => $find],
+        [save_makefile_button => \&_floppy_bitmap],
+        [button_1 => $edit],
+        [button_2 => $gears],
+        [button_5 => \&_play_bitmap],
+        [copy_output_button => $copy],
+        [iss_btn_generate => \&_generate_makefile_bitmap],
+        [iss_btn_save => \&_floppy_bitmap],
+        [iss_btn_compile => 'wxART_HARDDISK'],
+        [button_6 => 'wxART_FILE_OPEN'],
+        [button_7 => 'wxART_EXECUTABLE_FILE'],
+        [edit_source => $edit],
+        [edit_iss => $edit],
+    ) {
+        my ($name, $art) = @$action;
+        _label_button_icon($self->{$name}, $art) if $self->{$name};
+    }
+    _equal_button_widths(@{$self}{qw(button_1 button_2 button_5 copy_output_button)});
+    _equal_button_widths(@{$self}{qw(button_3 find_dlls_button shared_libraries_button resources_button save_makefile_button)});
+    _equal_button_widths(@{$self}{qw(review_dependencies_button force_modules_button)});
     my $verbose = $self->{makefile_verbose_output} = $self->_verbose_output_checkbox($self->{makefile_tab});
     $self->{txt_cmd_io_actions}->Insert(1, $verbose, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 12);
     my $toolbar = Wx::BoxSizer->new(wxHORIZONTAL);
@@ -1248,12 +1348,12 @@ sub _add_makefile_shortcuts {
             'Save Makefile: Write the generated Makefile to disk.'],
         ['load_makefile', 'Load Makefile', 'wxART_FILE_OPEN',
             'Load Makefile: Open an existing Makefile and read its build settings.'],
-        ['button_1', 'Edit Makefile', 'wxART_EDIT',
+        ['button_1', 'Edit Makefile', $edit,
             'Edit Makefile: Open the Makefile in your configured text editor.'],
-        ['button_2', 'Run Makefile', 'wxART_EXECUTABLE_FILE',
+        ['button_2', 'Run Makefile', $gears,
             'Run Makefile: Run the saved Makefile to build the Windows executable.'],
-        ['button_5', 'Test EXE', 'wxART_GO_FORWARD',
-            'Test EXE: Launch the executable after a successful build.'],
+        ['button_5', 'Run EXE', \&_play_bitmap,
+            'Run EXE: Launch the executable after a successful build.'],
     ) {
         my ($key, @style) = @$action;
         my $original = $self->{$key};
@@ -1384,10 +1484,8 @@ sub _toolbar_bitmap {
     return Wx::Bitmap->new($image);
 }
 
-sub _playable_project_exe {
-    my ($self) = @_;
-    return if $self->{_build_in_progress};
-    my $path = $self->_built_exe_path();
+sub _pe_subsystem {
+    my ($path) = @_;
     return unless $path =~ /[.]exe\z/i && -f $path;
     open my $exe, '<:raw', $path or return;
     my ($header, $signature);
@@ -1395,7 +1493,16 @@ sub _playable_project_exe {
     my $offset = unpack('V', substr($header, 60, 4));
     return unless $offset >= 64 && seek($exe, $offset, 0);
     return unless (read($exe, $signature, 4) // 0) == 4 && $signature eq "PE\0\0";
-    return File::Spec->rel2abs($path);
+    my $value;
+    return 0 unless seek($exe, $offset + 92, 0) && (read($exe, $value, 2) // 0) == 2;
+    return unpack('v', $value);
+}
+
+sub _playable_project_exe {
+    my ($self) = @_;
+    return if $self->{_build_in_progress};
+    my $path = $self->_built_exe_path();
+    return defined(_pe_subsystem($path)) ? File::Spec->rel2abs($path) : undef;
 }
 
 sub _refresh_play_button {
@@ -1485,6 +1592,89 @@ sub _build_project_exe {
     $self->_scan_project('build');
 }
 
+sub _warn_about_disk_space {
+    my ($self, $operation, @locations) = @_;
+    require App::Martha::DiskSpace;
+    delete $self->{_disk_warning};
+    for my $location (@locations) {
+        my ($role, $path, $minimum) = @$location;
+        next unless defined($path) && length($path);
+        $minimum //= 1024 ** 3;
+        my $available = eval { App::Martha::DiskSpace::available($path) };
+        my $error = $@;
+        $self->_diagnostic('Disk space check', operation => $operation, location => $role,
+            path => $path, available_bytes => $available, warning_below_bytes => $minimum,
+            error => $error || undef);
+        next unless defined($available) && $available < $minimum;
+        my $message = sprintf 'Low disk space for %s at %s (%.1f MiB free, warning below %.1f MiB).',
+            $role, $path, $available / 1024 ** 2, $minimum / 1024 ** 2;
+        $self->_append_io("[warning] $message\n");
+        $self->{_disk_warning} = 'Low disk space. See Output.';
+    }
+    $self->SetStatusText($self->{_disk_warning}) if $self->{_disk_warning};
+}
+
+sub _packaging_temp_locations {
+    my $temp = File::Spec->tmpdir;
+    my @locations = (['temporary files', $temp]);
+    my $par = $ENV{PAR_GLOBAL_TEMP} || $ENV{PAR_TEMP};
+    push @locations, ['PAR scratch files', $par]
+        if defined($par) && length($par) && _packaging_path_key($par) ne _packaging_path_key($temp);
+    return @locations;
+}
+
+sub _next_portable_zip_name {
+    my ($self, $folder, $stem) = @_;
+    my $highest = $self->{_zip_exports}{lc $stem} // 0;
+    if (-d $folder) {
+        opendir my $dir, $folder or die "Could not read ZIP destination $folder: $!\n";
+        while (defined(my $entry = readdir $dir)) {
+            next unless $entry =~ /\A\Q$stem\E(?:-([1-9][0-9]{0,8}))?\.zip\z/i;
+            my $number = $1 // 1;
+            $highest = $number if $number > $highest;
+        }
+        closedir $dir;
+    }
+    return "$stem.zip" unless $highest;
+    die "Choose a new ZIP filename for $stem.\n" if $highest >= 999_999_999;
+    return "$stem-" . ($highest + 1) . ".zip";
+}
+
+sub _choose_portable_zip_path {
+    my ($self, $folder, $stem) = @_;
+    while (1) {
+        my $name = $self->_next_portable_zip_name($folder, $stem);
+        my $dialog = _rose_window(Wx::FileDialog->new($self, 'Save Portable ZIP', $folder, $name,
+            'ZIP archives (*.zip)|*.zip', wxFD_SAVE));
+        my $accepted = $dialog->ShowModal == wxID_OK;
+        my $path = $accepted ? $dialog->GetPath : '';
+        $dialog->Destroy;
+        return unless length $path;
+        $path .= '.zip' unless $path =~ /\.zip\z/i;
+        $folder = File::Basename::dirname($path);
+        my $filename = File::Basename::basename($path);
+        if (lc($filename) eq lc($name) && lc($self->_next_portable_zip_name($folder, $stem)) ne lc($name)) {
+            next;
+        }
+        if (-e $path) {
+            _message_box("A file already exists at $path. Choose a new ZIP name.",
+                'Save Portable ZIP', wxOK | wxICON_INFORMATION, $self);
+            next;
+        }
+        return $path;
+    }
+}
+
+sub _record_portable_zip {
+    my ($self, $path, $stem) = @_;
+    if (File::Basename::basename($path) =~ /\A\Q$stem\E(?:-([1-9][0-9]{0,8}))?\.zip\z/i) {
+        my $number = $1 // 1;
+        $self->{_zip_exports}{lc $stem} = $number if $number > ($self->{_zip_exports}{lc $stem} // 0);
+    }
+    $self->{_zip_folder} = File::Basename::dirname($path);
+    $self->_append_io("[zip] $path\n");
+}
+
 sub _export_portable_zip {
     my ($self, $background) = @_;
     $self->_diagnostic('Export ZIP requested', environment => $self->_active_environment_key);
@@ -1493,22 +1683,29 @@ sub _export_portable_zip {
     my $version = _trim($self->{iss_app_version}->GetValue);
     die "Enter a version such as 1.0.0.\n" unless $version =~ /\A[0-9]+(?:\.[0-9]+)*\z/;
     my $release = $self->_configured_release_path();
-    die "Choose an output folder.\n" unless $release;
-    require File::Path;
-    File::Path::make_path($release);
+    my $folder = $background && -d ($self->{_zip_folder} // '') ? $self->{_zip_folder} : $release;
+    die "Choose an output folder.\n" unless $folder;
     my $filename = File::Basename::basename($exe);
     (my $name = $filename) =~ s/\.exe\z//i;
-    my $path = File::Spec->catfile($release, "$name-$version-portable.zip");
+    my $stem = "$name-$version-portable";
+    require File::Path;
+    File::Path::make_path($folder);
+    my $path = $background ? $self->_choose_portable_zip_path($folder, $stem)
+        : File::Spec->catfile($folder, $self->_next_portable_zip_name($folder, $stem));
+    return unless defined $path;
+    my $zip_space = (-s $exe) + 16 * 1024 ** 2;
+    $self->_warn_about_disk_space('Create Portable ZIP',
+        ['ZIP destination', File::Basename::dirname($path), $zip_space]);
     if ($background) {
         my $queue = $self->{_q};
         $self->_packaging_stage_started('zip', 'Creating portable ZIP...');
         return $self->_start_build_worker('Create Portable ZIP', 'ZIP_DONE', sub {
             _write_portable_zip(@_);
-            $queue->enqueue({ type => 'ZIP_DONE', exit_code => 0, path => $path });
+            $queue->enqueue({ type => 'ZIP_DONE', exit_code => 0, path => $path, stem => $stem });
         }, $exe, $filename, $path);
     }
     _write_portable_zip($exe, $filename, $path);
-    $self->_append_io("[zip] $path\n");
+    $self->_record_portable_zip($path, $stem);
 }
 
 sub _write_portable_zip {
@@ -1553,8 +1750,11 @@ sub _replace_output {
         for grep { defined $_ } @{$self}{qw(txt_cmd_io package_output)};
 }
 
+our $worker_attempt;
+
 sub _diagnostic_line {
     my ($event, %detail) = @_;
+    $detail{attempt} //= $worker_attempt if defined $worker_attempt;
     require POSIX;
     my $time = POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime);
     my $fields = JSON::PP->new->canonical->encode({ _diagnostic_origin(1), %detail });
@@ -1595,14 +1795,23 @@ sub _start_build_worker {
     my %origin = _diagnostic_origin(1);
     my $queue = $self->{_q};
     my $verbose = $self->{_verbose_diagnostics};
+    my $attempt = join '-', $$, time, ++$self->{_worker_attempt_number};
     my $worker = eval { threads->create(sub {
+        local $worker_attempt = $attempt;
+        my $started = time;
+        $queue->enqueue(_diagnostic_line('Worker started', %origin, stage => $stage)) if $verbose;
         local $SIG{__WARN__} = sub {
             $queue->enqueue($verbose ? _diagnostic_line('Worker warning', %origin, stage => $stage, message => $_[0])
                 : "[$stage] $_[0]");
         };
         my $ok = eval { $task->(@args); 1 };
+        my $error = $@;
+        if ($verbose) {
+            $queue->enqueue(_diagnostic_line('Worker returned', %origin, stage => $stage,
+                elapsed_seconds => time - $started, exception => $error || undef));
+        }
         if (!$ok) {
-            $queue->enqueue("[$stage] $@", { type => $failure_type, exit_code => 1 });
+            $queue->enqueue("[$stage] $error", { type => $failure_type, exit_code => 1 });
         }
     }) };
     if (!$worker) {
@@ -1850,7 +2059,7 @@ sub _reset_run_exe_state {
 
     $self->{_makefile_has_run}    = 0;
     $self->{_last_make_exit_code} = undef;
-    delete $self->{_built_inputs};
+    delete @{$self}{qw(_built_inputs _built_stamp _built_recipe)};
     $self->_set_run_exe_button_state(0);
 }
 
@@ -1866,6 +2075,8 @@ sub _has_current_build {
     my ($self) = @_;
     return 0 unless $self->{_makefile_has_run} && $self->_playable_project_exe();
     my $built = $self->{_built_inputs} or return 0;
+    return 0 if $self->{_built_stamp} && $self->{_built_stamp} ne _output_stamp($self->_built_exe_path);
+    return 0 if $self->{_built_recipe} && $self->{_built_recipe} ne $self->_build_recipe_digest;
     my $current = eval { $self->_packaging_source_digest() };
     return defined($current) && $built eq $current;
 }
@@ -1883,7 +2094,7 @@ sub _show_makefile_next_step {
     if (!$idle) {
         $text = 'Wait for the current scan or build to finish.';
     } elsif ($self->{_pending_makefile}) {
-        $text = 'Edit or save the generated Makefile. Run it after saving to enable Test EXE.';
+        $text = 'Edit or save the generated Makefile. Run it after saving to enable Run EXE.';
     } elsif ($self->{_scan_failed} && $saved) {
         $text = 'Generate and save a fresh Makefile after changing the build settings.';
     } elsif (!$saved) {
@@ -1891,11 +2102,11 @@ sub _show_makefile_next_step {
             ? 'Generate or load a Makefile to edit it. Generate first to enable Save.'
             : 'Choose a Perl source on Package Application, then generate or load a Makefile.';
     } elsif ($self->{_makefile_has_run}) {
-        $text = 'Build succeeded. Test EXE is ready. Generate a new Makefile to enable Save again.';
+        $text = 'Build succeeded. Run EXE is ready. Generate a new Makefile to enable Save again.';
     } elsif (defined($self->{_last_make_exit_code}) && $self->{_last_make_exit_code}) {
-        $text = 'Build failed. Check the output and run the Makefile again to enable Test EXE.';
+        $text = 'Build failed. Check the output and run the Makefile again to enable Run EXE.';
     } else {
-        $text = 'Run the saved Makefile to enable Test EXE. Generate a new Makefile to enable Save.';
+        $text = 'Run the saved Makefile to enable Run EXE. Generate a new Makefile to enable Save.';
     }
     if ($text ne $hint->GetLabel) {
         $hint->SetLabel($text);
@@ -1932,7 +2143,7 @@ sub _set_build_activity {
     my $status = $self->GetStatusBar;
     my $activity = $self->{build_activity};
     if (defined $phase) {
-        $status->SetStatusText($phase);
+        $status->SetStatusText($self->{_disk_warning} ? "$phase $self->{_disk_warning}" : $phase);
         $activity->SetToolTip($phase);
         $status->SetStatusWidths(-3, -2, 12 * $status->GetCharWidth);
         $self->_position_build_activity;
@@ -1975,6 +2186,8 @@ sub _drain_worker_queue {
                     $self->SetStatusText($msg->{error} || "DLL scan failed (exit $msg->{exit_code}). See build output.");
                 } else {
                     $self->{_dll_report} = $msg->{dlls};
+                    $self->_save_provenance_snapshot('dll', $msg->{provenance}, $msg->{environment})
+                        if $msg->{provenance};
                     if ($operation eq 'find') {
                         my $count = scalar @{$self->{_dll_report} // []};
                         $self->_append_io("[build] Found $count DLL(s). See Shared Libraries for the list.\n");
@@ -2009,11 +2222,18 @@ sub _drain_worker_queue {
                     $exit = 1;
                 }
                 $self->_append_io("\n[make done] exit_code=$exit\n");
-                $self->{_built_inputs} = $msg->{source_digest} unless $exit;
+                unless ($exit) {
+                    $self->{_built_inputs} = $msg->{source_digest};
+                    $self->{_built_stamp} = _output_stamp($msg->{exe});
+                    $self->{_built_recipe} = $self->_build_recipe_digest;
+                }
                 $self->_mark_makefile_run_complete($exit);
                 $self->_packaging_stage_finished('build', $exit,
-                    $exit ? 'Build failed. See build output.' : 'EXE built. Test EXE is ready.');
-                $self->_append_io("[makefile] EXE: $msg->{exe}\n") unless $exit;
+                    $exit ? 'Build failed. See build output.' : 'EXE built. Run EXE is ready.');
+                unless ($exit) {
+                    $self->_append_io("[makefile] EXE: $msg->{exe}\n");
+                    $self->_remember_mode_artifacts;
+                }
                 $self->_refresh_run_makefile_button_state();
                 if ($self->{_build_through_installer} && ($exit || !$self->_has_current_build
                         || !$self->_packaging_workflow_ready || !$self->compile_iss_file(undef, 1))) {
@@ -2024,7 +2244,7 @@ sub _drain_worker_queue {
                 next;
             }
             if (($msg->{type} // '') eq 'ZIP_DONE') {
-                $self->_append_io("[zip] $msg->{path}\n") unless $msg->{exit_code};
+                $self->_record_portable_zip($msg->{path}, $msg->{stem}) unless $msg->{exit_code};
                 $self->_packaging_stage_finished('zip', $msg->{exit_code},
                     $msg->{exit_code} ? 'Portable ZIP failed. See Output.' : 'Portable ZIP created.');
                 next;
@@ -3127,36 +3347,160 @@ sub _build_mode_settings {
     };
 }
 
+my @mode_artifact_fields = qw(makefile_saved_path generated_makefile pending_makefile scan_failed
+    iss_saved_path review_installer_preview iss_last_installer_path iss_has_compiled
+    iss_last_compile_exit compiled_package);
+
+sub _output_stamp {
+    my ($path) = @_;
+    my @info = stat $path;
+    return @info ? join(':', @info[7, 9]) : '';
+}
+
+sub _build_recipe_digest {
+    my ($self) = @_;
+    require Digest::SHA;
+    return Digest::SHA::sha256_hex(
+        Encode::encode('UTF-8', _makefile_recipe($self->_current_makefile_text)));
+}
+
+sub _remember_mode_artifacts {
+    my ($self) = @_;
+    my $mode = $self->{_build_mode} // 'release';
+    my $previous = $self->{_mode_artifacts}{$mode}{build};
+    my $record = { map { ($_ => $self->{"_$_"}) }
+        grep { defined $self->{"_$_"} } @mode_artifact_fields };
+    $record->{iss_preview} = $self->_iss_preview_text;
+    $record->{checks} = { %{$self->{_packaging_checks} // {}} };
+    $record->{results} = { %{$self->{_packaging_results} // {}} };
+    if ($self->{_makefile_has_run} && $self->{_built_inputs} && $self->{_built_stamp}) {
+        $record->{build} = {
+            inputs => $self->{_built_inputs}, stamp => $self->{_built_stamp},
+            recipe => $self->{_built_recipe}, exe => _packaging_path_key($self->_built_exe_path),
+            environment => $self->_active_environment_key,
+        };
+    } elsif ($previous) {
+        $record->{build} = $previous;
+    }
+    $self->{_mode_artifacts}{$mode} = $record;
+    return $self->{_mode_artifacts};
+}
+
+sub _read_mode_artifacts {
+    my ($value) = @_;
+    return {} unless ref($value) eq 'HASH';
+    my %modes;
+    for my $mode (qw(release console)) {
+        my $state = $value->{$mode};
+        next unless ref($state) eq 'HASH';
+        my $record = $modes{$mode} = {
+            map { ($_ => $state->{$_}) }
+            grep { defined($state->{$_}) && !ref($state->{$_}) } @mode_artifact_fields, 'iss_preview'
+        };
+        for my $kind (qw(checks results build)) {
+            my $data = $state->{$kind};
+            next unless ref($data) eq 'HASH';
+            my @keys = $kind eq 'build' ? qw(inputs stamp recipe exe environment) : qw(source build exe zip installer install);
+            $record->{$kind} = { map { ($_ => $data->{$_}) } grep { defined($data->{$_}) && !ref($data->{$_}) } @keys };
+        }
+    }
+    return \%modes;
+}
+
+sub _restore_mode_build {
+    my ($self, $record) = @_;
+    my $exe = $self->_built_exe_path;
+    my $subsystem = _pe_subsystem($exe);
+    return unless defined($subsystem) && $subsystem == (($self->{_build_mode} // '') eq 'console' ? 3 : 2);
+    my $build = $record->{build};
+    my $makefile = $self->{_makefile_saved_path} // '';
+    if (!$build) {
+        # Recover verified generated pairs from projects saved before mode
+        # receipts were introduced. A custom Makefile still needs a build.
+        my $text = -f $makefile ? $self->_read_text_file($makefile) : '';
+        my ($digest) = $text =~ /^# Martha source digest: ([a-f0-9]{64})\r?$/m;
+        return unless $digest && (stat($exe))[9] >= (stat($makefile))[9];
+        my ($perl) = $text =~ /^# Martha Perl: ([^\r\n]+)\r?$/m;
+        my ($pcdem) = $text =~ /^# PCDEM environment: ([^\r\n]+)\r?$/m;
+        my $env = eval { $self->_dependency_environment };
+        return unless $env && ($perl ? _packaging_path_key($perl) eq _packaging_path_key($env->{perl})
+            : defined($pcdem) && $pcdem eq ($env->{id} // ''));
+        my $vars = $self->_parse_makefile_vars($text);
+        return unless ($vars->{EXE} // '') eq $self->_configured_exe_name
+            && _packaging_path_key($self->_resolve_project_dir($vars->{DIST} // '')) eq
+                _packaging_path_key($self->_configured_dist_path);
+        $build = { inputs => $digest, stamp => _output_stamp($exe), recipe => $self->_build_recipe_digest,
+            exe => _packaging_path_key($exe), environment => $self->_active_environment_key };
+    }
+    my $inputs = eval { $self->_packaging_source_digest };
+    return unless defined($inputs) && $inputs eq ($build->{inputs} // '')
+        && -f $makefile && ($build->{recipe} // '') eq $self->_build_recipe_digest
+        && ($build->{exe} // '') eq _packaging_path_key($exe)
+        && ($build->{stamp} // '') eq _output_stamp($exe)
+        && ($build->{environment} // '') eq $self->_active_environment_key;
+    $self->{_built_inputs} = $inputs;
+    $self->{_built_stamp} = $build->{stamp};
+    $self->{_built_recipe} = $build->{recipe};
+    $self->{_scan_failed} = 0;
+    $self->_mark_makefile_run_complete(0);
+    $self->{_packaging_results}{build} //= 'Complete';
+    $self->_diagnostic('Build retained for startup behavior', mode => $self->{_build_mode}, exe => $exe,
+        makefile => $makefile, source_digest => $inputs, subsystem => $subsystem);
+    return 1;
+}
+
 sub _switch_build_mode {
     my ($self, $mode) = @_;
     my $previous = $self->{_build_mode} // 'release';
-    if ($previous eq $mode || $self->{_build_in_progress} || $self->{_installer_build_in_progress}) {
+    if ($previous eq $mode || $self->{_packaging_active} || $self->{_build_in_progress}
+            || $self->{_installer_build_in_progress}) {
         $self->_refresh_environment_selector();
         return;
     }
     my $settings = $self->_build_mode_settings();
     $self->{_build_modes}{$previous} = $settings;
+    $self->_remember_mode_artifacts;
     my $next = $self->{_build_modes}{$mode} // {
         %$settings,
         dist => $mode eq 'console' ? 'dist-console' : 'dist',
         release => $mode eq 'console' ? 'release-console' : 'release',
     };
+    my $artifacts = $self->{_mode_artifacts}{$mode} // {};
     $self->{_build_mode} = $mode;
+    $self->{_packaging_checks} = { %{$artifacts->{checks} // {}} };
+    $self->{_packaging_results} = { %{$artifacts->{results} // {}} };
+    for my $field (@mode_artifact_fields) {
+        $self->{"_$field"} = $artifacts->{$field};
+    }
+    $self->_set_preview_text($artifacts->{iss_preview} // '');
+    $self->{_iss_pending_seed} = !_trim($self->_iss_preview_text());
     for my $field (qw(dist release exe)) {
         $self->{"makefile_$field"}->ChangeValue($next->{$field} // '');
     }
     for my $field (qw(local_environment_id pcdem_environment_id environment_name environment_requirements)) {
         $self->{"_$field"} = $next->{$field};
     }
-    delete @{$self}{qw(_standalone_environment _dependency_checks)};
-    $self->_invalidate_makefile();
-    # Keep the other configuration's files on disk. The next Generate action
-    # gets a separate default Makefile name and its own output directory.
-    delete @{$self}{qw(_makefile_saved_path)};
-    $self->{_review_installer_preview} ||= length(_trim($self->_iss_preview_text())) > 0;
+    delete @{$self}{qw(_standalone_environment _dependency_checks _dll_report _external_iss_edit _disk_warning)};
+    $self->_reset_run_exe_state;
     $self->_show_pcdem_environment();
     $self->_sync_derived_fields();
-    $self->_append_io("[build] Start up Behavior: " . ($mode eq 'console' ? 'Show console' : 'Hide console') . "\n");
+    if (!$self->{_makefile_saved_path}) {
+        my $name = $mode eq 'console' ? 'Martha-console.mk'
+            : $self->{_source_root} || -f File::Spec->catfile($self->_project_root_path, 'Makefile') ? 'Martha.mk' : 'Makefile';
+        my $legacy = File::Spec->catfile($self->_project_root_path, $name);
+        if (-f $legacy && $self->_read_text_file($legacy) =~ /^# Martha source digest: [a-f0-9]{64}/m) {
+            $self->{_makefile_saved_path} = $legacy;
+            $self->{_scan_failed} = 1;
+        }
+    }
+    my $restored = $self->_restore_mode_build($artifacts);
+    my $label = $mode eq 'console' ? 'Show console' : 'Hide console';
+    my $message = $restored ? "$label. Existing EXE ready to run." : "$label. Build EXE to run this mode.";
+    $self->SetStatusText($message);
+    $self->_diagnostic('Startup behavior switched', previous => $previous, mode => $mode,
+        restored_build => $restored ? 1 : 0, exe => $self->_built_exe_path, makefile => $self->{_makefile_saved_path});
+    $self->_append_io("[build] Start up Behavior: $message\n");
+    $self->_refresh_run_makefile_button_state();
 }
 
 sub _project_state_hash {
@@ -3170,6 +3514,9 @@ sub _project_state_hash {
         format              => 'wxperl-helper-project',
         build_mode          => $active,
         build_modes         => \%modes,
+        mode_artifacts      => $self->_remember_mode_artifacts,
+        zip_exports         => ($self->{_zip_exports} // {}),
+        zip_folder          => ($self->{_zip_folder} // ''),
         local_environment_id => ($self->{_local_environment_id} // ''),
         environment_name     => ($self->{_environment_name} // ''),
         environment_requirements => ($self->{_environment_requirements} // {}),
@@ -3178,6 +3525,7 @@ sub _project_state_hash {
         version             => PROJECT_FORMAT_VERSION,
         makefile_stale      => $self->{_scan_failed} ? 1 : 0,
         packaging_checks    => ($self->{_packaging_checks} // {}),
+        dependency_provenance => ($self->{_provenance} // {}),
         package_choices     => [map { $package_choices[$_][0] } @{$self->{_package_choices} // []}],
         force_modules       => $self->{_force_modules} // [],
         resources           => $self->{_resources} // [],
@@ -3219,7 +3567,9 @@ sub _apply_project_state {
     $self->_finish_import_draft();
 
     $data ||= {};
-    delete @{$self}{qw(_packaging_checks _packaging_results _compiled_package)};
+    require App::Martha::Provenance;
+    $self->{_provenance} = App::Martha::Provenance::read_saved($data->{dependency_provenance});
+    delete @{$self}{qw(_packaging_checks _packaging_results _compiled_package _disk_warning)};
     if (ref($data->{packaging_checks}) eq 'HASH') {
         $self->{_packaging_checks} = {
             map { ($_ => $data->{packaging_checks}{$_}) }
@@ -3235,9 +3585,15 @@ sub _apply_project_state {
     $self->{_environment_name} = _trim($data->{environment_name});
     $self->{_environment_requirements} = App::Martha::Profiles::read_fingerprint($data->{environment_requirements});
     $self->{_build_mode} = ($data->{build_mode} // '') eq 'console' ? 'console' : 'release';
+    $self->{_mode_artifacts} = _read_mode_artifacts($data->{mode_artifacts});
+    my $exports = ref($data->{zip_exports}) eq 'HASH' ? $data->{zip_exports} : {};
+    $self->{_zip_exports} = { map { ($_ => $exports->{$_}) }
+        grep { defined($exports->{$_}) && $exports->{$_} =~ /\A[1-9][0-9]{0,8}\z/ } keys %$exports };
+    $self->{_zip_folder} = ref($data->{zip_folder}) ? '' : ($data->{zip_folder} // '');
     $self->{_build_modes} = App::Martha::Profiles::read_modes($data->{build_modes});
     my $moved = $data->{build_file_root} &&
         _packaging_path_key($data->{build_file_root}) ne _packaging_path_key($data->{source_root});
+    $self->{_mode_artifacts} = {} if $moved;
     $self->{_review_installer_preview} = $data->{review_installer_preview} || ($moved && $data->{iss_preview_text});
 
     $self->{_source_root} = _trim($data->{source_root});
@@ -3364,6 +3720,14 @@ sub _apply_project_state {
     $self->{_iss_last_compile_exit}   = undef;
     $self->{_iss_last_installer_path} = '';
     $self->_reset_run_exe_state();
+    if (!$moved) {
+        my $active = $self->{_mode_artifacts}{$self->{_build_mode}} // {};
+        if ($self->_restore_mode_build($active) && -f ($active->{iss_last_installer_path} // '')) {
+            $self->{_iss_last_installer_path} = $active->{iss_last_installer_path};
+            $self->{_compiled_package} = $active->{compiled_package};
+        }
+    }
+
     $self->_refresh_run_makefile_button_state();
 
     my $tab = $data->{selected_tab};
@@ -3892,7 +4256,9 @@ sub _edit_packaging_paths {
                 wxDefaultPosition, [600, 65], wxTE_MULTILINE | wxTE_READONLY), 0, wxALL | wxEXPAND, 8);
         }
         my $report = $self->{_dll_report};
-        my $text = $report ? join("\n", @$report)
+        require App::Martha::Provenance;
+        my $text = App::Martha::Provenance::describe($self->{_provenance}{dll});
+        $text ||= $report ? join("\n", @$report)
             : 'Use Find DLLs to see what Martha detects for this project.';
         $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Detected by the last successful scan'), 0, wxALL, 8);
         $layout->Add(Wx::TextCtrl->new($dialog, wxID_ANY, _versioned_output($text), wxDefaultPosition,
@@ -4060,7 +4426,7 @@ sub _dependency_command {
 sub _probe_project_dependencies {
     my ($env, $root, $entry, @package_modules) = @_;
     require App::Martha::Dependencies;
-    my ($requirements, $local) = App::Martha::Dependencies::requirements($root, $entry, @package_modules);
+    my ($requirements, $local, $origins) = App::Martha::Dependencies::requirements($root, $entry, @package_modules);
     my $dir = File::Temp::tempdir('martha-deps-XXXXXX', TMPDIR => 1, CLEANUP => 0);
     my ($probe, $input, $output) = map { File::Spec->catfile("$dir", $_) } qw(probe.pl modules.json result.json);
     my $result = eval {
@@ -4076,6 +4442,7 @@ sub _probe_project_dependencies {
         open my $fh, '<:raw', $output or die "Perl dependency probe did not write results.\n$command\n$log";
         my $checks = JSON::PP::decode_json(do { local $/; <$fh> });
         close $fh;
+        $_->{origins} = $origins->{$_->{module}} // [] for @$local, @$checks;
         { checks => [@$local, @$checks], log => $log, command => $command, exit_code => $exit };
     };
     my $error = $@;
@@ -4087,6 +4454,94 @@ sub _probe_project_dependencies {
     warn "Could not remove $dir: $!\n" unless rmdir $dir;
     die $error unless $result;
     return $result;
+}
+
+sub _save_provenance_snapshot {
+    my ($self, $kind, $entries, $env) = @_;
+    require POSIX;
+    my $snapshot = {
+        time => POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime),
+        martha => App::Martha::release_label(),
+        source => $self->{perl_script_path}->GetValue,
+        mode => $self->{_build_mode} // 'release',
+        environment => $env->{name} // 'Selected Perl',
+        perl => $env->{perl} // $^X,
+        entries => $entries,
+    };
+    $self->{_provenance}{$kind} = $snapshot;
+    if ($self->{_verbose_diagnostics}) {
+        require App::Martha::Provenance;
+        my $label = $kind eq 'dll' ? 'DLL provenance' : 'Perl dependency provenance';
+        $self->_append_io("\n=== $label ===\n" . App::Martha::Provenance::describe($snapshot));
+    }
+}
+
+sub show_dependency_provenance {
+    my ($self, $event) = @_;
+    require App::Martha::Provenance;
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Dependency Provenance',
+        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER));
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $book = Wx::Notebook->new($dialog, wxID_ANY);
+    my @views;
+    for my $tab ([perl => 'Perl dependencies'], [dll => 'Shared libraries']) {
+        my ($kind, $label) = @$tab;
+        my $page = Wx::Panel->new($book, wxID_ANY);
+        my $content = App::Martha::Provenance::describe($self->{_provenance}{$kind});
+        $content ||= $kind eq 'perl' ? "Use Review Dependencies to create a report.\n"
+            : "Use Find DLLs to create a report.\n";
+        my $text = Wx::TextCtrl->new($page, wxID_ANY, _versioned_output($content),
+            wxDefaultPosition, [680, 360], wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
+        my $sizer = Wx::BoxSizer->new(wxVERTICAL);
+        $sizer->Add($text, 1, wxEXPAND | wxALL, 6);
+        $page->SetSizer($sizer);
+        push @views, $text;
+        $book->AddPage($page, $label);
+    }
+    my $note = Wx::StaticText->new($dialog, wxID_ANY,
+        'Each tab shows the last recorded scan for its listed environment. Save the project to keep these reports.');
+    $note->Wrap(680);
+    $layout->Add($note, 0, wxALL | wxEXPAND, 8);
+    $layout->Add($book, 1, wxEXPAND | wxLEFT | wxRIGHT, 8);
+    my $buttons = Wx::BoxSizer->new(wxHORIZONTAL);
+    my $copy = Wx::Button->new($dialog, wxID_ANY, 'Copy Output');
+    _label_button_icon($copy, sub { _packaging_icon('copy', $_[0]) });
+    Wx::Event::EVT_BUTTON($dialog, $copy, sub { $self->_copy_text($views[$book->GetSelection]->GetValue); });
+    $buttons->Add($copy, 0, wxRIGHT, 8);
+    $buttons->Add($dialog->CreateButtonSizer(wxOK), 0);
+    $layout->Add($buttons, 0, wxALL, 8);
+    $dialog->SetSizerAndFit($layout);
+    $dialog->ShowModal;
+    $dialog->Destroy;
+}
+
+sub _dependency_provenance_rows {
+    my ($checks) = @_;
+    my (%by_path, @rows);
+    for my $check (@$checks) {
+        my $row = {
+            name => $check->{module}, path => $check->{path}, resolution => $check->{resolution},
+            state => _dependency_state_label($check->{state}), version => $check->{version},
+            evidence => [@{$check->{origins} // []}],
+        };
+        push @rows, $row;
+        $by_path{_packaging_path_key($check->{path})} = $row if $check->{path};
+    }
+    for my $check (@$checks) {
+        for my $loaded (@{$check->{observedPerl} // []}) {
+            my $key = _packaging_path_key($loaded->{path});
+            my $row = $by_path{$key};
+            if (!$row) {
+                (my $name = $loaded->{module_file}) =~ s{[\\/]}{::}g;
+                $name =~ s/\.pm\z//;
+                $row = $by_path{$key} = { name => $name, path => $loaded->{path},
+                    state => 'Observed', resolution => 'Loaded by selected Perl', evidence => [] };
+                push @rows, $row;
+            }
+            push @{$row->{evidence}}, { method => 'Observed while loading', required_by => $check->{module} };
+        }
+    }
+    return \@rows;
 }
 
 sub _dependency_state_label {
@@ -4139,6 +4594,7 @@ sub _check_project_dependencies {
         }
     }
     $self->{_dependency_checks} = \@checks;
+    $self->_save_provenance_snapshot('perl', _dependency_provenance_rows(\@checks), $env);
     return scalar(@blocked) == 0 if $show < 0 || (!$show && !@blocked);
 
     my @repair = grep {
@@ -4331,7 +4787,8 @@ sub _install_project_dependencies {
     my $output = Wx::TextCtrl->new($dialog, wxID_ANY, _versioned_output(), wxDefaultPosition, [700, 340],
         wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
     my $buttons = Wx::BoxSizer->new(wxHORIZONTAL);
-    my $copy = Wx::Button->new($dialog, wxID_ANY, '&Copy All Output');
+    my $copy = Wx::Button->new($dialog, wxID_ANY, '&Copy Output');
+    _label_button_icon($copy, sub { _packaging_icon('copy', $_[0]) });
     my $close = Wx::Button->new($dialog, wxID_CLOSE, 'Stop Build');
     $buttons->Add($copy, 0, wxRIGHT, 8);
     $buttons->Add($close);
@@ -4908,7 +5365,7 @@ sub run_exe_file {
     if (!$self->_has_current_build()) {
         _message_box(
             "Build the current EXE before testing it. Play can open an earlier build.",
-            "Test EXE",
+            "Run EXE",
             wxOK | wxICON_INFORMATION,
             $self
         );
@@ -4923,7 +5380,7 @@ sub run_exe_file {
     if (!$exe_path) {
         _message_box(
             "Set Build Output Directory (DIST) and Executable Filename (EXE) on the Package Application tab.",
-            "Test EXE",
+            "Run EXE",
             wxOK | wxICON_INFORMATION,
             $self
         );
@@ -4933,7 +5390,7 @@ sub run_exe_file {
     if (!-f $exe_path) {
         _message_box(
             "The configured built EXE was not found:\n\n$exe_path",
-            "Test EXE",
+            "Run EXE",
             wxOK | wxICON_ERROR,
             $self
         );
@@ -4947,24 +5404,62 @@ sub _launch_project_exe {
     my ($self, $exe_path) = @_;
     $exe_path = File::Spec->rel2abs($exe_path);
     my $run_dir = File::Basename::dirname($exe_path);
-    $self->_diagnostic('Test packaged executable', exe => $exe_path, cwd => $run_dir,
-        bytes => -s $exe_path, launcher => $^X, environment => $self->_active_environment_key);
+    my $subsystem = _pe_subsystem($exe_path);
+    my $console = $^O eq 'MSWin32' && ($subsystem // 0) == 3;
+    $self->_diagnostic('Run packaged executable', exe => $exe_path, cwd => $run_dir,
+        bytes => -s $exe_path, launcher => $^X, environment => $self->_active_environment_key,
+        requested_mode => $self->{_build_mode}, pe_subsystem => $subsystem, new_console => $console ? 1 : 0);
 
-    $self->_append_io("\n=== Testing EXE ===\n");
-    $self->_append_io("[exe] Built EXE=$exe_path\n\n");
-
-    my $q = $self->{_q};
-
-    $self->_packaging_stage_started('exe', 'Testing EXE...');
-    $self->_start_build_worker('Test EXE', 'EXE_DONE', sub {
-        my ($path, $dir, $qref, $verbose) = @_;
-        # A file keeps Perl source and its quotes out of the Windows command line.
+    $self->_append_io("\n=== Running EXE ===\n[exe] Built EXE=$exe_path\n\n");
+    my $queue = $self->{_q};
+    $self->_packaging_stage_started('exe', 'Running EXE...');
+    $self->_start_build_worker('Run EXE', 'EXE_DONE', sub {
+        my ($path, $dir, $console, $verbose) = @_;
+        # A script keeps Perl source and its quotes out of the Windows command line.
         my $wrapper = File::Temp->new(TEMPLATE => 'martha-exe-XXXXXX', SUFFIX => '.pl', TMPDIR => 1);
         print {$wrapper} <<'PERL' or die "Could not write the EXE launcher: $!\n";
 use strict;
 use warnings;
+sub start_windows_process {
+    my ($flags, $cwd, @args) = @_;
+    require Win32::Process;
+    # CreateProcess parses a quoted Windows argument list. An ending backslash
+    # has to be doubled before its closing quote, including for a drive root.
+    my $line = join ' ', map { my $arg = $_; $arg =~ s/(\\+)\z/$1$1/; qq{"$arg"} } @args;
+    Win32::Process::Create(my $process, $args[0], $line, 0, $flags, $cwd)
+        or die "Could not start $args[0]: $^E\n";
+    return $process;
+}
+
+sub copy_available_output {
+    my ($path, $offset, $destination) = @_;
+    open my $input, '<:raw', $path or return;
+    seek $input, $$offset, 0 or die "Could not seek EXE output: $!\n";
+    while (read($input, my $chunk, 8192)) {
+        $$offset += length $chunk;
+        $destination->($chunk);
+    }
+    close $input;
+}
+
+my ($mode, $path, $dir, $log) = @ARGV;
+if ($mode eq 'console') {
+    # Leave the screen and keyboard attached to the console. The sibling
+    # launcher records both streams while this one echoes them to the screen.
+    $| = 1;
+    my $child = start_windows_process(0, $dir, $^X, __FILE__, 'record', $path, $dir, $log);
+    my $offset = 0;
+    while (!$child->Wait(100)) {
+        copy_available_output($log, \$offset, sub { print STDOUT $_[0] });
+    }
+    copy_available_output($log, \$offset, sub { print STDOUT $_[0] });
+    $child->GetExitCode(my $exit);
+    exit $exit;
+}
+if ($mode eq 'record') {
+    open STDOUT, '>>:raw', $log or die "Could not log EXE output: $!\n";
+}
 open STDERR, '>&', \*STDOUT or die "Could not capture EXE errors: $!\n";
-my ($path, $dir) = @ARGV;
 chdir $dir or die "Could not open EXE working directory $dir: $!\n";
 system { $path } $path;
 my $status = $?;
@@ -4975,16 +5470,42 @@ if ($status == -1) {
 exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
 PERL
         close $wrapper or die "Could not close the EXE launcher: $!\n";
-        my @argv = ($^X, "$wrapper", $path, $dir);
-        $qref->enqueue(_diagnostic_line('Launch EXE command', argv => \@argv, cwd => $dir)) if $verbose;
-        open my $fh, '-|', @argv or die "Could not run EXE launcher for $path: $!\n";
-        $qref->enqueue($_) while <$fh>;
-        close $fh;
-        my $status = $?;
-        my $exit = $status == -1 ? 127 : $status & 127 ? 128 + ($status & 127) : $status >> 8;
-        $qref->enqueue(_diagnostic_line('Executable wrapper finished', wait_status => $status, exit_code => $exit)) if $verbose;
-        $qref->enqueue({ type => 'EXE_DONE', exit_code => $exit });
-    }, $exe_path, $run_dir, $q, $self->{_verbose_diagnostics});
+        my $exit;
+        if ($console) {
+            require Win32::Process;
+            my $log = File::Temp->new(TEMPLATE => 'martha-console-XXXXXX', TMPDIR => 1);
+            close $log or die "Could not prepare the console log: $!\n";
+            my @argv = ($^X, "$wrapper", 'console', $path, $dir, "$log");
+            $queue->enqueue(_diagnostic_line('Launch EXE command', argv => \@argv, cwd => $dir,
+                new_console => 1)) if $verbose;
+            my $command = join ' ', map { my $arg = $_; $arg =~ s/(\\+)\z/$1$1/; qq{"$arg"} } @argv;
+            Win32::Process::Create(my $process, $^X, $command, 0, Win32::Process::CREATE_NEW_CONSOLE(), $dir)
+                or die "Could not open the EXE console: $^E\n";
+            my $offset = 0;
+            my $drain = sub {
+                open my $output, '<:raw', "$log" or die "Could not read the EXE console log: $!\n";
+                seek $output, $offset, 0 or die "Could not seek the EXE console log: $!\n";
+                while (read($output, my $chunk, 8192)) {
+                    $offset += length $chunk;
+                    $queue->enqueue($chunk);
+                }
+                close $output;
+            };
+            $drain->() while !$process->Wait(150);
+            $drain->();
+            $process->GetExitCode($exit);
+        } else {
+            my @argv = ($^X, "$wrapper", 'hidden', $path, $dir);
+            $queue->enqueue(_diagnostic_line('Launch EXE command', argv => \@argv, cwd => $dir)) if $verbose;
+            open my $fh, '-|', @argv or die "Could not run EXE launcher for $path: $!\n";
+            $queue->enqueue($_) while <$fh>;
+            close $fh;
+            my $status = $?;
+            $exit = $status == -1 ? 127 : $status & 127 ? 128 + ($status & 127) : $status >> 8;
+        }
+        $queue->enqueue(_diagnostic_line('Executable launcher finished', exit_code => $exit)) if $verbose;
+        $queue->enqueue({ type => 'EXE_DONE', exit_code => $exit });
+    }, $exe_path, $run_dir, $console, $self->{_verbose_diagnostics});
 }
 
 sub load_makefile_file {
@@ -5242,6 +5763,9 @@ sub run_makefile_file {
         return;
     }
 
+    $self->_warn_about_disk_space('Build EXE', _packaging_temp_locations(),
+        ['EXE output', $self->_configured_dist_path])
+        unless $self->{_scan_operation} || $self->{_build_through_installer};
     $self->_set_makefile_button_enabled('button_2', 0);
     $self->_reset_run_exe_state();
     $self->{_build_in_progress} = 1;
@@ -5353,6 +5877,55 @@ PERL
     return @$paths;
 }
 
+sub _dll_import_table {
+    my ($env, $paths) = @_;
+    require App::Martha::Provenance;
+    return {} unless -f ($env->{tools}{objdump} // '');
+    my @files = sort grep { -f $_ } @$paths;
+    my (%imports, @batch);
+    # Keep each Windows command comfortably below cmd.exe's length limit.
+    my $bytes = 0;
+    my $read = sub {
+        return unless @batch;
+        my $command = eval { _pcdem_command($env, 'objdump', '-p', @batch) };
+        @batch = ();
+        $bytes = 0;
+        return unless $command;
+        my $output = qx{$command 2>&1};
+        my $parsed = App::Martha::Provenance::parse_objdump_imports($output);
+        @imports{keys %$parsed} = values %$parsed;
+    };
+    for my $file (@files) {
+        next unless eval { _pcdem_arg($file); 1 };
+        $read->() if $bytes + length($file) > 3000;
+        push @batch, $file;
+        $bytes += length($file) + 3;
+    }
+    $read->();
+    return \%imports;
+}
+
+sub _dll_provenance_rows {
+    my ($env, $selected, $evidence, $parent_modules) = @_;
+    require App::Martha::Provenance;
+    my %paths = map { (_packaging_path_key($_) => $_) } (@$selected, keys %$parent_modules);
+    my $imports = _dll_import_table($env, [values %paths]);
+    my @rows;
+    for my $path (sort @$selected) {
+        my $key = _packaging_path_key($path);
+        my @reasons = @{$evidence->{$key} // []};
+        for my $parent (App::Martha::Provenance::imported_by($imports, $path)) {
+            next if _packaging_path_key($parent) eq $key;
+            my $module = $parent_modules->{_packaging_path_key($parent)};
+            push @reasons, { method => 'PE import table (objdump)',
+                required_by => $module ? "$module ($parent)" : $parent };
+        }
+        push @rows, { name => File::Basename::basename($path), path => $path,
+            state => 'Selected for packaging', evidence => \@reasons };
+    }
+    return \@rows;
+}
+
 sub _scan_project {
     my ($self, $operation) = @_;
     my $find_only = $operation eq 'find';
@@ -5386,6 +5959,9 @@ sub _scan_project {
     $self->_ensure_default_exe_name_from_script($script);
     $self->_normalize_exe_configuration();
     $self->_sync_derived_fields();
+
+    $self->_warn_about_disk_space($title, _packaging_temp_locations(),
+        ($find_only ? () : ['EXE output', $self->_configured_dist_path]));
 
     delete $self->{_standalone_environment};
     unless ($self->_check_project_dependencies(0)) {
@@ -5463,7 +6039,12 @@ sub _scan_project {
     }
     $self->_append_io("[build] Perl profile DLL: $_\n") for @profile_dlls;
     $self->_append_io("[build] Project DLL: $_\n") for @{$self->{_always_include} // []};
-    my @always_include = (@profile_dlls, @{$self->{_always_include} // []});
+    my @project_dlls = @{$self->{_always_include} // []};
+    my @always_include = (@profile_dlls, @project_dlls);
+    my %parent_modules;
+    for my $check (@{$self->{_dependency_checks} // []}) {
+        $parent_modules{_packaging_path_key($_)} //= $check->{module} for @{$check->{observedDLLs} // []};
+    }
     for my $dll (@always_include, @module_dlls) {
         unless ($dll =~ /\.dll\z/i && File::Spec->file_name_is_absolute($dll) && -f $dll && eval { _pcdem_arg($dll) }) {
             $self->_append_io("[build] Explicit DLL missing or invalid: $dll\n");
@@ -5515,7 +6096,7 @@ sub _scan_project {
     my $console = ($self->{_build_mode} // '') eq 'console';
     my $q = $self->{_q};
     $self->_start_build_worker('DLL scan', 'DONE', sub {
-        my ($scan_dir, $find_only, $script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, $module_dlls, $source_digest, $console, $verbose, @source_options) = @_;
+        my ($profile_dlls, $project_dlls, $observed_parents, $scan_dir, $find_only, $script_path, $qref, $ui_cbin, $ui_dist, $ui_release, $ui_exe, $env, $icon_recipe, $root, $always_include, $module_dlls, $source_digest, $console, $verbose, @source_options) = @_;
         my $trace = $verbose ? sub { $qref->enqueue(_diagnostic_line(@_)); } : undef;
 
         $qref->enqueue("[worker] thread started\n\n") if $verbose;
@@ -5590,10 +6171,14 @@ sub _scan_project {
             my $line_count = 0;
             my $cmd_line = '';
             my $scan_error = '';
+            my $disk_error;
             while (my $line = <$fh>) {
                 ++$line_count;
                 $qref->enqueue($line) if $verbose || $line !~ /^CMD:/;
                 $cmd_line = $line if $line =~ /^CMD:/;
+                if (my $message = App::Martha::DiskSpace::disk_full_message($line)) {
+                    $disk_error = $message if !defined($disk_error) || $line =~ /^Could not write file/i;
+                }
                 $scan_error ||= _trim($line) if $line =~ /^(?:Can't locate|SYSTEM ERROR|Unable to locate these DLLS)/i;
             }
 
@@ -5602,7 +6187,7 @@ sub _scan_project {
             $qref->enqueue("[worker] pipe closed, lines=$line_count, rc=$exit\n") if $verbose;
             if ($exit || !$cmd_line) {
                 $qref->enqueue("[build] Scan failed. The existing Makefile was preserved.\n");
-                $qref->enqueue({ type => 'DONE', exit_code => $exit || 1, error => $scan_error });
+                $qref->enqueue({ type => 'DONE', exit_code => $exit || 1, error => $disk_error // $scan_error });
                 return;
             }
 
@@ -5625,6 +6210,18 @@ sub _scan_project {
             } else {
                 @filtered_libs = grep { index(lc($_), lc($filter)) >= 0 } split /\s+/, $cmd_line;
             }
+            my %evidence;
+            my $record = sub {
+                my ($method, $reason, @files) = @_;
+                push @{$evidence{_packaging_path_key($_)}}, { method => $method, required_by => $reason }
+                    for @files;
+            };
+            $record->('pp_autolink link list', 'Included in the detected link list', @filtered_libs);
+            $record->('wxWidgets runtime resolver', 'wxPerl and its core toolkit', @$paths);
+            $record->('Wx::Mini toolkit inventory', 'Selected wxWidgets runtime', @toolkit);
+            $record->('Perl dependency probe', 'Native files registered for Net::SSLeay', @$module_dlls);
+            $record->('Perl profile selection', $env->{name} // 'Selected Perl profile', @$profile_dlls);
+            $record->('Project Shared Libraries selection', $script_path, @$project_dlls);
             push @filtered_libs, @explicit_wx_paths, @$module_dlls;
             my @discovered = @filtered_libs;
             push @filtered_libs, @$always_include;
@@ -5650,9 +6247,11 @@ sub _scan_project {
                 }
                 $basename{$name} = $path;
             }
+            my $provenance = _dll_provenance_rows($env, \@filtered_libs, \%evidence, $observed_parents);
+            my $environment = { name => $env->{name}, perl => $env->{perl} };
             if ($find_only) {
                 $qref->enqueue("\n=== DLLs to include ===\n" . join("\n", @filtered_libs) . "\n");
-                $qref->enqueue({ type => 'DONE', exit_code => 0, dlls => \@discovered });
+                $qref->enqueue({ type => 'DONE', exit_code => 0, dlls => \@discovered, provenance => $provenance, environment => $environment });
                 return;
             }
 
@@ -5742,14 +6341,14 @@ prepdirs:
 # -- END MAKEFILE --
 
 EOF
-            $qref->enqueue({ type => 'DONE', exit_code => 0, dlls => \@discovered, makefile => $makefile });
+            $qref->enqueue({ type => 'DONE', exit_code => 0, dlls => \@discovered, makefile => $makefile, provenance => $provenance, environment => $environment });
             return;
         }
 
         $qref->enqueue("[worker][error] failed to run command pipe: $!\n");
         $qref->enqueue({ type => 'DONE', exit_code => 127 });
         return;
-    }, $scan_dir, $find_only, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command,
+    }, \@profile_dlls, \@project_dlls, \%parent_modules, $scan_dir, $find_only, $script, $q, $cbin, $dist, $release, $exe, $pcdem, $icon_command,
         $root, \@always_include, \@module_dlls, $source_digest, $console, $self->{_verbose_diagnostics}, @source_options);
     $self->_packaging_stage_started('build', 'Finding DLLs...');
     return 1;
@@ -6241,6 +6840,8 @@ sub compile_iss_file {
 
     my $installer_path = $self->_compute_expected_installer_path($iss_path);
 
+    $self->_warn_about_disk_space('Build Installer', _packaging_temp_locations(),
+        ['installer output', $installer_path ? File::Basename::dirname($installer_path) : $self->_configured_release_path]);
     $self->{_installer_build_in_progress} = 1;
     $self->{_iss_has_compiled}        = 0;
     $self->{_iss_last_compile_exit}   = undef;
@@ -6562,7 +7163,8 @@ sub start_new_project {
 
 sub _reset_project {
     my ($self) = @_;
-    delete @{$self}{qw(_packaging_checks _packaging_results _compiled_package)};
+    delete @{$self}{qw(_provenance _mode_artifacts _zip_exports _zip_folder)};
+    delete @{$self}{qw(_packaging_checks _packaging_results _compiled_package _disk_warning)};
     $self->_finish_import_draft();
     $self->{perl_script_path}->ChangeValue('') if $self->{perl_script_path};
     $self->_replace_output();
@@ -6975,7 +7577,8 @@ sub show_environment_details {
     my $buttons = Wx::BoxSizer->new(wxHORIZONTAL);
     my $refresh = Wx::Button->new($dialog, wxID_ANY, '&Refresh in PGDEM');
     $refresh->Enable($env && $env->{id} ? 1 : 0);
-    my $copy = Wx::Button->new($dialog, wxID_ANY, '&Copy All Output');
+    my $copy = Wx::Button->new($dialog, wxID_ANY, '&Copy Output');
+    _label_button_icon($copy, sub { _packaging_icon('copy', $_[0]) });
     my $close = Wx::Button->new($dialog, wxID_CANCEL, 'Close');
     $buttons->Add($_, 0, wxRIGHT, 8) for ($refresh, $copy, $close);
     $layout->Add($field, 1, wxALL | wxEXPAND, 8);

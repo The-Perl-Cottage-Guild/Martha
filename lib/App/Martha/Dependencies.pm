@@ -37,6 +37,13 @@ sub requirements {
     my ($root, $entry, @forced) = @_;
     $root = application_root($root, $entry);
     my $requirements = CPAN::Meta::Requirements->new;
+    my %origins;
+    my $add = sub {
+        my ($found, $method, $file) = @_;
+        $requirements->add_requirements($found);
+        push @{$origins{$_}}, { method => $method, required_by => $file }
+            for sort keys %{$found->as_string_hash};
+    };
     my @files = ($entry);
     my $lib = File::Spec->catdir($root, 'lib');
     if (-d $lib) {
@@ -49,16 +56,20 @@ sub requirements {
         my $path = File::Spec->catfile($root, $name);
         next unless -f $path;
         my $metadata = CPAN::Meta->load_file($path);
-        $requirements->add_requirements($metadata->effective_prereqs->requirements_for('runtime', 'requires'));
+        $add->($metadata->effective_prereqs->requirements_for('runtime', 'requires'), 'CPAN metadata', $path);
         last;
     }
     my $scanner = Perl::PrereqScanner->new;
-    for my $file (@files) {
-        $requirements->add_requirements($scanner->scan_file($file));
+    for my $file (sort @files) {
+        $add->($scanner->scan_file($file), 'Perl source scan', $file);
     }
 
     my $modules = $requirements->as_string_hash;
-    $modules->{$_} //= '0' for @forced;
+    for my $module (@forced) {
+        $modules->{$module} //= '0';
+        push @{$origins{$module}}, { method => 'Project packaging options',
+            required_by => 'Forced module or enabled bundle' };
+    }
     my @local;
     for my $module (sort keys %$modules) {
         next unless $module =~ /\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a;
@@ -67,15 +78,16 @@ sub requirements {
         for my $path (File::Spec->catfile($lib, @parts), File::Spec->catfile($root, @parts)) {
             next unless -f $path;
             push @local, { module => $module, required => $modules->{$module},
-                state => 'Included in project', detail => $path };
+                state => 'Included in project', detail => $path, path => $path, resolution => 'Project file' };
             delete $modules->{$module};
             last;
         }
     }
-    if (grep { /\APDL(?:::|\z)/ } keys %$modules) {
+    for my $addon (sort grep { /\APDL::/ } keys %$modules) {
         $modules->{PDL} //= '0';
+        push @{$origins{PDL}}, { method => 'PDL prerequisite rule', required_by => $addon };
     }
-    return wantarray ? ($modules, \@local) : $modules;
+    return wantarray ? ($modules, \@local, \%origins) : $modules;
 }
 
 # Run by the selected Perl. Keep this probe limited to Perl core modules so
@@ -86,6 +98,7 @@ use strict;
 use warnings;
 use CPAN::Meta::Requirements;
 use DynaLoader ();
+use File::Spec;
 use Module::CoreList ();
 use JSON::PP;
 my ($input, $output) = @ARGV;
@@ -97,24 +110,32 @@ my @checks;
 my $pdl_ok = 1;
 for my $module (sort { ($b eq 'PDL') <=> ($a eq 'PDL') || $a cmp $b } keys %$modules) {
     my %check = (module => $module, required => $modules->{$module}, state => 'Ready');
+    my %before = %INC;
+    my %native_before = map { ($_ => 1) } @DynaLoader::dl_shared_objects;
+    my $inc_key;
     if ($module eq 'perl') {
         $check{version} = "$]";
+        $check{path} = $^X;
+        $check{resolution} = 'Selected Perl executable';
     } elsif (!$pdl_ok && $module =~ /^PDL::/) {
         $check{state} = 'Needs working PDL';
     } elsif ($module eq 'Wx::TextDropTarget') {
         # This wxPerl class lives in the DND extension, not a CPAN module of its own.
         if (eval { require Wx; require Wx::DND; Wx::TextDropTarget->can('new') }) {
             $check{version} = Wx->VERSION . '';
+            $inc_key = 'Wx/DND.pm';
         } else {
             $check{state} = 'Load failed';
             $check{detail} = $@ || 'The installed wxPerl DND extension does not provide Wx::TextDropTarget';
         }
     } elsif ($module =~ /\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a) {
         (my $path = "$module.pm") =~ s{::}{/}g;
+        $inc_key = $path;
         my $loaded = eval { require $path; 1 };
         # wxPerl defines these classes in Wx.pm rather than in separate .pm files.
         $loaded ||= $INC{'Wx.pm'} && $module =~ /\AWx::(?:App|Frame|Dialog|Panel)\z/
             && $module->can('new');
+        $inc_key = 'Wx.pm' if $loaded && !defined $INC{$path} && $INC{'Wx.pm'};
         if (!$loaded) {
             $check{state} = $@ =~ /\ACan't locate \Q$path\E in \@INC/ ? 'Missing' : 'Load failed';
             $check{detail} = "$@";
@@ -136,6 +157,24 @@ for my $module (sort { ($b eq 'PDL') <=> ($a eq 'PDL') || $a cmp $b } keys %$mod
     if ($check{state} eq 'Ready' && !eval { $constraints->accepts_module($module, $check{version} // '0') }) {
         $check{state} = 'Version too old or incompatible';
     }
+    if (defined $inc_key) {
+        if (defined $INC{$inc_key} && !ref $INC{$inc_key}) {
+            $check{path} = File::Spec->rel2abs($INC{$inc_key});
+            $check{resolution} = 'Loaded by selected Perl';
+        } else {
+            my ($candidate) = grep { -f $_ } map { File::Spec->catfile($_, $inc_key) }
+                grep { !ref } @INC;
+            if (defined $candidate) {
+                $check{path} = File::Spec->rel2abs($candidate);
+                $check{resolution} = 'Perl search path candidate';
+            }
+        }
+    }
+    $check{observedPerl} = [map { +{ module_file => $_, path => File::Spec->rel2abs($INC{$_}) } }
+        sort grep { (!defined($inc_key) || $_ ne $inc_key) && !exists($before{$_})
+            && defined($INC{$_}) && !ref($INC{$_}) && -f $INC{$_} } keys %INC];
+    $check{observedDLLs} = [map { File::Spec->rel2abs($_) }
+        grep { !$native_before{$_} && /[.]dll\z/i && -f $_ } @DynaLoader::dl_shared_objects];
     $pdl_ok = $check{state} eq 'Ready' if $module eq 'PDL';
     $check{core} = Module::CoreList::is_core($module, undef, $]) ? 1 : 0;
     push @checks, \%check;

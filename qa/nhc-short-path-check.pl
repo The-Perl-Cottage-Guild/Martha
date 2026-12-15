@@ -186,6 +186,22 @@ my $ok = eval {
             unless -f $marker && $frame->{txt_cmd_io}->GetValue =~ /\[exe done\] exit_code=0\b/;
         print "Martha Test EXE opened NHC Explorer\n";
     }
+    require App::Martha::Provenance;
+    my $provenance = $frame->_project_state_hash->{dependency_provenance};
+    my $perl_report = App::Martha::Provenance::describe($provenance->{perl});
+    my $dll_report = App::Martha::Provenance::describe($provenance->{dll});
+    die 'PDL::NetCDF provenance is missing path or source evidence'
+        unless $perl_report =~ /PDL::NetCDF[^\n]*\n[^\n]*[\\\/]PDL[\\\/]NetCDF\.pm[^\n]*\n[^\n]*Perl source scan/i;
+    die 'NetCDF DLL provenance has no verified PE imports'
+        unless $dll_report =~ /libnetcdf/i && $dll_report =~ /PE import table \(objdump\)/;
+    my $saved_project = File::Spec->catfile($root, 'NHC Explorer.wxp');
+    die 'Could not save NHC project provenance' unless $frame->_save_project_to_path($saved_project);
+    my $stored = JSON::PP::decode_json($frame->_read_text_file($saved_project));
+    my $read_back = App::Martha::Provenance::read_saved($stored->{dependency_provenance});
+    die 'Saved project lost dependency evidence'
+        unless App::Martha::Provenance::describe($read_back->{perl}) eq $perl_report
+            && App::Martha::Provenance::describe($read_back->{dll}) eq $dll_report;
+    print "NHC Explorer retained Perl and DLL discovery paths and PE import evidence.\n";
     $frame->{notebook_1}->SetSelection(2);
     $frame->{iss_chk_launch}->SetValue(1);
     $frame->generate_iss_preview;

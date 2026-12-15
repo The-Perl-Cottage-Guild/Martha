@@ -1,5 +1,17 @@
 Revision history for App-Martha
 
+0.005_33  2026-12-15
+    - Use consistent action button widths and familiar icons, including
+      Run EXE, Find DLLs, Edit Makefile, and Copy Output.
+    - Let users choose the portable ZIP destination and filename, with
+      numbered suggestions for repeated exports of the same version.
+    - Show a Windows console for console EXEs and retain validated builds
+      separately for both startup modes.
+    - Warn about low disk space at packaging destinations and keep the
+      original write error when a DLL scan subsequently reports missing DLLs.
+    - Save dependency and DLL provenance in the project and expose it in
+      Config, Shared Libraries, and verbose output.
+
 0.005_32  2026-12-14
     - Show a status bar progress indicator while finding DLLs and building
       the EXE, including when Build EXE is started on Package Application.

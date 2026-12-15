@@ -437,7 +437,16 @@ my $help_menu = $menu_bar->GetMenu($menu_bar->FindMenu('Help'));
         'Online Documentation opens the Martha wiki home in the browser');
 }
 ok($help_menu->FindItem('Copy All Output') == Wx::wxNOT_FOUND(), 'Help omits Copy All Output');
-is($frame->{copy_output_button}->GetLabel, 'Copy All Output', 'Output keeps its Copy button');
+is($frame->{copy_output_button}->GetLabel, 'Copy Output', 'Makefile shares the Copy Output name');
+ok($frame->{copy_output_button}->GetBitmap->IsOk, 'Makefile Copy Output has an icon');
+is($frame->{package_test_exe}->GetLabel, 'Run EXE', 'The dashboard labels Run EXE');
+my ($action_width) = $frame->{package_build}->GetSizeWH;
+for my $name (qw(package_test_source package_test_exe package_zip package_installer
+                 package_test_installer package_output_folder package_build_through)) {
+    my ($width) = $frame->{$name}->GetSizeWH;
+    is($width, $action_width, "$name has the common dashboard button width");
+}
+
 {
     no warnings 'redefine';
     my $copy = $frame->{package_copy_output};
@@ -636,6 +645,19 @@ my $zip_path = File::Spec->catfile($frame->_configured_release_path(), "$base-1.
 is($zip->read($zip_path), Archive::Zip::AZ_OK(), 'portable ZIP can be opened');
 is_deeply([$zip->memberNames], [$name], 'portable ZIP contains only the built EXE');
 is($zip->contents($name), $packed_payload, 'portable ZIP preserves the built EXE bytes');
-ok(!eval { $frame->_export_portable_zip(); 1 }, 'existing portable ZIP is protected');
+$frame->_export_portable_zip();
+my $second_path = File::Spec->catfile($frame->_configured_release_path(), "$base-1.1.0-portable-2.zip");
+ok(-f $zip_path && -f $second_path, 'a repeated ZIP export advances its filename and preserves the first');
+{
+    require App::Martha::DiskSpace;
+    my $actual = App::Martha::DiskSpace::available($dir);
+    ok(defined($actual) && $actual > 0, 'Read available space through the Windows volume API');
+    no warnings 'redefine';
+    local *App::Martha::DiskSpace::available = sub { 128 * 1024 ** 2 };
+    $frame->_warn_about_disk_space('fixture', ['temporary files', $dir]);
+    like($frame->{package_output}->GetValue, qr/Low disk space for temporary files.*128\.0 MiB free/,
+        'ordinary output warns about low space and names the affected folder');
+}
+
 done_testing;
 $frame->Destroy;

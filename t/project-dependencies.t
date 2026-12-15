@@ -19,10 +19,15 @@ sub write_file {
 make_path(File::Spec->catdir($dir, 'lib'), File::Spec->catdir($dir, 'isolated', 'PDL'));
 my $entry = write_file('app.pl', "use PDL::NetCDF;\nuse Util::H2O::More;\nuse LocalProject;\n");
 write_file('lib/LocalProject.pm', "package LocalProject;\nuse HTTP::Tiny;\n1;\n");
-my $requirements = App::Martha::Dependencies::requirements($dir, $entry);
+my ($requirements, $local, $origins) = App::Martha::Dependencies::requirements($dir, $entry);
 ok(exists $requirements->{PDL}, 'PDL add-on implies base PDL');
 ok(exists $requirements->{'PDL::NetCDF'} && exists $requirements->{'Util::H2O::More'}, 'both independent NHC imports found');
 ok(exists $requirements->{'HTTP::Tiny'} && !exists $requirements->{LocalProject}, 'scan project modules without installing them');
+is($local->[0]{path}, File::Spec->catfile($dir, 'lib', 'LocalProject.pm'), 'local dependency reports its installed path');
+like($origins->{'HTTP::Tiny'}[0]{required_by}, qr/LocalProject\.pm\z/, 'dependency points to the file that uses it');
+is($origins->{'HTTP::Tiny'}[0]{method}, 'Perl source scan', 'records the discovery method');
+is($origins->{PDL}[0]{required_by}, 'PDL::NetCDF', 'PDL compatibility rule names the add-on that requires it');
+
 
 make_path(map { File::Spec->catdir($dir, split m{/}, $_) }
     qw(dev/stable/bin dev/stable/lib dev/other/lib));

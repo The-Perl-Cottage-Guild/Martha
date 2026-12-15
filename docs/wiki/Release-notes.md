@@ -1,5 +1,17 @@
 # Martha release notes
 
+## 0.005_33
+
+- Use consistent button widths and icons, including **Run EXE**, **Find DLLs**,
+  and **Copy Output**.
+- Choose where to save the portable ZIP. Repeated exports of the same app
+  version suggest the next numbered filename.
+- Run a console build in its own Windows console. Switch startup modes
+  without losing a valid build.
+- See which scratch or output folders are low on space.
+- Open **Config > Dependency Provenance** for saved reasons, resolved paths,
+  discovery methods, and confirmed native import links.
+
 ## 0.005_32
 
 - Use the packaging dashboard to see which step is working, finished, or

@@ -30,6 +30,9 @@ die 'Creating the output directory and EXE changed the dashboard path key'
 $frame->_write_text_file($entry, <<'PERL') or die 'Cannot write fixture';
 print "PROFILE SOURCE ", $^X, "\n";
 if ($ENV{MARTHA_TEST_EXE_FAILURE}) {
+    open my $console, '<', 'CONIN$' or die "Console input device unavailable: $!\n";
+    close $console;
+    print "PROFILE CONSOLE ATTACHED\n";
     warn "PROFILE FIXTURE stderr\n";
     exit 7;
 }
@@ -171,13 +174,15 @@ sub click {
     $frame->_build_project_exe();
     $wait_for->(qr/\[make done\] exit_code=(\d+)/);
     die 'No current console build' unless $frame->_has_current_build();
+    die 'Show console produced a GUI executable' unless MyFrame::_pe_subsystem($frame->_built_exe_path) == 3;
     {
         local $ENV{MARTHA_TEST_EXE_FAILURE} = 1;
         $frame->{txt_cmd_io}->ChangeValue('');
         $frame->run_exe_file;
         my $test = $wait_for->(qr/\[exe done\] exit_code=(\d+)/, 7);
         die 'Test EXE did not capture both streams and the failing exit code'
-            unless $test =~ /PROFILE SOURCE/ && $test =~ /PROFILE FIXTURE stderr/;
+            unless $test =~ /PROFILE SOURCE/ && $test =~ /PROFILE FIXTURE stderr/
+                && $test =~ /PROFILE CONSOLE ATTACHED/;
         print "Test EXE captured stdout, stderr, and exit 7.\n";
     }
     my $makefile = $frame->_current_makefile_text();
@@ -192,8 +197,31 @@ sub click {
     die 'Release status did not identify Current Strawberry Perl'
         unless $frame->GetStatusBar->GetStatusText(1) =~ /\ACurrent Strawberry Perl \| /;
     die 'Release output collided with diagnostics' unless $frame->_configured_dist_path =~ /[\\\/]dist$/;
+    {
+        local *Wx::FileDialog::ShowModal = sub {
+            $_[0]->SetPath(File::Spec->catfile($root, 'Martha.mk'));
+            return Wx::wxID_OK();
+        };
+        $frame->{txt_cmd_io}->ChangeValue('');
+        $frame->_build_project_exe();
+        $wait_for->(qr/\[make done\] exit_code=(\d+)/);
+        die 'Hide console did not produce a GUI executable'
+            unless MyFrame::_pe_subsystem($frame->_built_exe_path) == 2;
+    }
     $frame->_switch_build_mode('console');
     die 'Console lost the selected profile' unless $frame->_active_environment_key eq $key;
+    die 'Switching back lost the existing console build' unless $frame->_has_current_build();
+    $frame->_switch_build_mode('release');
+    die 'Switching back lost the existing GUI build' unless $frame->_has_current_build();
+    $frame->_switch_build_mode('console');
+    die 'Could not save both builds' unless $frame->_save_project_to_path($project);
+    $saved = decode_json($frame->_read_text_file($project));
+    $frame->_apply_project_state($saved, $project);
+    die 'Reopening lost the current console build' unless $frame->_has_current_build();
+    $frame->_switch_build_mode('release');
+    die 'Reopening lost the saved GUI build' unless $frame->_has_current_build();
+    $frame->_switch_build_mode('console');
+    print "Run EXE attached a console and both startup modes retained their builds.\n";
     my $moved = File::Spec->catdir($root, 'Moved project');
     mkdir $moved or die $!;
     $frame->_write_text_file(File::Spec->catfile($moved, 'app.pl'), 'print 1;') or die $!;

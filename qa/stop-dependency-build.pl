@@ -100,7 +100,7 @@ for my $action ('title bar', 'button') {
         return unless $dialog;
         my $button = $dialog->FindWindow(Wx::wxID_CLOSE());
         my ($output) = grep { $_->isa('Wx::TextCtrl') } $dialog->GetChildren;
-        my ($copy) = grep { $_->isa('Wx::Button') && $_->GetLabel =~ /^&?Copy All Output$/ } $dialog->GetChildren;
+        my ($copy) = grep { $_->isa('Wx::Button') && $_->GetLabel =~ /^&?Copy Output$/ } $dialog->GetChildren;
         my $copy_log = sub {
             my $event = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $copy->GetId);
             $event->SetEventObject($copy);
