@@ -3,6 +3,7 @@ use warnings;
 use Test::More;
 use File::Path qw(make_path);
 use File::Spec;
+use Cwd qw(abs_path);
 use File::Temp qw(tempdir);
 use JSON::PP;
 use App::Martha::Dependencies ();
@@ -23,7 +24,7 @@ my ($requirements, $local, $origins) = App::Martha::Dependencies::requirements($
 ok(exists $requirements->{PDL}, 'PDL add-on implies base PDL');
 ok(exists $requirements->{'PDL::NetCDF'} && exists $requirements->{'Util::H2O::More'}, 'both independent NHC imports found');
 ok(exists $requirements->{'HTTP::Tiny'} && !exists $requirements->{LocalProject}, 'scan project modules without installing them');
-is($local->[0]{path}, File::Spec->catfile($dir, 'lib', 'LocalProject.pm'), 'local dependency reports its installed path');
+is(abs_path($local->[0]{path}), abs_path(File::Spec->catfile($dir, 'lib', 'LocalProject.pm')), 'local dependency reports its installed path');
 like($origins->{'HTTP::Tiny'}[0]{required_by}, qr/LocalProject\.pm\z/, 'dependency points to the file that uses it');
 is($origins->{'HTTP::Tiny'}[0]{method}, 'Perl source scan', 'records the discovery method');
 is($origins->{PDL}[0]{required_by}, 'PDL::NetCDF', 'PDL compatibility rule names the add-on that requires it');
@@ -34,11 +35,11 @@ make_path(map { File::Spec->catdir($dir, split m{/}, $_) }
 my $nested = write_file('dev/stable/bin/kephra', "use Kephra;\n");
 write_file('dev/stable/lib/Kephra.pm', "package Kephra;\nuse External::KephraDependency;\n1;\n");
 write_file('dev/other/lib/Kephra.pm', "package Kephra;\nuse Wrong::OtherBranch;\n1;\n");
-my ($nested_requirements, $local) = App::Martha::Dependencies::requirements($dir, $nested);
+my ($nested_requirements, $nested_local) = App::Martha::Dependencies::requirements($dir, $nested);
 ok(!exists($nested_requirements->{Kephra}) && exists($nested_requirements->{'External::KephraDependency'}),
     'nested launcher scans its local module and keeps the external requirement');
 ok(!exists $nested_requirements->{'Wrong::OtherBranch'}, 'ignore sibling distribution');
-is_deeply([map { [$_->{module}, $_->{state}] } @$local], [['Kephra', 'Included in project']],
+is_deeply([map { [$_->{module}, $_->{state}] } @$nested_local], [['Kephra', 'Included in project']],
     'report Kephra as part of the current project');
 
 my $probe = write_file('probe.pl', App::Martha::Dependencies::probe_source());

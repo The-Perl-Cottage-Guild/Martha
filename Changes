@@ -1,5 +1,11 @@
 Revision history for App-Martha
 
+0.005_36  2026-12-15
+    - Correct native graph regression fixture path handling on Windows and
+      compare local dependency paths by canonical identity.
+    - Expose Convert to ICO beside each icon field in Branding; retain
+      Browse for selecting existing icons or ordinary images.
+
 0.005_35  2026-12-15
     - Stage and validate generated artifacts before replacing previous outputs;
       preserve custom Makefile and installer script changes.

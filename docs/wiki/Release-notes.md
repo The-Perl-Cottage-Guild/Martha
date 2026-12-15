@@ -1,5 +1,10 @@
 # Martha release notes
 
+## 0.005_36
+
+- Correct Windows path comparisons in two regression suites that blocked installation.
+- Add visible Convert to ICO buttons for all four icon fields on Branding.
+
 ## 0.005_35 — development acceptance build
 
 - Preserve last known good executables and installers; validate new candidates.

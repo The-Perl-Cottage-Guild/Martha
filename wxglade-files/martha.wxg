@@ -1111,7 +1111,7 @@
                                                     <border>12</border>
                                                     <flag>wxALL|wxEXPAND</flag>
                                                     <object class="wxStaticText" name="branding_help" base="EditStaticText">
-                                                        <label>Choose one application icon to use throughout. Blank overrides inherit the application icon.</label>
+                                                        <label>Choose one application icon to use throughout. Convert to ICO creates an icon from an image. Blank overrides inherit the application icon.</label>
                                                     </object>
                                                 </object>
                                                 <object class="sizeritem">
@@ -1142,6 +1142,18 @@
                                                                 <label>Browse…</label>
                                                                 <events>
                                                                     <handler event="EVT_BUTTON">choose_branding</handler>
+                                                                </events>
+                                                            </object>
+                                                        </object>
+                                                        <object class="sizeritem">
+                                                            <option>0</option>
+                                                            <border>6</border>
+                                                            <flag>wxLEFT</flag>
+                                                            <object class="wxButton" name="convert_app_icon" base="EditButton">
+                                                                <label>Convert to ICO…</label>
+                                                                <tooltip>Convert a PNG, JPEG or BMP image into a Windows icon</tooltip>
+                                                                <events>
+                                                                    <handler event="EVT_BUTTON">convert_branding</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1193,6 +1205,18 @@
                                                             <option>0</option>
                                                             <border>6</border>
                                                             <flag>wxLEFT</flag>
+                                                            <object class="wxButton" name="convert_setup_icon" base="EditButton">
+                                                                <label>Convert to ICO…</label>
+                                                                <tooltip>Convert a PNG, JPEG or BMP image into a Windows icon</tooltip>
+                                                                <events>
+                                                                    <handler event="EVT_BUTTON">convert_branding</handler>
+                                                                </events>
+                                                            </object>
+                                                        </object>
+                                                        <object class="sizeritem">
+                                                            <option>0</option>
+                                                            <border>6</border>
+                                                            <flag>wxLEFT</flag>
                                                             <object class="wxButton" name="preview_setup_icon" base="EditButton">
                                                                 <label>Preview…</label>
                                                                 <events>
@@ -1237,6 +1261,18 @@
                                                             <option>0</option>
                                                             <border>6</border>
                                                             <flag>wxLEFT</flag>
+                                                            <object class="wxButton" name="convert_start_icon" base="EditButton">
+                                                                <label>Convert to ICO…</label>
+                                                                <tooltip>Convert a PNG, JPEG or BMP image into a Windows icon</tooltip>
+                                                                <events>
+                                                                    <handler event="EVT_BUTTON">convert_branding</handler>
+                                                                </events>
+                                                            </object>
+                                                        </object>
+                                                        <object class="sizeritem">
+                                                            <option>0</option>
+                                                            <border>6</border>
+                                                            <flag>wxLEFT</flag>
                                                             <object class="wxButton" name="preview_start_icon" base="EditButton">
                                                                 <label>Preview…</label>
                                                                 <events>
@@ -1274,6 +1310,18 @@
                                                                 <label>Browse…</label>
                                                                 <events>
                                                                     <handler event="EVT_BUTTON">choose_branding</handler>
+                                                                </events>
+                                                            </object>
+                                                        </object>
+                                                        <object class="sizeritem">
+                                                            <option>0</option>
+                                                            <border>6</border>
+                                                            <flag>wxLEFT</flag>
+                                                            <object class="wxButton" name="convert_desktop_icon" base="EditButton">
+                                                                <label>Convert to ICO…</label>
+                                                                <tooltip>Convert a PNG, JPEG or BMP image into a Windows icon</tooltip>
+                                                                <events>
+                                                                    <handler event="EVT_BUTTON">convert_branding</handler>
                                                                 </events>
                                                             </object>
                                                         </object>

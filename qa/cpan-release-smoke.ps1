@@ -67,6 +67,16 @@ $trees | ForEach-Object -ThrottleLimit 2 -Parallel {
     }
     Write-Host "Installed and compiled Martha in $($tree.Name)."
 }
+@'
+@echo off
+setlocal DisableDelayedExpansion
+call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
+if errorlevel 1 exit /b 1
+"%MARTHA_TEST_ROOT%\perl\bin\perl.exe" "%MARTHA_CHECKOUT%\qa\branding-check.pl" "%MARTHA_TEST_ROOT%\perl\site\bin\martha"
+exit /b %ERRORLEVEL%
+'@ | Set-Content -LiteralPath "$work\check-branding.cmd" -Encoding Ascii
+& "$work\check-branding.cmd"
+if ($LASTEXITCODE) { throw "Native branding controls/ICO conversion failed ($LASTEXITCODE)" }
 if ($NHCSource) {
     $env:MARTHA_NHC_SOURCE = (Resolve-Path -LiteralPath $NHCSource).Path
     $env:MARTHA_NHC_PERL_ROOT = $trees[1].Root
