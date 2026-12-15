@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   source:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       candidate: ${{ steps.version.outputs.candidate }}
     steps:
@@ -112,7 +112,7 @@ jobs:
           if-no-files-found: warn
   draft:
     needs: windows
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
