@@ -5,6 +5,10 @@ use JSON::PP ();
 use File::Spec;
 
 sub _scalar { !defined($_[0]) || !ref($_[0]) }
+# JSON booleans are blessed references after decoding. Only the documented
+# boolean fields may accept them; never relax validation of paths or objects.
+my %boolean_field = map { $_ => 1 } qw(review_installer_preview makefile_stale
+    scan_failed iss_has_compiled desktop_icon launch_after launch_checked kill_running);
 sub _object {
     my ($value, $where, $scalars, $objects, $arrays) = @_;
     die "$where must be an object\n" unless ref($value) eq 'HASH';
@@ -13,6 +17,12 @@ sub _object {
         my $v = $value->{$key};
         my $field = "$where.$key";
         if ($scalar{$key}) {
+            if ($boolean_field{$key} && JSON::PP::is_bool($v)) {
+                $v = $value->{$key} = $v ? 1 : 0;
+            } elsif ($boolean_field{$key} && defined($v) && !ref($v) && $v eq '') {
+                # Older Perl comparisons may produce the empty false scalar.
+                $v = $value->{$key} = 0;
+            }
             die "$field must be a scalar\n" unless _scalar($v);
         } elsif (exists $objects->{$key}) {
             $objects->{$key}->($v, $field);

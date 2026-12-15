@@ -2991,7 +2991,8 @@ sub _select_environment {
     $self->{_environment_name} = $profile->{name};
     $self->{_environment_requirements} = App::Martha::Profiles::fingerprint($env);
     $self->{_standalone_environment} = $env->{standalone} ? $env : undef;
-    $self->{_review_installer_preview} ||= length(_trim($self->_iss_preview_text())) > 0;
+    $self->{_review_installer_preview} =
+        ($self->{_review_installer_preview} || length(_trim($self->_iss_preview_text())) > 0) ? 1 : 0;
     delete $self->{_dependency_checks};
     $self->_invalidate_makefile();
     $self->_show_pcdem_environment();
@@ -3905,6 +3906,10 @@ sub _remember_mode_artifacts {
     my $previous = ($self->{_mode_artifacts}{$mode} // {})->{build};
     my $record = { map { ($_ => $self->{"_$_"}) }
         grep { defined $self->{"_$_"} } @mode_artifact_fields };
+    # Avoid serializing Perl's native boolean flags as blessed JSON booleans.
+    for my $flag (qw(review_installer_preview scan_failed iss_has_compiled)) {
+        $record->{$flag} = $record->{$flag} ? 1 : 0 if exists $record->{$flag};
+    }
     $record->{iss_preview} = $self->_iss_preview_text;
     $record->{checks} = { %{$self->{_packaging_checks} // {}} };
     $record->{results} = { %{$self->{_packaging_results} // {}} };
@@ -4109,7 +4114,7 @@ sub _apply_project_state {
     my $moved = $data->{build_file_root} &&
         _packaging_path_key($data->{build_file_root}) ne _packaging_path_key($data->{source_root});
     $self->{_packaging_checks} = {} if $moved;
-    $self->{_review_installer_preview} = $data->{review_installer_preview} || ($moved && $data->{iss_preview_text});
+    $self->{_review_installer_preview} = ($data->{review_installer_preview} || ($moved && $data->{iss_preview_text})) ? 1 : 0;
 
     $self->{_source_root} = _trim($data->{source_root});
     $self->{_source_origin} = $data->{source_origin};
@@ -4406,9 +4411,23 @@ sub _save_project_to_path {
     $self->_normalize_exe_configuration();
     $self->_sync_derived_fields();
 
-    my $json = JSON::PP->new->ascii->pretty->canonical->encode(
-        $self->_project_state_hash($path)
-    );
+    my $json;
+    my $valid = eval {
+        require App::Martha::ProjectFormat;
+        my $encoder = JSON::PP->new->ascii->pretty->canonical;
+        # Round-trip the exact persisted representation through our reader.
+        # If it would not open, leave the prior file untouched.
+        my $state = App::Martha::ProjectFormat::parse($encoder->encode($self->_project_state_hash($path)));
+        $json = $encoder->encode($state);
+        1;
+    };
+    unless ($valid) {
+        my $error = $@ || 'Project state could not be validated.';
+        $self->_append_io("[project] Save refused: $error\n");
+        _message_box("Cannot save this project because its settings would not reopen. Existing file is unchanged.\n\n$error",
+            'Save Project', wxOK | wxICON_ERROR, $self);
+        return 0;
+    }
     $expected = $self->{_project_file_hash} if !defined($expected) && $path eq ($self->{_project_saved_path} // '');
     return 0 if !$self->_write_text_file($path, $json, $exclusive, $expected);
     require App::Martha::FileOps;

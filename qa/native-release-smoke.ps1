@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory=$true)][string]$Setup,
     [string]$Tarball,
     [switch]$Pdl,
-    [string]$ExpectedVersion = "0.005_36"
+    [string]$ExpectedVersion = "0.005_37"
 )
 $ErrorActionPreference = 'Stop'
 $env:MARTHA_TEST_VERSION = $ExpectedVersion

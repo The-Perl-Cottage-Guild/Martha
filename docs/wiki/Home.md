@@ -9,7 +9,7 @@ can be registered as named environments. PGDEM remains optional.
 
 Open the intended Strawberry Perl shell and run:
 
-    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_36/releases/App-Martha-0.005_36.tar.gz
+    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_37/releases/App-Martha-0.005_37.tar.gz
     martha
 
 The test archive installs the PAR tools automatically. Install [Inno Setup](https://jrsoftware.org/isdl.php)
@@ -117,6 +117,11 @@ distinguish files found by the packaging scanner from import links confirmed
 by the selected toolchain. Save the project to preserve the reports. Verbose
 output also includes the free space measured for the temporary and output
 folders. Low-space warnings appear even with verbose output disabled.
+
+## Development release 0.005_37
+Existing project files with JSON true/false installer preview flags now reopen
+without manual edits. Future saves validate the serialized project before
+replacing the existing file. All _36 ICO controls remain available.
 
 ## Development release 0.005_36
 Use Inno Setup → Branding → Convert to ICO next to any of the four icon fields.

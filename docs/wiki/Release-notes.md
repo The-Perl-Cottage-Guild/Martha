@@ -1,5 +1,10 @@
 # Martha release notes
 
+## 0.005_37
+
+- Recover valid projects containing legacy JSON boolean flags without manual editing.
+- Validate each serialized project before writing it, protecting the existing file.
+
 ## 0.005_36
 
 - Correct Windows path comparisons in two regression suites that blocked installation.

@@ -1,5 +1,13 @@
 Revision history for App-Martha
 
+0.005_37  2026-12-15
+    - Reopen existing projects containing JSON booleans in installer preview
+      and other documented flag fields, including inactive startup modes.
+    - Normalize legacy empty false flags; preserve strict validation of paths
+      and malformed objects.
+    - Validate serialized projects with the same reader before replacing the
+      saved file; normalize installer preview flags at their origin.
+
 0.005_36  2026-12-15
     - Correct native graph regression fixture path handling on Windows and
       compare local dependency paths by canonical identity.
