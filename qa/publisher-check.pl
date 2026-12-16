@@ -338,7 +338,7 @@ for my $name (qw(panel_1 general_config_tab makefile_tab inno_container inno_set
 
 my $startup_log_height = check_package_layout('First paint');
 ok(!$frame->{package_build_through}->IsEnabled, 'An unverified project cannot build through installer');
-like($frame->{packaging_summary}->GetLabel, qr/Select a Perl source/, 'Dashboard tells the user how to start');
+is($frame->{packaging_summary}->GetLabel, 'Open, import or select a Perl source to start.', 'Dashboard offers all three ways to start');
 for my $name (qw(package_test_source package_build package_test_exe package_zip package_installer
                  package_test_installer package_output_folder package_build_through)) {
     ok($frame->{$name}->GetToolTip->GetTip, "$name describes its action");

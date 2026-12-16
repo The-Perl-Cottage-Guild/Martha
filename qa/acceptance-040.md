@@ -13,3 +13,20 @@ from that worker. Restore source fallback without bypassing verified artifact
 policy. Test explicit source fallback/refusal and actual ZIP exports through
 the CLI rather than fabricated build records. Keep independent test checks
 and existing native acceptance coverage. Do not upload to CPAN.
+
+
+## First native qualification of 0.005_40
+
+Run https://github.com/The-Perl-Cottage-Guild/Martha/actions/runs/49730306876
+confirmed fresh cpanm installs and compilation in both pinned portable
+Strawberry environments. All 53 native branding assertions and all eight
+source application desktop tests passed. CLI built and reopened a real
+Hello Desktop project, verified ZIP payload, ran with Strawberry off PATH,
+installed, launched and uninstalled. NHC passed the 8.3 alias, verified EXE
+launch from both Run EXE and Play, persisted provenance, and clean installer
+install/launch/uninstall. The remaining red assertion was a case-sensitive,
+outdated dashboard message expectation ("Select a Perl source" vs the
+actual intended "Open, import or select a Perl source to start.").
+Correct the assertion to check the full intentional wording and rerun
+without replacing the already published distribution. No application
+change or new version needed for the QA-only correction.
