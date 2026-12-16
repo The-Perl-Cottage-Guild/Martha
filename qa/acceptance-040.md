@@ -36,3 +36,16 @@ compiler handler save/update the installer rather than prewriting the script.
 Rerun without replacing the published distribution. The diagnostic that
 reports both recipe lines as end of file for a source-digest-only change
 should be improved in a subsequent application release.
+
+## Second native qualification
+
+Run https://github.com/The-Perl-Cottage-Guild/Martha/actions/runs/49733215162
+passed publisher, profile persistence, actual console/GUI builds,
+mode restoration, overwrite confirmation/cancel and relocated project.
+The export fixture successfully reopened a verified project and exercised
+Package App through the real installer after an external source edit.
+Its next version reopened the WXP from *before* that repeat build, so the
+changed disk Makefile correctly no longer qualified as owned. Save the
+repeat-build project before reopening, without changing overwrite policy.
+Continue the version-upgrade/uninstall acceptance check. This is a QA-only
+fixture correction, not a replacement of the immutable development release.

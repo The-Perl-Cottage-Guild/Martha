@@ -187,6 +187,10 @@ my $ok = eval {
             wait_for(qr/\[iss compile done\] exit_code=(\d+)/);
             die 'Build Through Installer did not produce a current EXE and installer'
                 unless $frame->_has_current_build && -f $setup;
+            # Retain the newly generated Makefile and installer ownership
+            # before reopening for the next release. A previous WXP is not
+            # permission to silently overwrite files changed since that save.
+            die 'Could not save repeated-build project' unless $frame->_save_project_to_path($project);
             print "Reopened a verified project and built through installer after a source edit.\n";
         }
         print "Passed source, relocated ZIP and installed build $version\n";
