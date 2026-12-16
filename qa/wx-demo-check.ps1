@@ -15,8 +15,8 @@ function Run-Checked([string]$Name,[string]$Program,[string]$Arguments,[string]$
         throw "$Name timed out (see stdout and stderr)"
     }
     if ($p.ExitCode -ne 0) {
-        Get-Content -LiteralPath $out -Tail 35
-        Get-Content -LiteralPath $err -Tail 35
+        Get-Content -LiteralPath $out -Tail 35 | Write-Host
+        Get-Content -LiteralPath $err -Tail 35 | Write-Host
         throw "$Name exited $($p.ExitCode)"
     }
     return $out

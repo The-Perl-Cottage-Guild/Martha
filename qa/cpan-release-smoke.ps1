@@ -231,3 +231,6 @@ if ($env:GITHUB_STEP_SUMMARY) {
     Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "### Upstream Wx::Demo compatibility probe: exit $demoExit. See native logs; nonzero means unqualified."
 }
 if ($failures.Count) { throw ($failures -join "; ") }
+# Do not propagate the exploratory subprocess exit code through the GitHub
+# PowerShell wrapper. Any release-gate failure above still throws.
+exit 0
