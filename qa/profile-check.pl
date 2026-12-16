@@ -212,7 +212,7 @@ sub click {
             && ($frame->{_import_draft_marker} // '') eq ($draft // '');
     }
 
-    die 'Saved WXP is not portable' unless $saved->{version} == 8 && $saved->{source_root} eq '.'
+    die 'Saved WXP is not portable' unless $saved->{version} == 9 && $saved->{source_root} eq '.'
         && $saved->{perl_script_path} eq 'app.pl' && $saved->{local_environment_id} eq $profile_id;
     $frame->_switch_build_mode('release');
     die 'Unbuilt release configuration reports success' if $frame->{_packaging_controls}{build}[1]->GetLabel =~ /Complete|Up to date/;

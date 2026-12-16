@@ -39,3 +39,32 @@ Use the immutable test-download-0.005_43 branch for the tarball and SHA256SUMS.
 Follow the Windows development-043 workflow for native cpanm and installer
 qualification. Compare release and console modes, PE icon in Explorer,
 installer wizard branding, and timestamp replacement on two Rebuild All clicks.
+
+## First native result and qualification-only follow-up
+
+Run 49871981389 completed with two release-gate test failures.
+The log shows Hello Desktop and Field Notes passing clean-PATH CLI, ZIP,
+install, uninstall, reuse, and Hello Desktop's forced rebuild. NHC fixture
+accepted the real 8.3 alias, opened through Test EXE and Play, and installed,
+launched and uninstalled from clean PATH. Publisher/layout 246/246 and
+installer-overwrite 45/45 passed, as did import/relocation, dependency-stop,
+two-version app upgrade and the standalone Martha setup lifecycle.
+
+The generated UNIVERSAL recipe explicitly contains `"-M" "UNIVERSAL"`
+and the selected bundled rcedit invocation, but the test rejected the quoted
+option before its PE extraction and runtime checks. The profile fixture
+still asserted schema 8 after the intended upgrade to 9. Correct both
+assertions without changing the published archive or bypassing subsequent
+runtime/portability checks.
+
+The NHC fixture now also exercises four real GUI Rebuild All clicks on a
+saved/reopened project: two unchanged, one external source marker edit and
+one branding-only edit. Check timestamps, operation IDs, installer identity,
+custom output name, PE color before/after the branding change, installed EXE
+and installed Start Menu artwork, and runtime marker from the altered source.
+This is a public NHC source fixture, not the user's exact saved WXP.
+
+The separate full upstream Wx::Demo probe returned 1 after listing 100
+source demo entries. Local inline classes are unresolved before scanning.
+The packaged original launcher, plugin/resource inventory, ZIP and installed
+demo remain unqualified. Keep that probe and its exit visible. No CPAN upload.

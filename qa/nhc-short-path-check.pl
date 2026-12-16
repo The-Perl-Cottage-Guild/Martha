@@ -65,6 +65,36 @@ my $root = File::Spec->catdir($workspace, 'Imported NHC Explorer');
 rename $import->{root}, $root or die "Could not open the imported project: $!";
 my $script = File::Spec->catfile($root, 'nhc-explorer.pl');
 my $makefile = File::Spec->catfile($root, 'Martha.mk');
+# Known opaque colors avoid dependence on Explorer's cached icon.
+sub write_icon {
+    my ($path, $r, $g, $b) = @_;
+    my $pixels = pack('C4', $b, $g, $r, 255) x (32*32);
+    my $mask = "\0" x (4*32);
+    my $dib = pack('V3v2V6',40,32,64,1,32,0,length($pixels),0,0,0,0).$pixels.$mask;
+    write_text($path, pack('v3C4v2V2',0,1,1,32,32,0,0,1,32,length($dib),22).$dib);
+}
+my $icon = File::Spec->catfile($root, 'nhc-icon.ico');
+my $new_icon = File::Spec->catfile($root, 'nhc-icon-new.ico');
+write_icon($icon, 203, 41, 121);
+write_icon($new_icon, 23, 171, 93);
+my $verify_icon = File::Spec->catfile($workspace, 'verify-nhc-icon.ps1');
+write_text($verify_icon, <<'PS');
+param([string]$Exe,[int]$R,[int]$G,[int]$B)
+Add-Type -AssemblyName System.Drawing
+$icon = [Drawing.Icon]::ExtractAssociatedIcon($Exe)
+if (!$icon) { throw 'No associated icon' }
+$bitmap = $icon.ToBitmap()
+$p = $bitmap.GetPixel([int]($bitmap.Width/2),[int]($bitmap.Height/2))
+if ($p.A -lt 250 -or [Math]::Abs($p.R-$R) -gt 2 -or [Math]::Abs($p.G-$G) -gt 2 -or [Math]::Abs($p.B-$B) -gt 2) { throw "Wrong application EXE icon: $p" }
+Write-Output "Verified NHC EXE icon: $p"
+PS
+my $powershell = File::Spec->catfile($ENV{SystemRoot},'System32','WindowsPowerShell','v1.0','powershell.exe');
+sub check_icon {
+    my ($exe, @rgb) = @_;
+    run_isolated($powershell, $workspace, '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', $verify_icon, $exe, @rgb);
+}
+
 
 my $code = read_text($program);
 $code =~ s/my \$app = MyApp->new\(\);\s*\$app->MainLoop\(\);\s*\z/1;/
@@ -106,7 +136,9 @@ my $ok = eval {
     $frame->{_verbose_diagnostics} = 1;
     $frame->_apply_project_state({
         version => 6, source_root => $root, perl_script_path => $script,
-        iss_fields => { app_name => 'NHC Explorer', app_version => '1.0.0' },
+        branding => { app_icon => $icon },
+        iss_fields => { app_name => 'NHC Explorer', app_version => '1.0.0', install_scope => 0,
+            output_base => 'nhc-acceptance-setup' },
     }, File::Spec->catfile($root, 'NHC Explorer.wxp'));
     my ($env) = $frame->_dependency_environment;
     my $outside = File::Spec->catfile($source, 'outside.dll');
@@ -233,6 +265,63 @@ my $ok = eval {
     my $installer = $frame->{_iss_last_installer_path};
     die 'Martha did not produce the NHC installer' unless $installer && -f $installer;
 
+    # Exercise the real dashboard button against a reopened, verified project.
+    # Consent is deliberately limited to our generated test recipes.
+    $frame->{_overwrite_makefile} = 1;
+    $frame->{_overwrite_installer} = 1;
+    my $appid = $frame->{iss_appid}->GetValue;
+    die 'Missing AppId or custom output name' unless $appid &&
+        $frame->{iss_output_base}->GetValue eq 'nhc-acceptance-setup';
+    die 'Could not save verified NHC project' unless $frame->_save_project_to_path($saved_project);
+    $frame->_apply_project_state(JSON::PP::decode_json(read_text($saved_project)), $saved_project);
+    die 'Reopen lost overwrite consent' unless $frame->{_overwrite_makefile} && $frame->{_overwrite_installer};
+    for my $round (1..4) {
+        if ($round == 3) {
+            my $edited = read_text($script);
+            $edited =~ s/NHC Explorer started/NHC Explorer started after edit/ or die 'Missing source marker';
+            write_text($script, $edited);
+        }
+        if ($round == 4) {
+            $frame->{art_app_icon}->SetValue($new_icon);
+        }
+        $frame->{notebook_1}->SetSelection(0);
+        $frame->_sync_derived_fields;
+        my $old_state = $frame->_project_state_hash;
+        my $old_id = $old_state->{mode_artifacts}{release}{build}{operation_id};
+        my ($old_exe_time, $old_setup_time) = ((stat($exe))[9], (stat($installer))[9]);
+        die 'Missing previous build evidence' unless $old_id && $old_exe_time && $old_setup_time;
+        sleep 2;
+        $frame->_replace_output('');
+        my $button = $frame->{package_build_through};
+        die 'Rebuild All unavailable' unless $button->IsEnabled;
+        my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $button->GetId);
+        $click->SetEventObject($button);
+        $button->GetEventHandler->ProcessEvent($click);
+        my $deadline = time + 300;
+        while (time < $deadline && ($frame->{_package_operation} || $frame->{_build_in_progress}
+                || $frame->{_installer_build_in_progress} || $frame->{_packaging_active})) {
+            $app->Yield;
+            $frame->_drain_worker_queue;
+            sleep(0.1);
+        }
+        my $result = $frame->_operation_state;
+        my $new_id = $frame->_project_state_hash->{mode_artifacts}{release}{build}{operation_id};
+        die "NHC Rebuild All round $round failed or timed out"
+            unless !$frame->{_package_operation} && $result->{build} && $result->{installer}
+            && ($frame->{_last_package_operation_reason}//'') eq 'Requested installer built.';
+        die "NHC Rebuild All round $round reused an old artifact"
+            unless $new_id && $new_id ne $old_id && (stat($exe))[9]>$old_exe_time
+                && (stat($installer))[9]>$old_setup_time;
+        die 'Rebuild changed installer ID or custom filename' unless $frame->{iss_appid}->GetValue eq $appid
+            && $frame->{iss_output_base}->GetValue eq 'nhc-acceptance-setup'
+            && MyFrame::_packaging_path_key($frame->{_iss_last_installer_path}) eq MyFrame::_packaging_path_key($installer);
+        die 'Could not save repeated build' unless $frame->_save_project_to_path($saved_project);
+        check_icon($exe, 203, 41, 121) if $round == 2;
+        print "NHC Rebuild All round $round: fresh EXE and setup, identity retained, operation $new_id\n";
+    }
+    check_icon($exe, 23, 171, 93);
+    print "NHC rebuilt EXE branding verified independently of application window icon\n";
+
     my $isolated = File::Spec->catdir($workspace, 'Clean launch');
     make_path($isolated);
     my $relocated = File::Spec->catfile($isolated, 'nhc-explorer.exe');
@@ -244,7 +333,7 @@ my $ok = eval {
     delete @ENV{qw(PERL5LIB PERLLIB PERL5OPT PERL_LOCAL_LIB_ROOT)};
     run_isolated($relocated, $isolated);
     die 'Relocated NHC Explorer did not open without Strawberry Perl'
-        unless -f $marker && read_text($marker) =~ /\ANHC Explorer started\r?\n\z/;
+        unless -f $marker && read_text($marker) =~ /\ANHC Explorer started after edit\r?\n\z/;
     print "Relocated NHC Explorer opened with Strawberry Perl off PATH\n";
 
     my $recipient = File::Spec->catdir($workspace, 'Installed NHC Explorer');
@@ -253,9 +342,15 @@ my $ok = eval {
     die 'Silent NHC installation unexpectedly launched the application' if -f $marker;
     my $installed = File::Spec->catfile($recipient, 'nhc-explorer.exe');
     die 'NHC Explorer was not installed' unless -f $installed;
+    check_icon($installed, 23, 171, 93);
+    my $shortcut_icon = File::Spec->catfile($recipient, 'branding', 'start_icon.ico');
+    die 'Installed shortcut artwork was not preserved' unless -f $shortcut_icon &&
+        read_text($shortcut_icon) eq read_text($new_icon);
+    print "NHC installed EXE and Start Menu shortcut artwork independently verified\n";
+
     run_isolated($installed, $recipient);
     die 'Installed NHC Explorer did not open without Strawberry Perl'
-        unless -f $marker && read_text($marker) =~ /\ANHC Explorer started\r?\n\z/;
+        unless -f $marker && read_text($marker) =~ /\ANHC Explorer started after edit\r?\n\z/;
     run_isolated(File::Spec->catfile($recipient, 'unins000.exe'), $isolated,
         '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART');
     die 'NHC Explorer remained after uninstall' if -f $installed;

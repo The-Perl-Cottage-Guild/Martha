@@ -126,7 +126,7 @@ APP
     my $state = App::Martha::Profiles::decode_project_paths($data,$project);
     my $recipe = App::Martha::FileOps::read_bytes($state->{makefile_saved_path});
     die 'Automatic UNIVERSAL inclusion not present in the generated recipe'
-        unless $recipe =~ /-M\s+"?UNIVERSAL"?(?:\s|$)/;
+        unless $recipe =~ /(?:^|\s)(?:"-M"|-M)\s+(?:"UNIVERSAL"|UNIVERSAL)(?:\s|$)/;
     die 'The selected application icon was not applied' unless $recipe =~ /ExeIcon::apply/;
     my $exe = File::Spec->catfile($project_dir,'dist','universal-runtime.exe');
     my $check = File::Spec->catfile($project_dir,'verify-icon.ps1');
