@@ -1,6 +1,8 @@
 Revision history for App-Martha
 
 0.005_44  2026-12-16
+    - Put Rebuild All and the packaging workflow controls at the top of
+      Package Application, directly beneath the project toolbar.
     - Recognize already defined same-file base classes when the selected Perl
       confirms there is no separate module file. Preserve explicit module
       requirements and selected-Perl load failures.

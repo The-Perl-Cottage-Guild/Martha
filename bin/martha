@@ -181,6 +181,9 @@ sub new {
 
     $self->{general_config_sizer} = Wx::BoxSizer->new(wxVERTICAL);
 
+    $self->{package_actions} = Wx::BoxSizer->new(wxVERTICAL);
+    $self->{general_config_sizer}->Add($self->{package_actions}, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
+
     my $general_source_title = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Project Source");
     $general_source_title->SetFont(Wx::Font->new(9, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, 0, ""));
     $self->{general_config_sizer}->Add($general_source_title, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
@@ -289,9 +292,6 @@ sub new {
 
     my $general_helper_note = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "DIST and EXE set the built application path. RELEASE holds the portable ZIP and installer.");
     $self->{general_config_sizer}->Add($general_helper_note, 0, wxALL|wxEXPAND, 8);
-
-    $self->{package_actions} = Wx::BoxSizer->new(wxVERTICAL);
-    $self->{general_config_sizer}->Add($self->{package_actions}, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
 
     $self->{package_test_source} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "Run Perl Source");
     $self->{package_actions}->Add($self->{package_test_source}, 0, 0, 0);
@@ -1027,7 +1027,8 @@ sub _bind_package_actions {
     }
     $self->{project_mode_choice}->SetItems(['Hide console', 'Show console']);
     $self->{project_mode_choice}->SetToolTip('Choose whether the built executable starts with a console.');
-    $self->{general_config_sizer}->Insert(1, $config, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    # Project toolbar first, workflow actions immediately below, then settings.
+    $self->{general_config_sizer}->Insert(2, $config, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
     Wx::Event::EVT_CHOICE($self, $self->{project_environment_choice}, sub {
         if (!$self->_control_allowed('project_environment_choice')) {
             $self->_refresh_environment_selector;
@@ -1166,10 +1167,10 @@ sub _add_packaging_dashboard {
     );
     _label_button_icon($through, \&_generate_makefile_bitmap);
     _equal_button_widths($through, $folder, map { $_->[0] } values %{$self->{_packaging_controls}});
-    my $footer = Wx::BoxSizer->new(wxHORIZONTAL);
-    $footer->Add($through, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
-    $footer->Add($folder, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
-    $footer->Add($summary, 1, wxALIGN_CENTER_VERTICAL);
+    my $workflow_row = Wx::BoxSizer->new(wxHORIZONTAL);
+    $workflow_row->Add($through, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+    $workflow_row->Add($folder, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+    $workflow_row->Add($summary, 1, wxALIGN_CENTER_VERTICAL);
     my $stop=$self->{package_stop}=Wx::Button->new($tab,wxID_ANY,'Stop after this step');
     $stop->Enable(0);
     $stop->SetToolTip('Let the current process finish safely; do not start subsequent packaging steps.');
@@ -1180,9 +1181,9 @@ sub _add_packaging_dashboard {
         $self->_append_io("[package] Stop after current step requested.\n");
         $self->_refresh_packaging_dashboard;
     });
-    $footer->Add($stop,0,wxLEFT,6);
-    $old->Add($grid, 0, wxEXPAND | wxBOTTOM, 6);
-    $old->Add($footer, 0, wxEXPAND);
+    $workflow_row->Add($stop, 0, wxLEFT, 6);
+    $old->Add($workflow_row, 0, wxEXPAND | wxBOTTOM, 6);
+    $old->Add($grid, 0, wxEXPAND);
     $tab->Layout;
 }
 

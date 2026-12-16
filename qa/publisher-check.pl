@@ -46,6 +46,28 @@ sub check_package_layout {
         push @boxes, [$name, $x, $y, $x + $w, $y + $h];
     }
     is($frame->{notebook_1}->GetSelection, 0, "$stage shows Package Application");
+    my (undef, $toolbar_y) = $frame->{project_new}->GetPositionXY;
+    my (undef, $toolbar_h) = $frame->{project_new}->GetSizeWH;
+    my (undef, $rebuild_y) = $frame->{package_build_through}->GetPositionXY;
+    my (undef, $rebuild_h) = $frame->{package_build_through}->GetSizeWH;
+    my (undef, $env_y) = $frame->{project_environment_choice}->GetPositionXY;
+    my (undef, $source_y) = $frame->{perl_script_path}->GetPositionXY;
+    cmp_ok($toolbar_y + $toolbar_h, '<=', $rebuild_y,
+        "$stage shows Rebuild All beneath project toolbar");
+    for my $name (qw(package_test_source package_build package_test_exe package_zip
+                     package_installer package_test_installer)) {
+        my (undef, $y) = $frame->{$name}->GetPositionXY;
+        my (undef, $h) = $frame->{$name}->GetSizeWH;
+        ok($y >= $rebuild_y + $rebuild_h && $y + $h <= $env_y
+            && $y + $h <= $source_y,
+            "$stage shows $name between Rebuild All and project settings");
+    }
+    for my $name (qw(package_output_folder package_stop packaging_summary)) {
+        my (undef, $y) = $frame->{$name}->GetPositionXY;
+        my (undef, $h) = $frame->{$name}->GetSizeWH;
+        ok($y < $rebuild_y + $rebuild_h && $y + $h > $rebuild_y,
+            "$stage shows $name on the Rebuild All row");
+    }
     is_deeply(\@bad, [], "$stage shows each control inside the page without overlap");
     my (undef, $log_height) = $frame->{package_output}->GetClientSizeWH;
     cmp_ok($log_height, '>=', $frame->{package_output}->GetCharHeight * 2,
