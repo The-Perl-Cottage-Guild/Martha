@@ -1,0 +1,17 @@
+use strict;
+use warnings;
+use Test::More;
+use File::Temp qw(tempdir);
+use File::Spec;
+use App::Martha::ProcessOutput;
+my $dir=tempdir('Martha tools (x86) XXXXXXX',TMPDIR=>1,CLEANUP=>1);
+my $child=File::Spec->catfile($dir,'child (test).pl');
+open my $fh,'>',$child or die $!;
+print {$fh} 'print "stdout: ",join("|",@ARGV),"\\n"; warn "stderr\\n"; exit 7;';
+close $fh;
+my $text='';
+my $exit=App::Martha::ProcessOutput::run(sub {$text.=$_[0]},$^X,$child,'/O'.File::Spec->catdir($dir,'output folder'),'input (1).iss');
+is($exit,7,'real process exit code retained');
+like($text,qr/stdout: \/O.*output folder\|input \(1\)\.iss/,'literal arguments with spaces and parentheses');
+like($text,qr/stderr/,'stderr captured in the same output');
+done_testing;

@@ -228,81 +228,36 @@ ok(!$frame->{project_play}->IsEnabled, 'Play starts disabled');
 if ($^O eq 'MSWin32') {
     require File::Copy;
     my $exe = File::Spec->catfile($dir, 'play.exe');
-    like($^X, qr/[.]exe$/i, 'The selected test Perl is an EXE');
     $frame->{makefile_dist}->ChangeValue($dir);
     $frame->{makefile_exe}->ChangeValue('play.exe');
     $frame->_sync_derived_fields;
-    ok(!$frame->{project_play}->IsEnabled, 'Missing EXE keeps Play disabled');
-    open my $fake, '>', $exe or die $!;
-    print {$fake} 'A renamed text file';
-    close $fake;
-    $frame->_refresh_play_button;
-    ok(!$frame->{project_play}->IsEnabled, 'Renamed text file keeps Play disabled');
+    ok(!$frame->{project_play}->IsEnabled, 'No source or verified EXE keeps Play disabled');
     File::Copy::copy($^X, $exe) or die $!;
     $frame->_refresh_play_button;
-    ok($frame->{project_play}->IsEnabled, 'Existing EXE activates Play before a build');
-    ok(!$frame->{package_test_exe}->IsEnabled, 'Run EXE needs a project source when no build is recorded');
-    ok(!$frame->{package_zip}->IsEnabled, 'Play does not unlock release actions');
+    ok(!$frame->{project_play}->IsEnabled, 'An unrecorded executable does not bypass artifact verification');
+    ok(!$frame->{package_zip}->IsEnabled, 'Unverified EXE does not unlock release actions');
     {
         no warnings 'redefine';
-        my $launched;
-        local *MyFrame::_launch_project_exe = sub { $launched = $_[1] };
-        my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $frame->{project_play}->GetId);
-        $click->SetEventObject($frame->{project_play});
-        $frame->{project_play}->GetEventHandler->ProcessEvent($click);
-        ok($launched && -f $launched, 'Play sends the configured EXE to the shared launcher');
-    }
-    {
-        no warnings 'redefine';
-        my ($source_runs, $exe_runs, $answer, $prompt);
+        my ($source_runs, $exe_runs, $answer, $prompt)=(0,0);
         local *MyFrame::_test_project_source = sub { $source_runs++ };
         local *MyFrame::_launch_project_exe = sub { $exe_runs++ };
         local *MyFrame::_message_box = sub { $prompt = $_[0]; return $answer };
         my $source = File::Spec->catfile($dir, 'play-source.pl');
         ok($frame->_write_text_file($source, 'print 1;'), 'write Play source fixture');
-        $frame->{perl_script_path}->ChangeValue($source);
-
+        $frame->_use_perl_script($source);
+        $frame->{makefile_dist}->ChangeValue($dir);
+        $frame->{makefile_exe}->ChangeValue('play.exe');
+        $frame->_sync_derived_fields;
+        ok($frame->{project_play}->IsEnabled, 'Valid source enables Play');
         $answer = Wx::wxNO();
         $frame->_play_project;
-        like($prompt, qr/from an earlier build/, 'Play identifies an existing EXE from outside the current build');
-        is($source_runs, 1, 'Run Source uses the source runner');
-        ok(!$exe_runs, 'Run Source skips the existing EXE');
-
+        like($prompt, qr/No verified executable/, 'Play explains why source is offered');
+        is($source_runs, 0, 'Declining fallback runs nothing');
         $answer = Wx::wxYES();
         $frame->_play_project;
-        is($exe_runs, 1, 'Run EXE can still launch an existing binary');
-        $prompt = undef;
-        $frame->{_built_inputs} = $frame->_packaging_source_digest();
-        $frame->{_built_stamp} = MyFrame::_output_stamp($exe);
-        $frame->{_built_hash} = MyFrame::_output_digest($exe);
-        local $frame->{_build_mode} = MyFrame::_pe_subsystem($exe) == 3 ? 'console' : 'release';
-        local $frame->{_makefile_saved_path} = File::Spec->catfile($dir, 'play-fixture.mk');
-        $frame->_write_text_file($frame->{_makefile_saved_path}, 'fixture recipe') or die $!;
-        $frame->{_built_recipe} = $frame->_build_recipe_digest;
-        $frame->_mark_makefile_run_complete(0);
-        $frame->_play_project;
-        is($exe_runs, 2, 'Play runs a freshly built executable directly');
-        ok(!defined $prompt, 'Play does not ask about a newly built EXE');
-        ok($frame->_write_text_file($source, 'print 2;'), 'edit the source after building');
-        $answer = Wx::wxCANCEL();
-        $frame->_play_project;
-        like($prompt, qr/project has changed/, 'Play prompts when the source changes');
-        is($exe_runs, 2, 'cancel leaves the earlier EXE alone');
-        $answer = Wx::wxYES();
-
+        is($source_runs, 1, 'Play runs the source after consent');
+        is($exe_runs, 0, 'Play never executes an unverified external binary');
         unlink $exe or die $!;
-        $frame->_refresh_play_button;
-        ok($frame->{project_play}->IsEnabled, 'A valid source file alone enables Play');
-        $frame->_play_project;
-        like($prompt, qr/No usable Windows executable/, 'Play offers source when no EXE is available');
-        is($source_runs, 2, 'Source fallback runs the selected script after confirmation');
-        $answer = Wx::wxNO();
-        $frame->_play_project;
-        is($source_runs, 2, 'Declining fallback runs nothing');
-
-        $frame->{perl_script_path}->ChangeValue('');
-        $frame->_refresh_play_button;
-        ok(!$frame->{project_play}->IsEnabled, 'Play disables when neither source nor EXE is available');
     }
     $frame->_reset_project;
 }
@@ -606,6 +561,7 @@ $frame->{iss_app_publisher}->SetValue('');
 is(($frame->_collect_iss_values)[3], 'Updated Publisher', 'clearing override restores inheritance');
 set_publisher('');
 is(($frame->_collect_iss_values)[3], '', 'global publisher can be cleared');
+$frame->_reset_project;
 $frame->_use_perl_script(File::Spec->rel2abs('share/roundtrip/app.pl'));
 set_publisher('Installer Default');
 $frame->{notebook_1}->SetSelection(2);
@@ -625,7 +581,8 @@ $frame->{iss_app_version}->SetValue('1.1.0');
         return Wx::wxNO();
     };
     $frame->compile_iss_file(undef);
-    like($warned, qr/script version is 1\.0\.0.*project version is 1\.1\.0/, 'warns before compiling stale version');
+    like($warned, qr/Build the current EXE/, 'managed installer compilation requires a verified EXE');
+    like($frame->_iss_preview_text, qr/^#define MyAppVersion "1[.]1[.]0"$/m, 'managed preview regenerates for the current version');
 }
 $frame->generate_iss_preview(undef);
 is($frame->{iss_appid}->GetValue, $appid, 'version bump keeps installer identity');
@@ -646,28 +603,9 @@ like($frame->{package_output}->GetValue, qr/source started.*\[source done\] exit
 my $dist = $frame->_configured_dist_path();
 my $exe = $frame->_built_exe_path();
 make_path($dist);
-my $packed_payload = "MZ" . ("\0" x 58) . pack('V', 64) . "PE\0\0"
-    . ("\0" x 88) . pack('v', 2) . 'known packed payload';
-ok($frame->_write_text_file($exe, $packed_payload), 'write stand-in for EXE from make');
-ok($frame->_write_text_file(File::Spec->catfile($dist, 'stale.txt'), 'stale'), 'write unrelated dist file');
-$frame->{_built_inputs} = $frame->_packaging_source_digest();
-$frame->{_built_stamp} = MyFrame::_output_stamp($exe);
-$frame->{_built_hash} = MyFrame::_output_digest($exe);
-$frame->{_makefile_saved_path} = File::Spec->catfile($dir, 'zip-fixture.mk');
-$frame->_write_text_file($frame->{_makefile_saved_path}, 'fixture recipe') or die $!;
-$frame->{_built_recipe} = $frame->_build_recipe_digest;
-$frame->_mark_makefile_run_complete(0);
-$frame->_export_portable_zip();
-my $zip = Archive::Zip->new();
-my $name = $frame->_configured_exe_name();
-(my $base = $name) =~ s/\.exe\z//i;
-my $zip_path = File::Spec->catfile($frame->_configured_release_path(), "$base-1.1.0-portable.zip");
-is($zip->read($zip_path), Archive::Zip::AZ_OK(), 'portable ZIP can be opened');
-is_deeply([$zip->memberNames], [$name], 'portable ZIP contains only the built EXE');
-is($zip->contents($name), $packed_payload, 'portable ZIP preserves the built EXE bytes');
-$frame->_export_portable_zip();
-my $second_path = File::Spec->catfile($frame->_configured_release_path(), "$base-1.1.0-portable-2.zip");
-ok(-f $zip_path && -f $second_path, 'a repeated ZIP export advances its filename and preserves the first');
+ok($frame->_write_text_file($exe, "not a verified executable"), 'write an unverified file at the configured EXE path');
+eval { $frame->_export_portable_zip() };
+like($@, qr/Build the current EXE/, 'ZIP export refuses unverified output');
 {
     require App::Martha::DiskSpace;
     my $actual = App::Martha::DiskSpace::available($dir);

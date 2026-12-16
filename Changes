@@ -1,5 +1,15 @@
 Revision history for App-Martha
 
+0.005_40  2026-12-15
+    - Invoke the Inno Setup compiler directly with literal arguments and
+      merged output, including its normal Program Files (x86) path.
+    - Play offers to run the Perl source if no verified executable exists.
+      Keep Run EXE's current/previous artifact verification unchanged.
+    - Record the clean newly reset project state before selecting source.
+    - Correct legacy acceptance fixtures that attempted to run an
+      unverified binary and accidentally started a real build; exercise
+      explicit refusal and repeated exports using actual packaged artifacts.
+
 0.005_39  2026-12-15
     - Resolve byte-identical DLL copies within the selected environment while
       retaining provenance and blocking genuinely different same-name files.

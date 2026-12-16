@@ -185,6 +185,20 @@ my $ok = eval {
         die 'Test EXE did not launch NHC Explorer through Martha'
             unless -f $marker && $frame->{txt_cmd_io}->GetValue =~ /\[exe done\] exit_code=0\b/;
         print "Martha Test EXE opened NHC Explorer\n";
+        unlink $marker or die "Could not reset launch marker: $!";
+        $frame->_replace_output('');
+        my $play=$frame->{project_play};
+        die 'Play unavailable for verified EXE' unless $play->IsEnabled;
+        my $play_click=Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(),$play->GetId);
+        $play_click->SetEventObject($play);
+        $play->GetEventHandler->ProcessEvent($play_click);
+        my $play_deadline=time+60;
+        while (time<$play_deadline && $frame->{txt_cmd_io}->GetValue !~ /\[exe done\]/) {
+            $app->Yield; $frame->_drain_worker_queue; sleep(0.1);
+        }
+        die 'Play did not open the verified NHC EXE' unless -f $marker
+            && $frame->{txt_cmd_io}->GetValue =~ /\[exe done\] exit_code=0\b/;
+        print "Martha Play opened the verified NHC Explorer EXE\n";
     }
     require App::Martha::Provenance;
     my $provenance = $frame->_project_state_hash->{dependency_provenance};

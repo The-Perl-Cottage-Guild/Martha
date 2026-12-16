@@ -1,5 +1,12 @@
 # Martha release notes
 
+## 0.005_40
+
+- Run ISCC with literal arguments rather than shell interpolation, including
+  the normal Program Files (x86) path. Capture compiler output and errors.
+- Restore Play's source fallback without weakening executable validation.
+- Correct legacy acceptance fixtures to reflect the verified-build workflow.
+
 ## 0.005_39
 
 - Recognize byte-identical DLL aliases and preserve native dependency provenance.

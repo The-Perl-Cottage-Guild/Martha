@@ -1992,7 +1992,15 @@ sub _refresh_play_button {
 
 sub _play_project {
     my ($self) = @_;
-    return $self->run_exe_file();
+    my $snapshot=$self->_packaging_snapshot(1);
+    return if $snapshot->{busy};
+    return $self->run_exe_file() if $snapshot->{build}[0] || $snapshot->{build}[2];
+    return unless $snapshot->{source_present} && $snapshot->{environment_available};
+    return $self->_test_project_source if _message_box(
+        'No verified executable is available. Run the Perl source instead?',
+        'Play', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self,
+        'Run Perl Source', 'Cancel') == wxYES;
+    return;
 }
 
 sub _test_project_source {
@@ -8010,31 +8018,12 @@ sub compile_iss_file {
     $self->_start_build_worker('Compile installer', 'ISS_COMPILE_DONE', sub {
         my ($iscc_path, $script_path, $expected_installer, $qref, $verbose, $stage) = @_;
 
-        my $cmd = _pcdem_arg($iscc_path) . ' ' . ($verbose ? '' : '/Qp ')
-            . '/O' . _pcdem_arg($stage->{dir}) . ' ' . _pcdem_arg($stage->{frozen_script} // $script_path) . ' 2>&1';
-        my $exit = 0;
-
-        $qref->enqueue({
-            type => 'ISS_COMPILE_BEGIN',
-            text => "[iss] compiling with:\n$cmd\n\n",
-        }) if $verbose;
-
-        if (open(my $fh, "$cmd |")) {
-            while (my $line = <$fh>) {
-                $qref->enqueue({
-                    type => 'ISS_COMPILE_LINE',
-                    text => $line,
-                });
-            }
-            close($fh);
-            $exit = $? == 0 ? 0 : (($? >> 8) || 1);
-        } else {
-            $qref->enqueue({
-                type => 'ISS_COMPILE_LINE',
-                text => "[worker][error] failed to run ISCC.exe: $!\n",
-            });
-            $exit = 127;
-        }
+        require App::Martha::ProcessOutput;
+        my @args = ($verbose ? () : ('/Qp'), '/O' . $stage->{dir}, $stage->{frozen_script} // $script_path);
+        $qref->enqueue(_diagnostic_line('Installer compiler arguments', program => $iscc_path, argv => \@args)) if $verbose;
+        my $exit = App::Martha::ProcessOutput::run(sub {
+            $qref->enqueue({type => 'ISS_COMPILE_LINE', text => $_[0]});
+        }, $iscc_path, @args);
 
         $qref->enqueue({
             type           => 'ISS_COMPILE_DONE',
@@ -8405,6 +8394,8 @@ sub _reset_project {
         if $self->{notebook_1};
     $self->_refresh_run_makefile_button_state();
     $self->_append_io("[project] Started new project.\n");
+    delete $self->{_project_file_hash};
+    $self->{_saved_project_settings}=$self->_project_settings_signature;
 }
 
 sub select_makefile_cbin {

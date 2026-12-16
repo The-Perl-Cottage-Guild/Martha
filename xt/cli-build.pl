@@ -66,8 +66,11 @@ die "ZIP payload mismatch" unless App::Martha::FileOps::fingerprint($copy) eq Ap
 }
 # The same project is reusable, with its existing artifact and unchanged identity.
 my $before=App::Martha::FileOps::fingerprint($exe);
-die "CLI could not reopen its own project" if run_process($root,180,$perl,$martha,'build',$project,'--target','exe');
+die "CLI could not reopen its own project" if run_process($root,180,$perl,$martha,'build',$project,'--target','exe','--zip');
 my $again=App::Martha::ProjectFormat::parse(App::Martha::FileOps::read_bytes($project));
 die "AppId or executable changed unexpectedly" unless $again->{iss_fields}{appid} eq $appid
     && App::Martha::FileOps::fingerprint($exe) eq $before;
+my $again_state=App::Martha::Profiles::decode_project_paths($again,$project);
+my $second_zip=$again_state->{mode_artifacts}{release}{zip_path};
+die "Repeat ZIP did not preserve original" unless $second_zip && $second_zip ne $zip && -s $second_zip && -s $zip;
 print "CLI built and reopened a real project, verified ZIP, launched from clean PATH, installed and uninstalled.\n";
