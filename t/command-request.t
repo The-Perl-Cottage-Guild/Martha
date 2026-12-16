@@ -1,0 +1,28 @@
+use strict;
+use warnings;
+use Test::More;
+use File::Temp qw(tempdir);
+use File::Path qw(make_path);
+use File::Spec;
+use Cwd qw(abs_path);
+use App::Martha::CommandRequest;
+my $root=tempdir('martha project XXXXXXX',TMPDIR=>1,CLEANUP=>1);
+sub put {my $p=File::Spec->catfile($root,@_);open my $f,'>',$p or die $!;print {$f} "1;\n";close $f;return $p}
+my $app=put('app.pl');
+my $r=App::Martha::CommandRequest::parse($root);
+is(abs_path($r->{entry}),abs_path($app),'directory with spaces and one script');
+is($r->{target},'installer','installer is default');
+ok(!-e $r->{project},'plan creates no project');
+put('another.pl');
+eval {App::Martha::CommandRequest::parse($root)};
+like($@,qr/Multiple entry/,'ambiguous entry is actionable');
+is(abs_path(App::Martha::CommandRequest::parse($root,'--entry','app.pl')->{entry}),abs_path($app),'explicit entry');
+my $project=put('app.wxp');
+is(abs_path(App::Martha::CommandRequest::parse($root)->{project}),abs_path($project),'existing project takes precedence');
+eval {App::Martha::CommandRequest::parse($root,'--entry','../outside.pl')};
+like($@,qr/outside the project/,'outside entry rejected');
+my $out=App::Martha::CommandRequest::parse($app,'--target','exe','--force-module','Wx::Demo','--app-version','2.0');
+is_deeply($out->{force_modules},['Wx::Demo'],'force loaded plugin');
+is($out->{version},'2.0','version is separate from Martha version');
+eval {App::Martha::CommandRequest::parse($app,'--target','unknown')};like($@,qr/Usage/,'unknown target refused');
+done_testing;

@@ -49,6 +49,40 @@ project with an existing EXE, you can choose which one to run.
 For a wxPerl export with a generated frame, handwritten handler, and PNG, see
 the [export example](share/export-example/README.md).
 
+## Experimental command-line packaging
+
+From the chosen native Strawberry Perl shell, with wxPerl and Inno Setup ready:
+
+    martha build "C:\Projects\Hello Desktop"
+    martha build app.pl --target exe --app-version 1.2.3 --zip --verbose
+    martha build project.wxp
+    martha plan "C:\Projects\Hello Desktop" --entry hello-desktop.pl
+
+The default build endpoint is the installer; the EXE is built first. Use
+`--target exe` for just the EXE and `--zip` for an additional portable archive.
+The command writes a normal .wxp, creates managed recipes using the same
+Martha GUI handlers, and reports the result as JSON on stdout. Output and
+diagnostics are sent to stderr and retained in the saved project. A
+nonzero exit indicates failure. It never runs an EXE or installs the output.
+Copy an installed script into a writable project folder first. Use
+`--entry` to choose between multiple entry scripts in a directory.
+The batch adapter uses wxPerl on a Windows desktop session, not a separate
+headless packager. The `plan` command only selects inputs and can run without Wx
+from the source checkout on other platforms; it does not resolve dependencies.
+
+Optional `--icon`, `--welcome-image`, and `--header-image` accept selected
+artwork. PNG/JPEG inputs can become multi-size ICOs (fit with transparency),
+and JPEG wizard artwork becomes PNG. The original remains unchanged. The
+application EXE icon still needs `MARTHA_RCEDIT`; PNG wizard images require
+Inno Setup 6.5.2+. Omit these switches to use normal defaults. Missing modules,
+custom recipes or conflicting files require review in the GUI. Use
+`--force-module Module::Name` for known dynamic loads; it is repeatable.
+
+The [extended applications](https://github.com/The-Perl-Cottage-Guild/Martha/tree/master/xt/applications)
+and [acceptance notes](https://github.com/The-Perl-Cottage-Guild/Martha/blob/master/qa/acceptance-039.md)
+describe the native CI path, sample applications and remaining qualification.
+The examples archive is separate from the CPAN distribution.
+
 ## Try a wxGlade round trip
 
 After installing Martha, create a working copy in a new directory:

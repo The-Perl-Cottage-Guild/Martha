@@ -11,6 +11,19 @@ use Encode ();
 
 # These commands do not need to load the GUI.
 BEGIN {
+    if (@ARGV && ($ARGV[0] eq 'plan' || $ARGV[0] eq '--help'
+            || ($ARGV[0] eq 'build' && @ARGV==2 && $ARGV[1] eq '--help'))) {
+        require App::Martha::CommandRequest;
+        if ($ARGV[0] eq 'plan') {
+            shift @ARGV;
+            require JSON::PP;
+            print JSON::PP->new->canonical->pretty->encode(App::Martha::CommandRequest::parse(@ARGV));
+        } else { print App::Martha::CommandRequest::usage() }
+        exit 0;
+    }
+    if (@ARGV && $ARGV[0] eq 'build' && $^O ne 'MSWin32') {
+        die "Windows packaging requires native Strawberry Perl on Windows. Use martha plan on other platforms.\n";
+    }
     if (@ARGV && $ARGV[0] eq '--version') {
         require App::Martha;
         print App::Martha::release_label(), "\n";
@@ -922,6 +935,10 @@ sub _message_box {
     my ($message, $title, $style, $parent, $yes, $no, $remember) = @_;
     my $frame = $parent;
     $frame = $frame->GetParent while $frame && !$frame->isa('MyFrame');
+    if ($frame && $frame->{_batch_build}) {
+        $frame->_append_io("[decision required] $title: $message\n");
+        return $style & wxYES_NO ? wxCANCEL : wxOK;
+    }
     my %origin = _diagnostic_origin(1);
     $frame->_diagnostic('Dialog opened', %origin, title => $title, message => $message) if $frame;
     my $dialog = _rose_window(Wx::Dialog->new($parent, wxID_ANY, $title));
@@ -1469,9 +1486,12 @@ sub _refresh_packaging_dashboard {
             $label->SetLabel($message);
             $label->SetToolTip($text);
             $self->{_dashboard_enabled}{$stage} = $enabled;
+            if (($self->{_dashboard_status}{$stage} // '') ne "$enabled:$text:$reason") {
+            $self->{_dashboard_status}{$stage} = "$enabled:$text:$reason";
             $self->_diagnostic('Dashboard state changed', stage => $stage, status => $text,
                 enabled => $enabled, mode => $self->{_build_mode}, environment => $self->_active_environment_key,
                 build_reason => $reason, exe => $self->_built_exe_path);
+            }
         }
     }
 
@@ -1798,6 +1818,7 @@ sub _add_makefile_shortcuts {
     _equal_button_widths(@{$self}{qw(button_1 button_2 button_5 copy_output_button)});
     _equal_button_widths(@{$self}{qw(button_3 find_dlls_button shared_libraries_button resources_button save_makefile_button)});
     _equal_button_widths(@{$self}{qw(review_dependencies_button force_modules_button)});
+    _equal_button_widths(@{$self}{qw(iss_btn_generate iss_btn_save button_6 iss_btn_compile button_7 edit_iss)});
     my $verbose = $self->{makefile_verbose_output} = $self->_verbose_output_checkbox($self->{makefile_tab});
     $self->{txt_cmd_io_actions}->Insert(1, $verbose, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 12);
     my $toolbar = Wx::BoxSizer->new(wxHORIZONTAL);
@@ -2197,6 +2218,7 @@ sub _append_io {
     return unless defined $text && length $text;
     return unless $self->{txt_cmd_io};
     $text = App::Martha::Diagnostics::redact($text);
+    print STDERR $text if $self->{_batch_build};
 
     for my $output (grep { defined $_ } @{$self}{qw(txt_cmd_io package_output)}) {
         $output->AppendText($output->GetLastPosition ? $text : _versioned_output($text));
@@ -3774,6 +3796,11 @@ sub _ensure_iss_path_for_save {
 
     my $default_dir  = $self->{_installer_dir} || $self->{_proj_root} || '';
     my $default_name = ($self->{_build_mode} // '') eq 'console' ? 'installer-console.iss' : 'installer.iss';
+    if ($self->{_batch_build}) {
+        require File::Path;
+        File::Path::make_path($default_dir) unless -d $default_dir;
+        return File::Spec->catfile($default_dir,$default_name);
+    }
 
     my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
@@ -4046,10 +4073,13 @@ sub _convert_branding_icon {
     my ($w,$h)=($image->GetWidth,$image->GetHeight);
     die "Image too large or empty. Choose artwork below 16 million pixels.\n" unless $w && $h && $w*$h<=16_000_000;
     my $note = $w<32 || $h<32 ? "\nThe source is small; larger sizes may look blurred." : '';
-    my $choice=_message_box("Create a multi-size icon from $w x $h artwork?$note\nOriginal image will remain unchanged.",
+    my $choice=$self->{_batch_build} ? wxYES : _message_box("Create a multi-size icon from $w x $h artwork?$note\nOriginal image will remain unchanged.",
         'Convert icon',wxYES_NO | wxCANCEL | wxNO_DEFAULT | wxICON_QUESTION,$self,'Fit with transparency','Crop to square');
     return unless $choice==wxYES || $choice==wxNO;
     my @layers=map { _icon_layer($image,$_,$choice==wxNO) } App::Martha::IconAssets::layer_sizes();
+    if ($self->{_batch_build}) {
+        return App::Martha::IconAssets::save_derivative($root,App::Martha::IconAssets::encode_ico(\@layers));
+    }
     my $dialog=_rose_window(Wx::Dialog->new($self,wxID_ANY,'Preview converted icon'));
     my $sizer=Wx::BoxSizer->new(wxHORIZONTAL);
     for my $layer (@layers[0,3,4]) {
@@ -4743,6 +4773,7 @@ sub _load_recent_projects {
 sub _remember_project {
     my ($self, $path) = @_;
     $path = File::Spec->canonpath(File::Spec->rel2abs($path));
+    return if $self->{_batch_build};
     my @recent = ($path, grep { lc($_) ne lc($path) } @{$self->{_recent_projects}});
     splice @recent, 6 if @recent > 6;
     $self->{_recent_projects} = \@recent;
@@ -5425,7 +5456,7 @@ sub _check_project_dependencies {
     }
     $self->{_dependency_checks} = \@checks;
     $self->_save_provenance_snapshot('perl', _dependency_provenance_rows(\@checks), $env);
-    return scalar(@blocked) == 0 if $show < 0 || (!$show && !@blocked);
+    return scalar(@blocked) == 0 if $self->{_batch_build} || $show < 0 || (!$show && !@blocked);
 
     my @repair = grep {
         ($_->{resolution}//'') !~ /^Project file/ && $_->{module} ne 'PDL' && $_->{module} ne 'perl' && $_->{module} ne 'Wx::TextDropTarget'
@@ -6520,7 +6551,7 @@ sub _save_generated_makefile {
         }
         my $owned = _packaging_path_key($suggested) eq _packaging_path_key($self->{_makefile_saved_path})
             && ($self->{_generated_recipe_hash} // '') eq $expected;
-        my $always = $owned && _preferences_config()->Read('AlwaysOverwriteMakefiles', '0') eq '1';
+        my $always = $owned && ($self->{_batch_build} || _preferences_config()->Read('AlwaysOverwriteMakefiles', '0') eq '1');
         if (App::Martha::InputKeys::recipe_policy($expected, App::Martha::InputKeys::bytes_hash($makefile),
                 $owned ? $self->{_generated_recipe_hash} : '', $always) eq 'overwrite') {
             $self->_diagnostic('Overwrite generated Makefile by preference', path => $suggested);
@@ -6552,6 +6583,9 @@ sub _save_generated_makefile {
         }
     }
 
+    if ($self->{_batch_build}) {
+        return $self->_accept_generated_makefile($suggested, '');
+    }
     my $dlg = _rose_window(Wx::FileDialog->new(
         $self,
         "Save Makefile",
@@ -6618,8 +6652,12 @@ sub run_makefile_file {
         environment => $self->_active_environment_key);
 
     if ($self->{_scan_failed}) {
-        _message_box('Generate and save the Makefile for the current settings before running it.',
-            'Makefile', wxOK | wxICON_WARNING, $self);
+        return if $self->{_batch_build};
+        my $choice = _message_box("The saved Makefile needs review because a previous scan failed or the build settings changed.\n\nRecheck dependencies and regenerate the build instructions? Martha will ask before replacing any edited Makefile.",
+            'Makefile needs review', wxYES_NO | wxCANCEL | wxNO_DEFAULT | wxICON_QUESTION,
+            $self, 'Recheck and Build', 'Review Makefile');
+        return $self->_scan_project('build') if $choice == wxYES;
+        $self->{notebook_1}->SetSelection(TAB_MAKEFILE) if $choice == wxNO;
         return;
     }
 
@@ -7248,27 +7286,33 @@ sub _scan_project {
                 });
             for my $edge (@{$graph->{edges}}) {
                 $record->('PE import table (recursive)', $edge->{parent}, $edge->{path}) if $edge->{path};
+                for my $alias (@{$edge->{aliases} // []}) {
+                    $record->('Identical SHA-256 DLL', "$alias ($edge->{sha256})", $edge->{path});
+                }
             }
             for my $warning (@{$graph->{warnings}}) { $qref->enqueue("[DLL coverage] $warning\n") }
             if (@{$graph->{blocked}}) {
                 $qref->enqueue("[DLL graph] $_\n") for @{$graph->{blocked}};
-                $qref->enqueue({type=>'DONE',exit_code=>1,error=>'Unresolved native dependencies. See Output.'});
+                $qref->enqueue({type=>'DONE',exit_code=>1,error=>scalar(@{$graph->{blocked}}).' unresolved native import(s). See Output.', dlls=>\@filtered_libs});
                 return;
             }
             push @filtered_libs,@{$graph->{paths}};
             %seen=();
             @filtered_libs=grep {!$seen{_packaging_path_key($_)}++} @filtered_libs;
-            my %basename;
-            for my $path (@filtered_libs) {
-                my $name = lc File::Basename::basename($path);
-                if (exists $basename{$name}) {
-                    my $error = "Conflicting DLLs share the name $name:\n$basename{$name}\n$path";
-                    $qref->enqueue("[build] $error\n");
-                    $qref->enqueue({ type => 'DONE', exit_code => 1, error => "Conflicting DLL: $name. See build output." });
-                    return;
-                }
-                $basename{$name} = $path;
+            my $merged=App::Martha::NativeGraph::coalesce(@filtered_libs);
+            if (@{$merged->{blocked}}) {
+                $qref->enqueue("[DLL graph] $_\n") for @{$merged->{blocked}};
+                $qref->enqueue({type=>'DONE',exit_code=>1,error=>'Conflicting DLL files. See Output.'});
+                return;
             }
+            for my $alias (@{$merged->{aliases}}) {
+                $qref->enqueue("[DLL graph] Identical DLL: $alias->{alias} -> $alias->{path} (SHA-256 $alias->{sha256})\n");
+                push @{$evidence{_packaging_path_key($alias->{path})}},
+                    @{$evidence{_packaging_path_key($alias->{alias})}//[]};
+                $record->('Identical SHA-256 DLL', "$alias->{alias} ($alias->{sha256})", $alias->{path});
+            }
+            @filtered_libs=@{$merged->{paths}};
+            @discovered=@filtered_libs;
             my $provenance = _dll_provenance_rows($env, \@filtered_libs, \%evidence, $observed_parents);
             my $environment = { name => $env->{name}, perl => $env->{perl} };
             if ($find_only) {
@@ -8777,5 +8821,12 @@ sub OnInit {
 
 package main;
 
+if (@ARGV && $ARGV[0] eq 'build') {
+    shift @ARGV;
+    require App::Martha::CommandRequest;
+    require App::Martha::BatchBuild;
+    my $request=App::Martha::CommandRequest::parse(@ARGV);
+    exit App::Martha::BatchBuild::run($request,sub { MyApp->new() });
+}
 my $app = MyApp->new();
 $app->MainLoop();

@@ -46,6 +46,11 @@ $frame->_use_perl_script($entry);
 $frame->_refresh_packaging_dashboard;
 ok($frame->{makefile_tab}->IsEnabled && $frame->{iss_btn_generate}->IsEnabled,'valid source enables Makefile and preview before build');
 ok(!$frame->{iss_btn_compile}->IsEnabled && !$frame->{button_7}->IsEnabled,'missing current build disables compile and run');
+$app->Yield;
+my @widths=map {$_->GetMinSize->GetWidth} @{$frame}{qw(iss_btn_generate iss_btn_save button_6 iss_btn_compile button_7 edit_iss)};
+ok(!grep({$_ != $widths[0]} @widths),'installer action widths normalized');
+my @rendered=map {$_->GetSize->GetWidth} @{$frame}{qw(iss_btn_generate iss_btn_save button_6 iss_btn_compile button_7 edit_iss)};
+ok(!grep({$_ != $rendered[0]} @rendered),'installer action rendered widths normalized');
 ok($frame->{iss_chk_launch}->GetValue && $frame->{iss_chk_launch_checked}->GetValue,'both launch defaults are checked');
 my $set_check=sub {
     my ($key,$value)=@_;
@@ -97,6 +102,22 @@ my $ico = App::Martha::IconAssets::save_derivative($root,App::Martha::IconAssets
 my $read = Wx::Icon->new($ico,wxBITMAP_TYPE_ICO);
 ok($read->IsOk,'Windows wxPerl reads the generated multi-size icon');
 ok(-f $source,'original survives');
+{
+    require App::Martha::BatchBuild;
+    require App::Martha::FileOps;
+    local $frame->{_batch_build}=1;
+    my $hash=App::Martha::FileOps::fingerprint($source);
+    my $batch_icon=App::Martha::BatchBuild::artwork($frame,'icon',$source);
+    is(App::Martha::FileOps::fingerprint($batch_icon),App::Martha::FileOps::fingerprint($ico),'batch conversion uses the same multi-size fit');
+    my $jpeg="$root/input.jpg";
+    ok($loaded->SaveFile($jpeg,Wx::wxBITMAP_TYPE_JPEG()),'create a JPEG fixture');
+    my $jhash=App::Martha::FileOps::fingerprint($jpeg);
+    my $wizard=App::Martha::BatchBuild::artwork($frame,'welcome',$jpeg);
+    ok($wizard =~ /[.]png$/ && Wx::Image->new($wizard,wxBITMAP_TYPE_PNG)->IsOk,'batch JPEG wizard image converts to PNG');
+    is(App::Martha::BatchBuild::artwork($frame,'welcome',$jpeg),$wizard,'same conversion reuses content-addressed asset');
+    is(App::Martha::FileOps::fingerprint($source),$hash,'batch conversion leaves PNG unchanged');
+    is(App::Martha::FileOps::fingerprint($jpeg),$jhash,'batch conversion leaves JPEG unchanged');
+}
 $frame->{art_app_icon}->SetValue($ico);
 $frame->_refresh_packaging_dashboard;
 ok($frame->{preview_app_icon}->IsEnabled && $frame->{preview_desktop_icon}->IsEnabled,'blank desktop override previews inherited icon');

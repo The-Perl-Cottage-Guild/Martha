@@ -1,0 +1,157 @@
+name: Build and qualify Martha 0.005_39 development release
+on:
+  push:
+    branches: [master]
+    paths:
+      - dist.ini
+      - bin/martha
+      - lib/**
+      - qa/**
+      - t/**
+      - xt/**
+      - Changes
+      - .github/workflows/development-windows-039.yml
+      - packaging/windows/**
+      - share/**
+      - wxglade-files/**
+      - docs/wiki/**
+      - README.md
+      - DESIGN_PHILOSOPHY.md
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: draft-martha-0.005_39
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    outputs:
+      candidate: ${{ steps.version.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the distribution version
+        id: version
+        run: |
+          if awk '$1 == "version" && $2 == "=" && $3 == "0.005_39" { found = 1 } END { exit !found }' dist.ini; then
+            echo 'candidate=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build the Perl distribution
+        if: steps.version.outputs.candidate == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libdist-zilla-perl cpanminus libdist-zilla-plugin-makemaker-awesome-perl libarchive-zip-perl libperl-prereqscanner-perl libfile-sharedir-perl libio-socket-ssl-perl liburi-perl libmozilla-ca-perl
+          dzil build
+          prove -l t/*.t
+          perl xt/run-applications.pl
+          (cd App-Martha-0.005_39 && prove -l t/*.t)
+          perl -MCPAN::Meta -Mversion -e '
+            my $meta = CPAN::Meta->load_file(shift);
+            die "Wrong developer version" unless $meta->version eq "0.005_39";
+            die "Developer release must be marked testing" unless $meta->release_status eq "testing";
+            die "Missing repository or issue tracker" unless $meta->resources->{repository}{url}
+              && $meta->resources->{bugtracker}{web};
+            my $req = $meta->effective_prereqs->requirements_for("runtime", "requires");
+            my $deps = $req->as_string_hash;
+            die "Wrong App::Pvim prerequisite" unless version->parse($deps->{"App::Pvim"}) == version->parse("v0.1.18");
+            for my $tool (qw(App::PP::Autolink PAR::Packer Wx::Perl::Packager)) {
+              die "Missing prerequisite $tool" unless exists $deps->{$tool};
+            }
+            die "Unexpected mandatory dependency" if exists $deps->{Wx} || exists $deps->{Kephra};
+          ' App-Martha-0.005_39/META.json
+          mkdir release-candidate
+          curl --fail --location --silent --show-error --retry 5 --retry-all-errors https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_39/releases/App-Martha-0.005_39.tar.gz -o release-candidate/App-Martha-0.005_39.tar.gz
+          mkdir downloaded
+          tar -xzf release-candidate/App-Martha-0.005_39.tar.gz -C downloaded
+          (cd downloaded/App-Martha-0.005_39 && prove -l t/*.t)
+          for directory in bin lib share t wxglade-files; do diff -r "App-Martha-0.005_39/$directory" "downloaded/App-Martha-0.005_39/$directory"; done
+          for file in Changes README.md DESIGN_PHILOSOPHY.md; do cmp "App-Martha-0.005_39/$file" "downloaded/App-Martha-0.005_39/$file"; done
+          test -s App-Martha-0.005_39/Changes
+          test -s App-Martha-0.005_39/Makefile.PL
+          test -s App-Martha-0.005_39/LICENSE
+          test -f App-Martha-0.005_39/share/roundtrip/demo.wxg
+          test -d App-Martha-0.005_39/share/export-example
+          if grep -E '(^share/inno-setup/|\.exe[[:space:]]|\.log[[:space:]]|^windows-installer/|^qa/|^xt/|^packaging/|^\.github/)' App-Martha-0.005_39/MANIFEST; then
+            exit 1
+          fi
+          test "$(stat -c %s release-candidate/App-Martha-0.005_39.tar.gz)" -lt 1048576
+      - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.candidate == 'true'
+        with:
+          name: martha-source
+          path: release-candidate/*
+          if-no-files-found: error
+  windows:
+    needs: source
+    permissions:
+      contents: write
+    if: needs.source.outputs.candidate == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: martha-source
+      - name: Prepare external Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            $download = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+            curl.exe --fail --location --max-time 90 -o $download https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+            if ($LASTEXITCODE -or (Get-FileHash $download).Hash -ne 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C') { throw 'Inno Setup download failed integrity check' }
+            $proc = Start-Process $download -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+            if ($proc.ExitCode -or !(Test-Path $iscc)) { throw 'Inno Setup installation failed' }
+          }
+      - name: Compile the standalone installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc 'packaging/windows/Martha.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Martha installer compilation failed' }
+          if (!(Test-Path 'dist/Martha-Setup-0.005_39-x64.exe')) { throw 'Installer not found' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: martha-windows-setup
+          path: dist/Martha-Setup-0.005_39-x64.exe
+          if-no-files-found: error
+      - name: Publish compiled development installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = 'v0.005_39'
+          $archive = 'App-Martha-0.005_39.tar.gz'
+          $setup = 'dist/Martha-Setup-0.005_39-x64.exe'
+          $lines = @($archive, $setup) | ForEach-Object { (Get-FileHash -Algorithm SHA256 $_).Hash.ToLower() + '  ' + (Split-Path -Leaf $_) }
+          $lines | Set-Content -Encoding ascii SHA256SUMS
+          gh release view $tag
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --target $env:GITHUB_SHA --prerelease --title 'Martha 0.005_39 development acceptance build' --notes 'Source regression tests passed; Windows interactive acceptance is pending.'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create development release' }
+          }
+          gh release upload $tag $archive $setup SHA256SUMS
+          if ($LASTEXITCODE -ne 0) { throw 'Could not attach release assets' }
+      - name: Prepare the 8.3 path and NHC Explorer regression
+        shell: pwsh
+        run: |
+          $drive = (Get-Item -LiteralPath $env:RUNNER_TEMP).PSDrive.Name + ':'
+          fsutil 8dot3name set 2
+          if ($LASTEXITCODE) { throw 'Could not enable per-volume short names on the test runner' }
+          fsutil 8dot3name set $drive 0
+          if ($LASTEXITCODE) { throw 'Could not enable short names on the test volume' }
+          curl.exe --fail --silent --show-error --location --max-time 60 -o nhc-explorer.pl https://raw.githubusercontent.com/StormSurgeLive/nhc-advisory-gui/b3f8d971fd3f30d56ed9a156f760282fbb3d718b/nhc-explorer.pl
+          if ($LASTEXITCODE) { throw 'Could not download the pinned NHC Explorer fixture' }
+      - name: Install the candidate and run the wxPerl smoke checks
+        shell: pwsh
+        env:
+          MARTHA_LAYOUT_SCREENSHOT: ${{ runner.temp }}/package-application.png
+        run: ./qa/cpan-release-smoke.ps1 -Tarball App-Martha-0.005_39.tar.gz -NHCSource nhc-explorer.pl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: package-application-layout
+          path: ${{ runner.temp }}/package-application.png
+          if-no-files-found: warn

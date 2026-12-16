@@ -1,5 +1,15 @@
 # Martha release notes
 
+## 0.005_39
+
+- Recognize byte-identical DLL aliases and preserve native dependency provenance.
+- Offer recheck and rebuild when a saved Makefile is stale or a scan failed.
+- Normalize installer controls and reduce repeated activity messages.
+- Add a Windows desktop-backed batch command and portable input planning.
+- Add extended standalone wxPerl applications plus the upstream Wx::Demo,
+  outside the distribution, and test the actual shared packaging handlers.
+- Continue independent qualification checks after a failure to collect evidence.
+
 ## 0.005_38
 
 - Enable project controls and tabs only when their prerequisites are available.

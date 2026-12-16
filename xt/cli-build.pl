@@ -1,0 +1,73 @@
+#!/usr/bin/env perl
+# Native Windows, actual installed Martha. No simulated packager or compiler.
+use strict;
+use warnings;
+use Cwd qw(abs_path);
+use File::Spec;
+use File::Copy qw(copy);
+use File::Path qw(make_path);
+use File::Temp qw(tempdir);
+use FindBin;
+use App::Martha::ProjectFormat ();
+use App::Martha::Profiles ();
+use App::Martha::FileOps ();
+use Win32 ();
+use Win32::Process ();
+use Archive::Zip ();
+
+my $martha=abs_path(shift // die "Usage: perl xt/cli-build.pl INSTALLED_MARTHA\n");
+my $root=tempdir('Martha CLI XXXXXXXX', TMPDIR=>1,CLEANUP=>1);
+my $project_dir=File::Spec->catdir($root,'Hello Desktop project');
+my $clean=File::Spec->catdir($root,'Independent launch');
+make_path($project_dir,$clean);
+my $source=File::Spec->catfile($project_dir,'hello-desktop.pl');
+copy(File::Spec->catfile($FindBin::Bin,'applications','Hello-Desktop','hello-desktop.pl'),$source) or die $!;
+sub run_process {
+    my ($cwd,$timeout,$program,@args)=@_;
+    my $command=join ' ',map { qq{"$_"} } $program,@args;
+    Win32::Process::Create(my $process,$program,$command,1,
+        Win32::Process::NORMAL_PRIORITY_CLASS(),$cwd) or die "Could not start $program: $^E";
+    unless ($process->Wait($timeout*1000)) {
+        $process->Kill(1);
+        die "Timeout: $program @args\n";
+    }
+    $process->GetExitCode(my $exit);
+    return $exit;
+}
+my $perl=abs_path($^X);
+die "Source smoke failed" if run_process($project_dir,60,$perl,$source,'--smoke-test');
+die "CLI did not build EXE and installer" if run_process($root,900,$perl,$martha,'build',
+    $project_dir,'--app-version','1.2.3','--zip','--verbose');
+my $project=File::Spec->catfile($project_dir,'hello-desktop.wxp');
+my $data=App::Martha::ProjectFormat::parse(App::Martha::FileOps::read_bytes($project));
+my $state=App::Martha::Profiles::decode_project_paths($data,$project);
+my $mode=$state->{mode_artifacts}{release};
+my $exe=File::Spec->catfile($project_dir,'dist','hello-desktop.exe');
+my $setup=$mode->{iss_last_installer_path};
+my $zip=$mode->{zip_path};
+die "Missing generated artifacts" unless -s $exe && $setup && -s $setup && $zip && -s $zip;
+my $appid=$state->{iss_fields}{appid};
+die "Missing AppId, version or launch defaults" unless $appid && $state->{iss_fields}{app_version} eq '1.2.3'
+    && $state->{iss_fields}{launch_after} && $state->{iss_fields}{launch_checked};
+my $check=Archive::Zip->new;
+die "Cannot read ZIP" unless $check->read($zip)==Archive::Zip::AZ_OK();
+my $copy=File::Spec->catfile($clean,'hello-desktop.exe');
+die "Cannot extract ZIP" unless $check->extractMember('hello-desktop.exe',$copy)==Archive::Zip::AZ_OK();
+die "ZIP payload mismatch" unless App::Martha::FileOps::fingerprint($copy) eq App::Martha::FileOps::fingerprint($exe);
+{
+    local $ENV{PATH}="$ENV{SystemRoot}\\System32;$ENV{SystemRoot}";
+    local @ENV{qw(PERL5LIB PERLLIB PERL5OPT PERL_LOCAL_LIB_ROOT)};
+    delete @ENV{qw(PERL5LIB PERLLIB PERL5OPT PERL_LOCAL_LIB_ROOT)};
+    die "Portable app smoke failed" if run_process($clean,90,$copy,'--smoke-test');
+    my $installed=File::Spec->catdir($root,'Installed app');
+    die "Install failed" if run_process($clean,120,$setup,'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$installed");
+    die "Installed app smoke failed" if run_process($installed,90,File::Spec->catfile($installed,'hello-desktop.exe'),'--smoke-test');
+    die "Uninstall failed" if run_process($clean,120,File::Spec->catfile($installed,'unins000.exe'),'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART');
+}
+# The same project is reusable, with its existing artifact and unchanged identity.
+my $before=App::Martha::FileOps::fingerprint($exe);
+die "CLI could not reopen its own project" if run_process($root,180,$perl,$martha,'build',$project,'--target','exe');
+my $again=App::Martha::ProjectFormat::parse(App::Martha::FileOps::read_bytes($project));
+die "AppId or executable changed unexpectedly" unless $again->{iss_fields}{appid} eq $appid
+    && App::Martha::FileOps::fingerprint($exe) eq $before;
+print "CLI built and reopened a real project, verified ZIP, launched from clean PATH, installed and uninstalled.\n";

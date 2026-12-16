@@ -75,8 +75,33 @@ if errorlevel 1 exit /b 1
 "%MARTHA_TEST_ROOT%\perl\bin\perl.exe" "%MARTHA_CHECKOUT%\qa\branding-check.pl" "%MARTHA_TEST_ROOT%\perl\site\bin\martha"
 exit /b %ERRORLEVEL%
 '@ | Set-Content -LiteralPath "$work\check-branding.cmd" -Encoding Ascii
+$failures = [System.Collections.Generic.List[string]]::new()
 & "$work\check-branding.cmd"
-if ($LASTEXITCODE) { throw "Native branding controls/ICO conversion failed ($LASTEXITCODE)" }
+if ($LASTEXITCODE) { $failures.Add("Native branding controls/ICO conversion failed ($LASTEXITCODE)") }
+@'
+@echo off
+setlocal DisableDelayedExpansion
+call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
+if errorlevel 1 exit /b 1
+"%MARTHA_TEST_ROOT%\perl\bin\perl.exe" "%MARTHA_CHECKOUT%\xt\run-applications.pl" --gui
+exit /b %ERRORLEVEL%
+'@ | Set-Content -LiteralPath "$work\check-xt.cmd" -Encoding Ascii
+if (Test-Path "$env:MARTHA_CHECKOUT\xt\run-applications.pl") {
+    & "$work\check-xt.cmd"
+    if ($LASTEXITCODE) { $failures.Add("Extended source application smoke failed ($LASTEXITCODE)") }
+}
+@'
+@echo off
+setlocal DisableDelayedExpansion
+call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
+if errorlevel 1 exit /b 1
+"%MARTHA_TEST_ROOT%\perl\bin\perl.exe" "%MARTHA_CHECKOUT%\xt\cli-build.pl" "%MARTHA_TEST_ROOT%\perl\site\bin\martha"
+exit /b %ERRORLEVEL%
+'@ | Set-Content -LiteralPath "$work\check-cli.cmd" -Encoding Ascii
+if (Test-Path "$env:MARTHA_CHECKOUT\xt\cli-build.pl") {
+    & "$work\check-cli.cmd"
+    if ($LASTEXITCODE) { $failures.Add("Native CLI packaging failed ($LASTEXITCODE)") }
+}
 if ($NHCSource) {
     $env:MARTHA_NHC_SOURCE = (Resolve-Path -LiteralPath $NHCSource).Path
     $env:MARTHA_NHC_PERL_ROOT = $trees[1].Root
@@ -95,7 +120,7 @@ if errorlevel 1 (
 exit /b %ERRORLEVEL%
 '@ | Set-Content -LiteralPath "$work\check-nhc.cmd" -Encoding Ascii
     & "$work\check-nhc.cmd"
-    if ($LASTEXITCODE) { throw "NHC Explorer 8.3 path check failed ($LASTEXITCODE)" }
+    if ($LASTEXITCODE) { $failures.Add("NHC Explorer 8.3 path check failed ($LASTEXITCODE)") }
 }
 @'
 @echo off
@@ -104,14 +129,17 @@ call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
 if errorlevel 1 exit /b 1
 set "PERL=%MARTHA_TEST_ROOT%\perl\bin\perl.exe"
 set "MARTHA=%MARTHA_TEST_ROOT%\perl\site\bin\martha"
-"%PERL%" "%MARTHA_CHECKOUT%\qa\source-import-check.pl" "%MARTHA%" --folder-only || exit /b 1
-"%PERL%" "%MARTHA_CHECKOUT%\qa\stop-dependency-build.pl" "%MARTHA%" "%MARTHA_TEST_DIR%" --selection-only || exit /b 1
-"%PERL%" "%MARTHA_CHECKOUT%\qa\publisher-check.pl" "%MARTHA%" || exit /b 1
-"%PERL%" "%MARTHA_CHECKOUT%\qa\profile-check.pl" "%MARTHA%" "%MARTHA_ALT_PERL%" || exit /b 1
-"%PERL%" "%MARTHA_CHECKOUT%\qa\source-import-check.pl" "%MARTHA%" || exit /b 1
-"%PERL%" "%MARTHA_CHECKOUT%\qa\export-handoff-check.pl" "%MARTHA%" "%MARTHA_CHECKOUT%\share\export-example" || exit /b 1
+set "FAILED=0"
+"%PERL%" "%MARTHA_CHECKOUT%\qa\source-import-check.pl" "%MARTHA%" --folder-only || set "FAILED=1"
+"%PERL%" "%MARTHA_CHECKOUT%\qa\stop-dependency-build.pl" "%MARTHA%" "%MARTHA_TEST_DIR%" --selection-only || set "FAILED=1"
+"%PERL%" "%MARTHA_CHECKOUT%\qa\publisher-check.pl" "%MARTHA%" || set "FAILED=1"
+"%PERL%" "%MARTHA_CHECKOUT%\qa\profile-check.pl" "%MARTHA%" "%MARTHA_ALT_PERL%" || set "FAILED=1"
+"%PERL%" "%MARTHA_CHECKOUT%\qa\source-import-check.pl" "%MARTHA%" || set "FAILED=1"
+"%PERL%" "%MARTHA_CHECKOUT%\qa\export-handoff-check.pl" "%MARTHA%" "%MARTHA_CHECKOUT%\share\export-example" || set "FAILED=1"
 "%PERL%" "%MARTHA_CHECKOUT%\qa\stop-dependency-build.pl" "%MARTHA%" "%MARTHA_TEST_DIR%"
-exit /b %ERRORLEVEL%
+if errorlevel 1 set "FAILED=1"
+exit /b %FAILED%
 '@ | Set-Content -LiteralPath "$work\check.cmd" -Encoding Ascii
 & "$work\check.cmd"
-if ($LASTEXITCODE) { throw "Native Windows acceptance failed ($LASTEXITCODE)" }
+if ($LASTEXITCODE) { $failures.Add("Additional native Windows acceptance failed ($LASTEXITCODE)") }
+if ($failures.Count) { throw ($failures -join "; ") }

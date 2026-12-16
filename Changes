@@ -1,5 +1,18 @@
 Revision history for App-Martha
 
+0.005_39  2026-12-15
+    - Resolve byte-identical DLL copies within the selected environment while
+      retaining provenance and blocking genuinely different same-name files.
+    - Provide actionable recovery when a saved Makefile needs review.
+    - Normalize installer action button widths and avoid repeated activity
+      diagnostics during a single operation.
+    - Add experimental Windows batch packaging using the same GUI handlers,
+      project writer and artifact validators; add cross-platform input planning.
+    - Support automatic project creation, version selection, optional ZIPs,
+      image conversion and safe refusal of unreviewed custom build files.
+    - Extend CI with standalone wxPerl applications and a native CLI smoke;
+      retain independent NHC and GUI regression checks.
+
 0.005_38  2026-12-15
     - Disable project-only tabs and controls until their prerequisites are
       present. Allow early branding configuration for an imported folder.
