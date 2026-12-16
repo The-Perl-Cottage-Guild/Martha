@@ -126,6 +126,16 @@ my $ok = eval {
     local *Wx::FileDialog::ShowModal = sub { die "Unexpected file dialog: " . $_[0]->GetTitle . "\n" };
     die 'Wrong selected environment' unless $standalone || ($window->{_pcdem_environment_id} // '') eq $environment{id};
     if ($folder_only) {
+        my $choice_count = 0;
+        local *MyFrame::_message_box = sub {
+            my ($message, $title, undef, undef, $yes, $no) = @_;
+            if ($title eq 'Working copy' && $message =~ /Use the existing source folder directly/ &&
+                $yes eq 'Use Existing Folder' && $no eq 'Copy Into New Folder') {
+                ++$choice_count;
+                return Wx::wxNO(); # explicitly choose the safe separate project copy
+            }
+            die "Unexpected Martha dialog ($title): $message\n";
+        };
         my $parent = File::Spec->catdir($workspace, 'Projects');
         my $copy = File::Spec->catdir($parent, 'Imported Project');
         local *MyFrame::_default_projects_folder = sub { $parent };
@@ -170,6 +180,7 @@ my $ok = eval {
         my $event = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $button->GetId);
         $event->SetEventObject($button);
         $button->GetEventHandler->ProcessEvent($event);
+        die 'Folder import did not offer an explicit working-copy decision' unless $choice_count == 1;
         my $entry = File::Spec->catfile($copy, 'bin', 'proof.pl');
         my $wxp = File::Spec->catfile($copy, 'Packaging Proof.wxp');
         die 'Folder import did not open its Perl entry point' unless -f $entry

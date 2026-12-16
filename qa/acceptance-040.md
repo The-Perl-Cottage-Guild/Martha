@@ -49,3 +49,16 @@ changed disk Makefile correctly no longer qualified as owned. Save the
 repeat-build project before reopening, without changing overwrite policy.
 Continue the version-upgrade/uninstall acceptance check. This is a QA-only
 fixture correction, not a replacement of the immutable development release.
+
+## Third native qualification
+
+Run https://github.com/The-Perl-Cottage-Guild/Martha/actions/runs/49735896240
+passed both application versions (1.0.0 and 1.1.0), ZIP and installed
+launch, preserved user preferences on upgrade, single uninstaller and
+clean uninstall. All publisher and stop assertions passed. The outstanding
+red run was caused by the folder-import fixture not handling the explicit
+working-copy decision. Exercise the Copy Into New Folder choice and log
+each native check's exit status independently. In a subsequent release,
+force scalar context for the PE subsystem probe in _build_validity to
+avoid hash-construction warnings when the previously built EXE is missing;
+the actual missing-EXE validity assertions currently pass.

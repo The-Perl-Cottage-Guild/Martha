@@ -130,15 +130,22 @@ if errorlevel 1 exit /b 1
 set "PERL=%MARTHA_TEST_ROOT%\perl\bin\perl.exe"
 set "MARTHA=%MARTHA_TEST_ROOT%\perl\site\bin\martha"
 set "FAILED=0"
-"%PERL%" "%MARTHA_CHECKOUT%\qa\source-import-check.pl" "%MARTHA%" --folder-only || set "FAILED=1"
-"%PERL%" "%MARTHA_CHECKOUT%\qa\stop-dependency-build.pl" "%MARTHA%" "%MARTHA_TEST_DIR%" --selection-only || set "FAILED=1"
-"%PERL%" "%MARTHA_CHECKOUT%\qa\publisher-check.pl" "%MARTHA%" || set "FAILED=1"
-"%PERL%" "%MARTHA_CHECKOUT%\qa\profile-check.pl" "%MARTHA%" "%MARTHA_ALT_PERL%" || set "FAILED=1"
-"%PERL%" "%MARTHA_CHECKOUT%\qa\source-import-check.pl" "%MARTHA%" || set "FAILED=1"
-"%PERL%" "%MARTHA_CHECKOUT%\qa\export-handoff-check.pl" "%MARTHA%" "%MARTHA_CHECKOUT%\share\export-example" || set "FAILED=1"
-"%PERL%" "%MARTHA_CHECKOUT%\qa\stop-dependency-build.pl" "%MARTHA%" "%MARTHA_TEST_DIR%"
-if errorlevel 1 set "FAILED=1"
+call :check source-import-check.pl --folder-only
+call :check stop-dependency-build.pl "%MARTHA_TEST_DIR%" --selection-only
+call :check publisher-check.pl
+call :check profile-check.pl "%MARTHA_ALT_PERL%"
+call :check source-import-check.pl
+call :check export-handoff-check.pl "%MARTHA_CHECKOUT%\share\export-example"
+call :check stop-dependency-build.pl "%MARTHA_TEST_DIR%"
 exit /b %FAILED%
+
+:check
+echo [native check] %*
+"%PERL%" "%MARTHA_CHECKOUT%\qa\%~1" "%MARTHA%" %2 %3
+set "RC=%ERRORLEVEL%"
+echo [native check] %* exit=%RC%
+if not "%RC%"=="0" set "FAILED=1"
+exit /b 0
 '@ | Set-Content -LiteralPath "$work\check.cmd" -Encoding Ascii
 & "$work\check.cmd"
 if ($LASTEXITCODE) { $failures.Add("Additional native Windows acceptance failed ($LASTEXITCODE)") }
