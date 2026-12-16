@@ -100,7 +100,7 @@ my $ok = eval {
         }
         if ($title eq 'Review Installer Changes' && $message =~ /installer script differs/) {
             die 'Installer overwrite prompt lacks its independent preference' unless ref($_[6]) eq 'SCALAR' &&
-                $_[7] eq 'Always overwrite generated installer scripts';
+                $_[7] eq 'Always overwrite generated installer scripts for this project';
             return Wx::wxYES();
         }
         die "Unexpected dialog ($title): $message";

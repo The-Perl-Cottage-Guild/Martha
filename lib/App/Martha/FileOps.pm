@@ -72,13 +72,13 @@ sub read_bytes {
 }
 
 sub promote {
-    my ($candidate, $path, $expected) = @_;
+    my ($candidate, $path, $expected, $force) = @_;
     my $lock = _lock($path);
     die "No destination fingerprint supplied\n" unless defined $expected;
     my $hash = fingerprint($candidate);
     die "Candidate is absent: $candidate\n" unless length $hash;
     die "Destination changed; review before saving: $path\n" unless fingerprint($path) eq $expected;
-    return $hash if $expected eq $hash;
+    return $hash if $expected eq $hash && !$force;
     my $backup;
     if (length $expected) {
         my ($fh, $name) = tempfile('.martha-recovery-XXXXXX', DIR => dirname($path), UNLINK => 0);

@@ -20,7 +20,7 @@ sub evaluate {
         menu_import_source project_environment_choice menu_environment menu_optional_tools
         menu_preferences perl_script_path button_browse_pl));
     $set->($config,qw(project_save menu_save_project menu_save_project_as project_mode_choice
-        package_version makefile_cbin makefile_dist makefile_exe makefile_release
+        package_version package_version_increment makefile_cbin makefile_dist makefile_exe makefile_release
         makefile_btn_browse_cbin makefile_btn_browse_dist makefile_btn_browse_exe makefile_btn_browse_release));
     $set->($idle && $source,'edit_source');
     $set->($known && $idle,'menu_provenance');

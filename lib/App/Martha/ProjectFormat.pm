@@ -7,7 +7,7 @@ use File::Spec;
 sub _scalar { !defined($_[0]) || !ref($_[0]) }
 # JSON booleans are blessed references after decoding. Only the documented
 # boolean fields may accept them; never relax validation of paths or objects.
-my %boolean_field = map { $_ => 1 } qw(review_installer_preview makefile_stale
+my %boolean_field = map { $_ => 1 } qw(overwrite_makefile overwrite_installer review_installer_preview makefile_stale
     scan_failed iss_has_compiled desktop_icon launch_after launch_checked kill_running);
 sub _object {
     my ($value, $where, $scalars, $objects, $arrays) = @_;
@@ -67,8 +67,8 @@ sub validate {
     my ($data) = @_;
     die "Not a Martha project\n" unless ref($data) eq 'HASH' && !ref($data->{format})
         && ($data->{format} // '') eq 'wxperl-helper-project';
-    die "Unsupported project version; this Martha reads versions 1–8\n"
-        unless !ref($data->{version}) && ($data->{version} // 1) =~ /\A[1-8]\z/;
+    die "Unsupported project version; this Martha reads versions 1–9\n"
+        unless !ref($data->{version}) && ($data->{version} // 1) =~ /\A[1-9]\z/;
     my $fingerprint = sub { _object($_[0], $_[1], 'perlVersion architecture wxVersion wxWidgetsVersion pdlVersion', {}, {}) };
     my $mode = sub {
         _object($_[0], $_[1], 'dist release exe local_environment_id pcdem_environment_id environment_name',
@@ -80,7 +80,7 @@ sub validate {
             { checks => $stages, results => $stages, result_keys => $stages, attempts => sub { _object($_[0], $_[1], "", { map { $_ => sub { _object($_[0], $_[1], "key time finished exit result reason", {}, {}) } } qw(source build exe zip installer install) }, {}) }, build => sub { _object($_[0], $_[1], 'inputs stamp recipe exe environment configuration hash time native_hash native_stamp evidence_key evidence_json operation_id', {}, {}) } }, {});
     };
     _object($data, 'Project',
-        'format version build_mode zip_folder local_environment_id environment_name review_installer_preview pcdem_environment_id makefile_stale installer_tab selected_tab perl_script_path source_root build_file_root makefile_saved_path makefile_text iss_saved_path iss_preview_text txt_cmd_io',
+        'format version overwrite_makefile overwrite_installer build_mode zip_folder local_environment_id environment_name review_installer_preview pcdem_environment_id makefile_stale installer_tab selected_tab perl_script_path source_root build_file_root makefile_saved_path makefile_text iss_saved_path iss_preview_text txt_cmd_io',
         {
             build_modes => sub { _object($_[0], $_[1], '', {release=>$mode, console=>$mode}, {}) },
             mode_artifacts => sub { _object($_[0], $_[1], '', {release=>$artifact, console=>$artifact}, {}) },
@@ -100,7 +100,7 @@ sub validate {
     $iss->{icon_path} = '' if defined($iss->{icon_path}) && $iss->{icon_path} eq '0';
     my @records = ($data, $iss, values %{$data->{mode_artifacts} // {}});
     for my $record (@records) {
-        for my $field (qw(review_installer_preview makefile_stale scan_failed iss_has_compiled desktop_icon launch_after launch_checked kill_running)) {
+        for my $field (qw(overwrite_makefile overwrite_installer review_installer_preview makefile_stale scan_failed iss_has_compiled desktop_icon launch_after launch_checked kill_running)) {
             die "Invalid boolean $field\n" if defined($record->{$field}) && $record->{$field} !~ /\A[01]\z/;
         }
         for my $field (qw(makefile_saved_path iss_saved_path source_root build_file_root perl_script_path zip_folder iss_last_installer_path zip_path last_output_path)) {
@@ -111,7 +111,7 @@ sub validate {
         die "Invalid local Perl environment ID\n" if length($profile->{local_environment_id} // '')
             && $profile->{local_environment_id} !~ /\A[0-9a-f-]+\z/i;
     }
-    if (($data->{version} // 1) == 8) {
+    if (($data->{version} // 1) >= 8) {
         for my $mode ($data->{makefile_fields} // {}, values %{$data->{build_modes} // {}}) {
             die "EXE must be a filename in schema 8\n" if ($mode->{exe} // '') =~ m{[/\\:\x00\r\n]};
         }

@@ -51,4 +51,11 @@ for my $bytes (pe(2,'new'),pe(2,'new')) {
     is($read->($target),$bytes,'published exact bytes');
     ok(!-e $stage->{dir},'only owned empty staging directory removed');
 }
+my $same = $read->($target);
+utime(1234567890,1234567890,$target) or die $!;
+my $stage = App::Martha::Artifacts::stage($target);
+$write->($stage->{candidate},$same,'');
+ok(App::Martha::Artifacts::publish($stage,2,1),'forced rebuild replaces identical bytes');
+cmp_ok((stat($target))[9],'>',1234567890,'fresh artifact timestamp proves replacement');
+is($read->($target),$same,'fresh artifact exact content');
 done_testing;

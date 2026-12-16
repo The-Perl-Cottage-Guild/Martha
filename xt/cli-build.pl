@@ -75,6 +75,18 @@ sub qualify_application {
     my $again_state=App::Martha::Profiles::decode_project_paths($again,$project);
     my $second_zip=$again_state->{mode_artifacts}{release}{zip_path};
     die "Repeat ZIP did not preserve original" unless $second_zip && $second_zip ne $zip && -s $second_zip && -s $zip;
+    if ($name eq 'Hello-Desktop') {
+        my $id = $again_state->{mode_artifacts}{release}{build}{operation_id};
+        my $old_setup = $again_state->{mode_artifacts}{release}{iss_last_installer_path};
+        my $exe_time = (stat($exe))[9];
+        my $setup_time = (stat($old_setup))[9];
+        sleep 2;
+        die 'Full rebuild failed' if run_process($root,900,$perl,$martha,'build',$project,'--rebuild','--verbose');
+        my $new = App::Martha::ProjectFormat::parse(App::Martha::FileOps::read_bytes($project));
+        my $new_state = App::Martha::Profiles::decode_project_paths($new,$project);
+        die 'Full rebuild reused old EXE' unless $new_state->{mode_artifacts}{release}{build}{operation_id} ne $id && (stat($exe))[9]>$exe_time;
+        die 'Full rebuild reused old installer' unless (stat($old_setup))[9]>$setup_time;
+    }
     print "$name: CLI built and reopened a real project, verified ZIP, launched from clean PATH, installed and uninstalled.\n";
 }
 qualify_application('Hello-Desktop','hello-desktop');
@@ -101,7 +113,12 @@ print {$out} "UNIVERSAL loaded\n";
 close $out or die $!;
 APP
     die 'UNIVERSAL source smoke failed' if run_process($project_dir,60,$perl,$source);
-    my $icon = abs_path(File::Spec->catfile($FindBin::Bin,'..','share','martha-rose.ico'));
+    my $icon = File::Spec->catfile($project_dir,'proof.ico');
+    # A real 32x32 opaque magenta icon with a known pixel value, independent of shell icon cache.
+    my $pixels = pack('C4',121,41,203,255) x (32*32);
+    my $mask = "\0" x (4*32);
+    my $dib = pack('V3v2V6',40,32,64,1,32,0,length($pixels),0,0,0,0).$pixels.$mask;
+    App::Martha::FileOps::write_bytes($icon,pack('v3C4v2V2',0,1,1,32,32,0,0,1,32,length($dib),22).$dib,'');
     die 'UNIVERSAL CLI build with application icon failed' if run_process($root,600,$perl,$martha,'build',
         $project_dir,'--target','exe','--icon',$icon,'--verbose');
     my $project = File::Spec->catfile($project_dir,'universal-runtime.wxp');
@@ -112,6 +129,20 @@ APP
         unless $recipe =~ /-M\s+"?UNIVERSAL"?(?:\s|$)/;
     die 'The selected application icon was not applied' unless $recipe =~ /ExeIcon::apply/;
     my $exe = File::Spec->catfile($project_dir,'dist','universal-runtime.exe');
+    my $check = File::Spec->catfile($project_dir,'verify-icon.ps1');
+    App::Martha::FileOps::write_bytes($check, <<'PS', '');
+param([string]$Exe)
+Add-Type -AssemblyName System.Drawing
+$icon = [Drawing.Icon]::ExtractAssociatedIcon($Exe)
+if (!$icon) { throw 'No associated icon' }
+$bitmap = $icon.ToBitmap()
+$p = $bitmap.GetPixel([int]($bitmap.Width/2),[int]($bitmap.Height/2))
+if ($p.A -lt 250 -or [Math]::Abs($p.R-203) -gt 2 -or [Math]::Abs($p.G-41) -gt 2 -or [Math]::Abs($p.B-121) -gt 2) { throw "Wrong application EXE icon: $p" }
+Write-Output "Verified application EXE icon: $p"
+PS
+    my $powershell = File::Spec->catfile($ENV{SystemRoot},'System32','WindowsPowerShell','v1.0','powershell.exe');
+    die 'Windows did not extract the prescribed EXE icon' if
+        run_process($project_dir,60,$powershell,'-NoProfile','-ExecutionPolicy','Bypass','-File',$check,$exe);
     my $copy = File::Spec->catfile($clean,'universal-runtime.exe');
     copy($exe,$copy) or die $!;
     {

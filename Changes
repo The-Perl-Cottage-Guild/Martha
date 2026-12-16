@@ -1,5 +1,14 @@
 Revision history for App-Martha
 
+0.005_43  2026-12-16
+    - Rebuild All scans and generates current recipes and replaces the EXE
+      and installer even if the old artifacts were current.
+    - Add explicit version increment, including non-semantic numeric suffixes.
+    - Save independent generated-file overwrite preferences in each project;
+      old projects default to asking before replacement.
+    - Bundle and verify the licensed Windows x64 rcedit 2.0.0 tool.
+    - Correct Windows acceptance fixtures for the Preferences dialog.
+
 0.005_42  2026-12-16
     - Automatically include UNIVERSAL in PAR when the dependency probe
       establishes a direct or observed UNIVERSAL::require dependency.

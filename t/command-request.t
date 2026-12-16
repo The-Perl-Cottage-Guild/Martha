@@ -25,4 +25,5 @@ my $out=App::Martha::CommandRequest::parse($app,'--target','exe','--force-module
 is_deeply($out->{force_modules},['Wx::Demo'],'force loaded plugin');
 is($out->{version},'2.0','version is separate from Martha version');
 eval {App::Martha::CommandRequest::parse($app,'--target','unknown')};like($@,qr/Usage/,'unknown target refused');
+ok(App::Martha::CommandRequest::parse($app,'--rebuild')->{rebuild},'explicit full rebuild shared with GUI');
 done_testing;

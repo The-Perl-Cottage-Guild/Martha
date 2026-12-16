@@ -24,4 +24,8 @@ like(App::Martha::ExeIcon::RCEDIT_SHA256(),qr/\A[0-9a-f]{64}\z/,'pinned artifact
     like($@,qr/redirect was not HTTPS/,'insecure redirect rejected');
     ok(!-e $path,'insecure download never installed');
 }
+my $bundled = App::Martha::ExeIcon::bundled_editor();
+ok(-f $bundled,'bundled rcedit available without network');
+ok(App::Martha::ExeIcon::verified_editor($bundled),'bundled editor verified');
+
 done_testing;

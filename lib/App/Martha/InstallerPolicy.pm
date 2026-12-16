@@ -1,6 +1,17 @@
 package App::Martha::InstallerPolicy;
 use strict;
 use warnings;
+sub increment_version {
+    my ($value) = @_;
+    $value //= '';
+    return '1' if $value eq '';
+    return "$value.1" unless $value =~ /\A(.*?)([0-9]+)\z/s;
+    my ($prefix, $digits) = ($1, $2);
+    require Math::BigInt;
+    my $next = Math::BigInt->new($digits)->binc->bstr;
+    $next = ('0' x (length($digits)-length($next))) . $next if length($next) < length($digits);
+    return $prefix . $next;
+}
 sub default_flag { !defined($_[0]) || $_[0] ? 1 : 0 }
 sub artwork_path { defined($_[0]) && !ref($_[0]) && $_[0] ne '0' ? $_[0] : '' }
 sub launch_flags {

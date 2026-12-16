@@ -61,7 +61,7 @@ sub pe_subsystem {
 }
 
 sub publish {
-    my ($stage, $subsystem) = @_;
+    my ($stage, $subsystem, $force) = @_;
     my $actual = pe_subsystem($stage->{candidate});
     die "Missing or invalid candidate $stage->{candidate}\n"
         unless defined($actual) && (defined($subsystem) ? $actual == $subsystem : $actual == 2 || $actual == 3);
@@ -70,7 +70,7 @@ sub publish {
     closedir $dh;
     die "Unexpected build outputs in $stage->{dir}\n"
         unless @files == 1 && $files[0] eq basename($stage->{candidate});
-    my $hash = App::Martha::FileOps::promote($stage->{candidate}, $stage->{target}, $stage->{expected});
+    my $hash = App::Martha::FileOps::promote($stage->{candidate}, $stage->{target}, $stage->{expected}, $force);
     unlink $stage->{candidate} if -f $stage->{candidate}; # identical candidate
     rmdir $stage->{dir} or warn "Staging directory retained: $stage->{dir}\n";
     return $hash;

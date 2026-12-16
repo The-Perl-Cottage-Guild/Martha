@@ -9,7 +9,7 @@ can be registered as named environments. PGDEM remains optional.
 
 Open the intended Strawberry Perl shell and run:
 
-    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_42/releases/App-Martha-0.005_42.tar.gz
+    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_43/releases/App-Martha-0.005_43.tar.gz
     martha
 
 The test archive installs the PAR tools automatically. Install [Inno Setup](https://jrsoftware.org/isdl.php)
@@ -43,12 +43,12 @@ test the EXE, and then build and test the installer. The text beside each
 button explains its state. The status bar shows the current operation across
 tabs. Save the project to keep the verified workflow.
 
-**Package App** is available with a selected source and guides you through any
+**Rebuild All** is available with a selected source and guides you through any
 missing configuration. It checks dependencies, finds DLLs, prepares the Makefile,
-builds the EXE, and compiles the reviewed installer. Martha reuses an unchanged
+builds a fresh EXE, and compiles a fresh reviewed installer even if the artifacts were current. Martha reuses an unchanged
 Makefile and asks before overwriting a changed recipe. Choose **Always overwrite
 generated Makefiles** in the overwrite dialog, or change the preference in
-Config > Preferences. **Up to date** identifies a verified existing artifact.
+Config > Preferences. The two overwrite choices apply to the open project and are saved with its .wxp. **Up to date** identifies a verified existing artifact.
 
 Generated interactive installers can offer **Launch** on the Finish page.
 The recipient selects it to open the installed application. Silent
@@ -87,7 +87,7 @@ and select a compatible local Perl if its previous profile is unavailable.
 Restoring a path to a different Perl or missing DLL is an explicit choice.
 Review and regenerate Makefiles and installer scripts for the new location.
 Existing custom files stay in place until you choose to save over them.
-The WXP schema 8 records both startup modes' relative paths and review state.
+The WXP schema 9 saves per-project overwrite choices and records both startup modes' relative paths and review state.
 A moved project must review its previously external output destinations.
 
 ## Preserve build outputs
@@ -142,7 +142,7 @@ from the source checkout on other platforms; it does not resolve dependencies.
 Optional `--icon`, `--welcome-image`, and `--header-image` accept selected
 artwork. PNG/JPEG inputs can become multi-size ICOs (fit with transparency),
 and JPEG wizard artwork becomes PNG. The original remains unchanged. The
-application EXE icon uses a verified first-use rcedit download; PNG wizard images require
+application EXE icon uses the bundled, verified rcedit 2.0.0 tool; PNG wizard images require
 Inno Setup 6.5.2+. Omit these switches to use normal defaults. Missing modules,
 custom recipes or conflicting files require review in the GUI. Use
 `--force-module Module::Name` for known dynamic loads; it is repeatable.
@@ -151,6 +151,17 @@ The [extended applications](https://github.com/The-Perl-Cottage-Guild/Martha/tre
 and [acceptance notes](https://github.com/The-Perl-Cottage-Guild/Martha/blob/master/qa/acceptance-039.md)
 describe the native CI path, sample applications and remaining qualification.
 The examples archive is separate from the CPAN distribution.
+
+## Development release 0.005_43
+
+Rebuild All always generates current build recipes and produces fresh EXE
+and installer artifacts, including when settings have not changed. Unchanged
+recipe bytes need no overwrite prompt. Always-overwrite consent is per-project,
+off by default; save the .wxp to retain it. Hand-edited scripts still require
+review. The Application version +1 button increments its final numeric field
+without requiring semantic versioning. The bundled rcedit tool applies an EXE
+file icon offline. The running wxPerl frame may need its own SetIcon/SetIcons
+call in application code. The CLI equivalent is `martha build PROJECT.wxp --rebuild`.
 
 ## Development release 0.005_42
 
@@ -229,7 +240,7 @@ original work and use a copy for acceptance testing.
 The packaging dashboard checks source, environment, startup behavior, recipe
 and artifact identity before proceeding. Generated recipes can be refreshed;
 custom recipes and installer scripts require explicit ownership decisions.
-Package App does not automatically run the resulting application or installer.
+Rebuild All does not automatically run the resulting application or installer.
 Stop after this step prevents the remaining stages from starting; it is not
 an immediate process kill.
 

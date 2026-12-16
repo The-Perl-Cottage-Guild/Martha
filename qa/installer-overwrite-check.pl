@@ -13,23 +13,12 @@ die "Missing app entry point" unless $gui =~ s/my \$app = MyApp->new\(\);\s*\$ap
 eval $gui or die $@;
 my $app = MyApp->new;
 my $frame = $app->GetTopWindow;
-my $config = MyFrame::_preferences_config();
-my $original = $config->Read('AlwaysOverwriteInstallerScripts', '0');
-my $original_make = $config->Read('AlwaysOverwriteMakefiles', '0');
-END {
-    if ($config) {
-        $config->Write('AlwaysOverwriteInstallerScripts', $original);
-        $config->Write('AlwaysOverwriteMakefiles', $original_make);
-        $config->Flush;
-    }
-}
-$config->Write('AlwaysOverwriteInstallerScripts', '0');
-$config->Write('AlwaysOverwriteMakefiles', '1'); # independent
-$config->Flush;
 my $dir = tempdir('Martha ISS overwrite XXXXX', TMPDIR=>1, CLEANUP=>1);
 my $source = File::Spec->catfile($dir, 'app.pl');
 App::Martha::FileOps::write_bytes($source, "print qq(example\\n);\n", '');
 $frame->_use_perl_script($source);
+$frame->{_overwrite_makefile} = 1; # independent
+$frame->{_overwrite_installer} = 0;
 $frame->{notebook_1}->SetSelection(2);
 my $path = $frame->_default_iss_path;
 my $read = sub { App::Martha::FileOps::read_bytes($_[0] // $path) };
@@ -56,16 +45,20 @@ $frame->{iss_chk_launch_checked}->SetValue(0);
 $response = Wx::wxCANCEL();
 ok(!$perform->(1),'cancelled overwrite stops the operation');
 is(scalar @dialogs,1,'one overwrite prompt for changed project settings');
-is($dialogs[-1][4],'Always overwrite generated installer scripts','independent preference offered');
+is($dialogs[-1][4],'Always overwrite generated installer scripts for this project','independent preference offered');
 is($read->(),$before,'cancellation preserves previous bytes');
 is($frame->_iss_preview_text,$before,'cancellation preserves previous preview');
-is($config->Read('AlwaysOverwriteInstallerScripts','0'),'0','cancel does not enable preference');
+is($frame->{_overwrite_installer},'0','cancel does not enable preference');
 $response = Wx::wxYES(); $remember = 1;
 ok($perform->(1),'approved overwrite saves current project settings');
 like($read->(),qr/Flags: nowait postinstall skipifsilent unchecked/,'unchecked option actually saved');
-$config = MyFrame::_preferences_config();
-is($config->Read('AlwaysOverwriteInstallerScripts','0'),'1','successful overwrite remembers preference');
-is($config->Read('AlwaysOverwriteMakefiles','0'),'1','Makefile preference untouched');
+
+is($frame->{_overwrite_installer},'1','successful overwrite remembers preference');
+is($frame->{_overwrite_makefile},'1','Makefile preference untouched');
+my $state = $frame->_project_state_hash;
+is($state->{overwrite_makefile},1,'Makefile preference serialized');
+is($state->{overwrite_installer},1,'installer preference serialized');
+
 undef $response; $remember = 0;
 $frame->{iss_chk_launch_checked}->SetValue(1);
 ok($perform->(1),'managed script auto-overwrites with preference enabled');
@@ -90,7 +83,7 @@ $response = Wx::wxYES();
 ok($perform->(1),'explicit overwrite resolves both edited representations');
 like($read->(),qr/skipifsilent unchecked/,'regenerated project settings are authoritative');
 unlike($read->(),qr/custom edit|custom preview/,'both obsolete edits replaced only after consent');
-$config->Write('AlwaysOverwriteInstallerScripts','0'); $config->Flush;
+$frame->{_overwrite_installer} = 0;
 $frame->{iss_chk_launch_checked}->SetValue(1);
 my $alternate = File::Spec->catfile($dir,'alternate.iss');
 my $previous = $read->();
@@ -123,5 +116,13 @@ for my $dashboard (0,1) {
     is($scanned,1,'a single generation requested');
 }
 is(App::Martha::FileOps::read_bytes($make),"all:\n\t\@echo old\n",'old Makefile is preserved pending overwrite review');
+my $project = File::Spec->catfile($dir,'app.wxp');
+$frame->{_overwrite_installer} = 1;
+ok($frame->_save_project_to_path($project,1),'project saved with its two overwrite preferences');
+my $saved = App::Martha::ProjectFormat::parse(App::Martha::FileOps::read_bytes($project));
+$frame->_reset_project;
+ok(!$frame->{_overwrite_makefile} && !$frame->{_overwrite_installer},'new project does not inherit overwrite consent');
+$frame->_apply_project_state($saved,$project);
+ok($frame->{_overwrite_makefile} && $frame->{_overwrite_installer},'reopened project restores its consent');
 done_testing;
 $frame->Destroy;

@@ -10,6 +10,16 @@ use File::Temp qw(tempdir);
 # never execute an unverified download or a different executable on PATH.
 use constant RCEDIT_URL => 'https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe';
 use constant RCEDIT_SHA256 => '3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a';
+sub bundled_editor {
+    require File::Spec;
+    require File::ShareDir;
+    my $source = File::Spec->catfile(dirname(__FILE__), '..','..','..','share','tools','rcedit-x64.exe');
+    my $share = eval { File::ShareDir::dist_dir('App-Martha') };
+    my $path = -f $source ? $source : $share ? File::Spec->catfile($share,'tools','rcedit-x64.exe') : '';
+    die "The bundled application icon editor is missing or failed its checksum. Reinstall Martha.\n"
+        unless length($path) && verified_editor($path);
+    return File::Spec->rel2abs($path);
+}
 sub cache_path {
     require File::Spec;
     require File::HomeDir;

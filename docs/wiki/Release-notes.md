@@ -1,5 +1,13 @@
 # Martha release notes
 
+## 0.005_43
+
+- Rebuild All forces fresh EXE and installer builds with current settings.
+- Application version +1 supports numeric suffixes without requiring semantic versions.
+- Generated Makefile and installer overwrite preferences are independently saved per project, off for new and older projects.
+- Bundle the official checksum-pinned rcedit x64 binary with its MIT license.
+- CLI --rebuild uses the same full-rebuild operation.
+
 ## 0.005_42
 
 - Match generated Makefile overwrite policy for installer scripts, with a

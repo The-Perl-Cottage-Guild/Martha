@@ -119,7 +119,7 @@ use constant {
     TAB_INNO     => 2,
 
     CURRENT_PERL_NAME => 'Current Strawberry Perl',
-    PROJECT_FORMAT_VERSION => 8,
+    PROJECT_FORMAT_VERSION => 9,
 };
 
 sub new {
@@ -215,7 +215,12 @@ sub new {
     $self->{makefile_source_grid}->Add($package_version_label, 0, wxALIGN_CENTER_VERTICAL, 0);
 
     $self->{package_version} = Wx::TextCtrl->new($self->{general_config_tab}, wxID_ANY, "");
-    $self->{makefile_source_grid}->Add($self->{package_version}, 0, 0, 0);
+    my $version_row = Wx::BoxSizer->new(wxHORIZONTAL);
+    $self->{makefile_source_grid}->Add($version_row, 0, 0, 0);
+    $version_row->Add($self->{package_version}, 0, 0, 0);
+    $self->{package_version_increment} = Wx::Button->new($self->{general_config_tab}, wxID_ANY, "+1");
+    $self->{package_version_increment}->SetToolTip("Increment the final numeric part of the application version. You can also edit it directly.");
+    $version_row->Add($self->{package_version_increment}, 0, wxLEFT, 6);
 
     my $general_build_paths_title = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Shared Build and Packaging Configuration");
     $self->{general_config_sizer}->Add($general_build_paths_title, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
@@ -948,7 +953,7 @@ sub _message_box {
     $layout->Add($label, 0, wxALL | wxEXPAND, 14);
     my $checkbox;
     if ($remember) {
-        $checkbox = Wx::CheckBox->new($dialog, wxID_ANY, $remember_label // 'Always overwrite generated Makefiles');
+        $checkbox = Wx::CheckBox->new($dialog, wxID_ANY, $remember_label // 'Always overwrite generated Makefiles for this project');
         $checkbox->SetValue(0);
         $layout->Add($checkbox, 0, wxLEFT | wxRIGHT | wxBOTTOM, 14);
     }
@@ -1058,12 +1063,26 @@ sub _bind_package_actions {
 
     my $version = $self->{package_version};
     $version->ChangeValue($self->{iss_app_version}->GetValue);
+    Wx::Event::EVT_BUTTON($self, $self->{package_version_increment}, sub {
+        my $old = $version->GetValue;
+        my $new = App::Martha::InstallerPolicy::increment_version($old);
+        my $base = $self->{iss_output_base}->GetValue;
+        my $exe = $self->{makefile_exe}->GetValue;
+        $exe =~ s/\.exe\z//i;
+        if ($new =~ /\A[\w.-]+\z/ && $base eq "$exe-$old-setup") {
+            $self->{iss_output_base}->ChangeValue("$exe-$new-setup");
+        }
+        $version->SetValue($new);
+        $self->{iss_app_version}->ChangeValue($new);
+        $self->_refresh_packaging_dashboard;
+    });
     Wx::Event::EVT_TEXT($self, $version, sub {
         $self->{iss_app_version}->ChangeValue($version->GetValue);
         $self->_refresh_packaging_dashboard;
     });
     Wx::Event::EVT_TEXT($self, $self->{iss_app_version}, sub {
         $version->ChangeValue($self->{iss_app_version}->GetValue);
+
         $self->_refresh_packaging_dashboard;
     });
 
@@ -1134,12 +1153,12 @@ sub _add_packaging_dashboard {
     });
     $self->{package_test_source}->SetLabel('Run Perl Source');
     $self->{package_zip}->SetLabel('Create ZIP');
-    my $through = $self->{package_build_through} = Wx::Button->new($tab, wxID_ANY, 'Package App');
-    $through->SetToolTip('Check dependencies, find DLLs, build the EXE, and compile the reviewed installer.');
+    my $through = $self->{package_build_through} = Wx::Button->new($tab, wxID_ANY, 'Rebuild All');
+    $through->SetToolTip('Recheck dependencies, regenerate build scripts, rebuild the EXE and installer even when current. Does not launch programs or create ZIPs.');
     Wx::Event::EVT_BUTTON($self, $through, sub {
         $self->_run_dashboard_action('package', sub {
             die "Select an existing Perl entry script.\n" unless -f $self->{perl_script_path}->GetValue;
-            $self->_start_package_operation('installer');
+            $self->_start_package_operation('installer', 1);
         });
     });
     my $summary = $self->{packaging_summary} = Wx::StaticText->new(
@@ -1333,6 +1352,7 @@ sub _run_dashboard_action {
 sub _stop_package_operation {
     my ($self, $reason) = @_;
     my $op = delete $self->{_package_operation} or return;
+    $self->{_last_package_operation_reason} = $reason;
     $self->_diagnostic('Packaging operation ended', operation => $op->{id}, endpoint => $op->{endpoint}, reason => $reason);
     $self->_append_io("[package] $reason\n");
 }
@@ -1351,17 +1371,18 @@ sub _operation_state {
 }
 
 sub _start_package_operation {
-    my ($self, $endpoint) = @_;
+    my ($self, $endpoint, $force) = @_;
+    delete $self->{_last_package_operation_reason};
     return if $self->{_package_operation} || $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     my ($env) = eval { $self->_dependency_environment };
     unless ($env) {
-        _message_box($@ || 'Choose an available Perl environment.', 'Package App', wxOK | wxICON_WARNING, $self);
+        _message_box($@ || 'Choose an available Perl environment.', 'Rebuild All', wxOK | wxICON_WARNING, $self);
         return;
     }
     $self->{_dashboard_runtime}{$self->_active_environment_key} = $env;
     my $build_env = eval { $self->_pcdem_build_environment };
     unless ($build_env) {
-        _message_box($@ || 'The selected Perl lacks packaging tools.', 'Package App', wxOK | wxICON_WARNING, $self);
+        _message_box($@ || 'The selected Perl lacks packaging tools.', 'Rebuild All', wxOK | wxICON_WARNING, $self);
         return;
     }
     $self->_sync_derived_fields;
@@ -1369,7 +1390,7 @@ sub _start_package_operation {
         my ($compiler) = eval { _selected_inno_compiler() };
         if (!$compiler) {
             return unless _message_box(($@ || 'Inno Setup compiler not found. Set it in Config > Preferences.') .
-                "\n\nBuild only the EXE?", 'Package App', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION,
+                "\n\nBuild only the EXE?", 'Rebuild All', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION,
                 $self, 'Build EXE Only', 'Cancel') == wxYES;
             $endpoint = 'exe';
         } else {
@@ -1378,11 +1399,11 @@ sub _start_package_operation {
     }
     my $state = $self->_operation_state;
     unless (length($state->{source})) {
-        _message_box('Could not fingerprint the selected project source and resources.', 'Package App', wxOK | wxICON_WARNING, $self);
+        _message_box('Could not fingerprint the selected project source and resources.', 'Rebuild All', wxOK | wxICON_WARNING, $self);
         return;
     }
     $self->{_package_operation} = {
-        id => join('-', $$, time, ++$self->{_package_operation_number}), endpoint => $endpoint,
+        id => join('-', $$, time, ++$self->{_package_operation_number}), endpoint => $endpoint, force => $force ? 1 : 0,
         mode => $state->{mode}, environment => $state->{environment}, source => $state->{source},
         configuration => $state->{configuration}, installer_form => $state->{installer_form},
     };
@@ -1499,8 +1520,8 @@ sub _refresh_packaging_dashboard {
     $self->{package_output_folder}->Enable(!$busy && (-d ($self->{_zip_folder} // '') || -d ($self->_configured_release_path // '')) ? 1 : 0);
     my $summary = $active ? "$self->{_packaging_phase} (" . (time - $self->{_packaging_started}) . " s)"
         : !$source ? 'Select a Perl source to start.'
-        : !$built ? 'Build the EXE or choose Package App.'
-        : !$compiled ? 'Run the EXE, build the installer or choose Package App.'
+        : !$built ? 'Build the EXE or choose Rebuild All.'
+        : !$compiled ? 'Run the EXE, build the installer or choose Rebuild All.'
         : 'Installer available. Test it when ready.';
     $summary = 'Stopping after the active step completes.' if $self->{_stop_after_step};
     $summary .= " $self->{_disk_warning}" if $self->{_disk_warning};
@@ -2037,6 +2058,11 @@ sub _build_project_exe {
     die "A build is already running.\n" if $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     die "Select an existing Perl entry script.\n" unless -f $self->{perl_script_path}->GetValue;
     my $generation_key = $self->_makefile_inputs;
+    if (($self->{_package_operation}//{})->{force}) {
+        $self->_append_io("[build] Full rebuild: checking dependencies and regenerating the Makefile.\n");
+        $self->{_pending_makefile} = '';
+        return $self->_scan_project('build');
+    }
     if (!$self->{_pending_makefile} && -f ($self->{_makefile_saved_path} // '')
         && ($self->{_generated_recipe_hash} // '') ne _output_digest($self->{_makefile_saved_path})) {
         # A normal build always uses current settings. Scan and let the
@@ -2830,7 +2856,7 @@ sub _drain_worker_queue {
                                 && ($recipe // '') eq $self->_build_recipe_digest
                                 && $file_hash eq _output_digest($self->{_makefile_saved_path});
                         App::Martha::Artifacts::verify_inputs($stage->{inputs});
-                        $new_hash = App::Martha::Artifacts::publish($stage, $expected_subsystem);
+                        $new_hash = App::Martha::Artifacts::publish($stage, $expected_subsystem, ($self->{_package_operation}//{})->{force});
                         $new_stamp = _output_stamp($msg->{exe});
                         1;
                     };
@@ -2892,6 +2918,7 @@ sub _drain_worker_queue {
                     $self->_remember_mode_artifacts;
                 }
                 $self->_refresh_run_makefile_button_state();
+                $self->{_package_operation}{built_this_operation} = 1 if !$exit && $self->{_package_operation};
                 $self->_continue_package_operation($exit || !$self->_has_current_build) if $self->{_package_operation};
                 next;
             }
@@ -2953,7 +2980,7 @@ sub _drain_worker_queue {
                                 && ($self->{_packaging_start_key} // '') eq $self->_packaging_stage_keys->{installer}
                                 && $self->_has_current_build;
                         App::Martha::Artifacts::verify_inputs($stage->{inputs});
-                        $hash = App::Martha::Artifacts::publish($stage, 2);
+                        $hash = App::Martha::Artifacts::publish($stage, 2, ($self->{_package_operation}//{})->{force});
                         1;
                     };
                     if (!$ok) { $self->_append_io("[iss] $@"); $exit = 1; }
@@ -3834,7 +3861,7 @@ sub _save_reviewed_iss {
         && App::Martha::InputKeys::bytes_hash($old) ne $expected;
     my $config = _preferences_config();
     my $always = $owned && !$lose_preview && ($self->{_batch_build}
-        || $config->Read('AlwaysOverwriteInstallerScripts', '0') eq '1');
+        || $self->{_overwrite_installer});
     my $policy = App::Martha::InputKeys::recipe_policy($expected, $hash,
         $owned ? $expected : '', $always);
     my $remember = 0;
@@ -3848,7 +3875,7 @@ sub _save_reviewed_iss {
             wxYES_NO | ($lose_preview ? 0 : wxCANCEL) | wxNO_DEFAULT | wxICON_QUESTION, $self,
             'Overwrite', $lose_preview ? 'Cancel' : 'Save As',
             $managed && !$lose_preview ? \$remember : undef,
-            'Always overwrite generated installer scripts');
+            'Always overwrite generated installer scripts for this project');
         return unless $choice == wxYES || $choice == wxNO;
         if ($choice == wxNO) {
             # Save As preserves the old disk file. An unsaved custom preview
@@ -3887,9 +3914,7 @@ sub _save_reviewed_iss {
     $self->{_generated_iss_hash} = $managed ? $hash : '';
     $self->{_review_installer_preview} = 0 if $managed;
     if ($remember) {
-        $config->Write('AlwaysOverwriteInstallerScripts', '1');
-        _message_box('Could not save the overwrite preference.', 'Preferences', wxOK | wxICON_ERROR, $self)
-            unless $config->Flush;
+        $self->{_overwrite_installer} = 1;
     }
     $self->_append_io($expected eq $hash ? "[iss] Already current: $path\n" : "[iss] Saved: $path\n");
     $self->_refresh_packaging_dashboard;
@@ -4393,6 +4418,8 @@ sub _project_state_hash {
 
     my $data = {
         format              => 'wxperl-helper-project',
+        overwrite_makefile  => $self->{_overwrite_makefile} ? 1 : 0,
+        overwrite_installer => $self->{_overwrite_installer} ? 1 : 0,
         build_mode          => $active,
         build_modes         => \%modes,
         mode_artifacts      => $self->_remember_mode_artifacts(1),
@@ -4448,6 +4475,8 @@ sub _project_state_hash {
 sub _apply_project_state {
     my ($self, $data, $path) = @_;
     $data ||= {};
+    $self->{_overwrite_makefile} = $data->{overwrite_makefile} ? 1 : 0;
+    $self->{_overwrite_installer} = $data->{overwrite_installer} ? 1 : 0;
     require App::Martha::Provenance;
     $self->{_provenance} = App::Martha::Provenance::read_saved($data->{dependency_provenance});
     delete @{$self}{qw(_packaging_checks _packaging_results _packaging_result_keys _packaging_attempts _compiled_package _disk_warning _installer_stamp _installer_hash _generated_iss_hash _iss_disk_hash _iss_managed_disk_hash _zip_path _zip_stamp _zip_hash _zip_input_key _last_output_path _running_previous_exe _package_operation)};
@@ -4664,7 +4693,7 @@ sub _apply_project_state {
 sub _project_settings_signature {
     my ($self) = @_;
     my $state = $self->_project_state_hash();
-    my %editable=map { $_=>$state->{$_} } qw(build_mode build_modes local_environment_id pcdem_environment_id
+    my %editable=map { $_=>$state->{$_} } qw(overwrite_makefile overwrite_installer build_mode build_modes local_environment_id pcdem_environment_id
         environment_name environment_requirements package_choices force_modules resources always_include
         perl_script_path source_root source_origin makefile_saved_path makefile_fields branding iss_fields iss_saved_path);
     my $preview=$self->_iss_preview_text;
@@ -6621,7 +6650,7 @@ sub _save_generated_makefile {
         }
         my $owned = _packaging_path_key($suggested) eq _packaging_path_key($self->{_makefile_saved_path})
             && ($self->{_generated_recipe_hash} // '') eq $expected;
-        my $always = $owned && ($self->{_batch_build} || _preferences_config()->Read('AlwaysOverwriteMakefiles', '0') eq '1');
+        my $always = $owned && ($self->{_batch_build} || $self->{_overwrite_makefile});
         if (App::Martha::InputKeys::recipe_policy($expected, App::Martha::InputKeys::bytes_hash($makefile),
                 $owned ? $self->{_generated_recipe_hash} : '', $always) eq 'overwrite') {
             $self->_diagnostic('Overwrite generated Makefile by preference', path => $suggested);
@@ -6638,11 +6667,8 @@ sub _save_generated_makefile {
         if ($choice == wxYES) {
             my $saved = $self->_accept_generated_makefile($suggested, $expected);
             if ($saved && $remember) {
-                my $config = _preferences_config();
-                $config->Write('AlwaysOverwriteMakefiles', '1');
-                $self->_diagnostic('Remember generated Makefile overwrite preference', path => $suggested);
-                _message_box('Could not save the overwrite preference.', 'Preferences', wxOK | wxICON_ERROR, $self)
-                    unless $config->Flush;
+                $self->{_overwrite_makefile} = 1;
+                $self->_diagnostic('Remember generated Makefile overwrite preference for this project', path => $suggested);
             }
             return $saved;
         }
@@ -7143,7 +7169,7 @@ sub _scan_project {
         my $editor = eval { $self->_ensure_icon_editor };
         return $fail->("$@", 'Application icon') if $@;
         unless ($editor) {
-            $self->_append_io("[build] Application icon tool download declined; build cancelled.\n");
+            $self->_append_io("[build] Application icon tool unavailable; build cancelled.\n");
             return;
         }
         my $command = eval {
@@ -8266,6 +8292,7 @@ sub start_new_project {
 
 sub _reset_project {
     my ($self) = @_;
+    $self->{_overwrite_makefile} = $self->{_overwrite_installer} = 0;
     my %environment = map { $_ => $self->{$_} } qw(_local_environment_id _pcdem_environment_id _environment_name _environment_requirements);
     delete @{$self}{qw(_provenance _mode_artifacts _zip_exports _zip_folder)};
     delete @{$self}{qw(_packaging_checks _packaging_results _packaging_result_keys _packaging_attempts _compiled_package _disk_warning _installer_stamp _installer_hash _generated_iss_hash _iss_disk_hash _iss_managed_disk_hash _zip_path _zip_stamp _zip_hash _zip_input_key _last_output_path _running_previous_exe _package_operation)};
@@ -8479,20 +8506,9 @@ sub _ensure_icon_editor {
             unless -f $override && $override =~ /[.]exe\z/i && File::Spec->file_name_is_absolute($override);
         return $override;
     }
-    my $path = App::Martha::ExeIcon::cache_path();
-    return $path if App::Martha::ExeIcon::verified_editor($path);
-    if (!$self->{_batch_build}) {
-        return unless _message_box("To apply your application icon, Martha needs the free rcedit tool. Download the verified copy (about 1.4 MB) from its official GitHub release and continue building?",
-            'Application icon tool', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self,
-            'Download and Continue', 'Cancel') == wxYES;
-    }
-    my $result = $self->_run_dependency_task('Downloading application icon tool',
-        sub {
-            my ($destination) = @_;
-            return { path => App::Martha::ExeIcon::download_editor($destination) };
-        }, $path);
-    die ($result->{error} || "Application icon tool download failed.\n") unless $result->{path};
-    return $result->{path};
+    my $path = App::Martha::ExeIcon::bundled_editor();
+    $self->_diagnostic('Using verified bundled rcedit', path => $path);
+    return $path;
 }
 
 sub show_optional_tools {
@@ -8649,11 +8665,13 @@ sub show_preferences {
         $editor->SetSelection($index) if $editors[$index][0] eq $current;
     }
     $layout->Add($editor, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
-    my $overwrite = Wx::CheckBox->new($dialog, wxID_ANY, 'Always overwrite generated Makefiles');
-    $overwrite->SetValue($config->Read('AlwaysOverwriteMakefiles', '0') eq '1');
+    my $overwrite = Wx::CheckBox->new($dialog, wxID_ANY, 'Always overwrite generated Makefiles for this project');
+    $overwrite->SetValue($self->{_overwrite_makefile} ? 1 : 0);
     $layout->Add($overwrite, 0, wxALL, 8);
-    my $overwrite_iss = Wx::CheckBox->new($dialog, wxID_ANY, 'Always overwrite generated installer scripts');
-    $overwrite_iss->SetValue($config->Read('AlwaysOverwriteInstallerScripts', '0') eq '1');
+    my $overwrite_iss = Wx::CheckBox->new($dialog, wxID_ANY, 'Always overwrite generated installer scripts for this project');
+    $overwrite_iss->SetValue($self->{_overwrite_installer} ? 1 : 0);
+    $_->Enable(-f $self->{perl_script_path}->GetValue ? 1 : 0) for ($overwrite,$overwrite_iss);
+    $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Overwrite choices are saved in this project (.wxp), not globally.'), 0, wxLEFT | wxRIGHT, 8);
     $layout->Add($overwrite_iss, 0, wxALL, 8);
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);
@@ -8668,7 +8686,7 @@ sub show_preferences {
             next;
         }
         if (length($rcedit) && (!File::Spec->file_name_is_absolute($rcedit) || !-f $rcedit || $rcedit !~ /[.]exe\z/i)) {
-            _message_box('Choose an existing application icon editor executable, or leave blank for automatic setup.',
+            _message_box('Choose an existing application icon editor executable, or leave blank to use the bundled tool.',
                 'Preferences', wxOK | wxICON_ERROR, $dialog);
             next;
         }
@@ -8689,8 +8707,10 @@ sub show_preferences {
         $config->Write('ISCC', $compiler);
         $config->Write('Publisher', $publisher);
         $config->Write('RCEdit', $rcedit);
-        $config->Write('AlwaysOverwriteMakefiles', $overwrite->GetValue ? '1' : '0');
-        $config->Write('AlwaysOverwriteInstallerScripts', $overwrite_iss->GetValue ? '1' : '0');
+        if (-f $self->{perl_script_path}->GetValue) {
+            $self->{_overwrite_makefile} = $overwrite->GetValue ? 1 : 0;
+            $self->{_overwrite_installer} = $overwrite_iss->GetValue ? 1 : 0;
+        }
         unless ($config->Flush) {
             _message_box('Martha could not save your preferences.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
             next;

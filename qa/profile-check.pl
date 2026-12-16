@@ -285,7 +285,7 @@ sub click {
         my $saved_makefile = $frame->{_makefile_saved_path};
         my $original = $frame->_current_makefile_text;
         my $config = MyFrame::_preferences_config();
-        die 'Overwrite preference is on by default' unless $config->Read('AlwaysOverwriteMakefiles', '0') eq '0';
+        die 'Overwrite preference is on by default' unless !$frame->{_overwrite_makefile};
         $frame->{_pending_makefile} = $original;
         $frame->{_pending_recipe_key} = $frame->_makefile_inputs;
         die 'Identical Makefile save failed' unless $frame->_save_generated_makefile;
@@ -301,7 +301,7 @@ sub click {
             };
             die 'Cancelled overwrite succeeded' if $frame->_save_generated_makefile;
         }
-        die 'Cancel remembered overwrite' if MyFrame::_preferences_config()->Read('AlwaysOverwriteMakefiles', '0') eq '1';
+        die 'Cancel remembered overwrite' if $frame->{_overwrite_makefile};
         die 'Cancel modified original Makefile' unless $frame->_read_text_file($saved_makefile) eq $original;
         {
             local *MyFrame::_message_box = sub {
@@ -311,12 +311,11 @@ sub click {
             };
             die 'Confirmed overwrite failed' unless $frame->_save_generated_makefile;
         }
-        die 'Overwrite preference was not saved' unless MyFrame::_preferences_config()->Read('AlwaysOverwriteMakefiles', '0') eq '1';
+        die 'Overwrite preference was not saved' unless $frame->{_overwrite_makefile};
         $frame->{_pending_makefile} = $original;
         $frame->{_pending_recipe_key} = $frame->_makefile_inputs;
         die 'Remembered overwrite failed' unless $frame->_save_generated_makefile;
-        $config->Write('AlwaysOverwriteMakefiles', '0');
-        $config->Flush or die 'Could not reset test preference';
+        $frame->{_overwrite_makefile} = 0;
     }
     my $moved = File::Spec->catdir($root, 'Moved project');
     mkdir $moved or die $!;

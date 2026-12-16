@@ -191,7 +191,11 @@
                                         <object class="sizeritem">
                                             <option>0</option>
                                             <border>0</border>
-                                            <object class="wxTextCtrl" name="package_version" base="EditTextCtrl"></object>
+                                            <object class="wxBoxSizer" name="version_row" base="EditBoxSizer">
+                                                <orient>wxHORIZONTAL</orient>
+                                                <object class="sizeritem"><option>0</option><border>0</border><object class="wxTextCtrl" name="package_version" base="EditTextCtrl"></object></object>
+                                                <object class="sizeritem"><option>0</option><border>6</border><flag>wxLEFT</flag><object class="wxButton" name="package_version_increment" base="EditButton"><label>+1</label><tooltip>Increment the final numeric part of the application version. You can also edit it directly.</tooltip></object></object>
+                                            </object>
                                         </object>
                                     </object>
                                 </object>

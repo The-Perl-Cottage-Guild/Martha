@@ -408,7 +408,21 @@ ok($frame->{copy_output_button}->GetBitmap->IsOk, 'Makefile Copy Output has an i
 is($frame->{package_test_exe}->GetLabel, 'Run EXE', 'The dashboard labels Run EXE');
 is($frame->{package_test_source}->GetLabel, 'Run Perl Source', 'Source action is labelled');
 is($frame->{package_zip}->GetLabel, 'Create ZIP', 'ZIP action is labelled');
-is($frame->{package_build_through}->GetLabel, 'Package App', 'Packaging pipeline is labelled');
+is($frame->{package_build_through}->GetLabel, 'Rebuild All', 'Packaging pipeline is labelled');
+{
+    my $old = $frame->{package_version}->GetValue;
+    my $old_base = $frame->{iss_output_base}->GetValue;
+    $frame->{package_version}->SetValue('2026.12.16');
+    my $button = $frame->{package_version_increment};
+    my $click = Wx::CommandEvent->new(Wx::wxEVT_COMMAND_BUTTON_CLICKED(), $button->GetId);
+    $click->SetEventObject($button);
+    $button->GetEventHandler->ProcessEvent($click);
+    is($frame->{package_version}->GetValue,'2026.12.17','one click increments the last numeric field once');
+    is($frame->{iss_app_version}->GetValue,'2026.12.17','installer shares incremented version');
+    $frame->{package_version}->SetValue($old);
+    $frame->{iss_app_version}->ChangeValue($old);
+    $frame->{iss_output_base}->ChangeValue($old_base);
+}
 my ($action_width) = $frame->{package_build}->GetSizeWH;
 for my $name (qw(package_test_source package_test_exe package_zip package_installer
                  package_test_installer package_output_folder package_build_through)) {
@@ -505,7 +519,7 @@ sub set_publisher {
         my ($dialog) = @_;
         is($dialog->GetTitle, 'Preferences', 'global preferences dialog');
         my @fields = grep { $_->isa('Wx::TextCtrl') } $dialog->GetChildren;
-        is(scalar @fields, 3, 'publisher is the third preferences field');
+        is(scalar @fields, 4, 'preferences contain projects, compiler, publisher and icon editor fields');
         $fields[2]->SetValue($name);
         return Wx::wxID_OK();
     };

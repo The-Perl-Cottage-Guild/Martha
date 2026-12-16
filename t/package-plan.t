@@ -19,4 +19,11 @@ $op->{endpoint}='exe';
 is(next_step(build=>1),'done','EXE-only never launches');
 $op->{endpoint}='run';
 is(next_step(build=>1),'run','only deliberate build and run launches');
+$op->{endpoint}='installer';
+$op->{force}=1;
+is(next_step(build=>1,installer=>1),'build','full rebuild never reuses an old EXE');
+$op->{built_this_operation}=1;
+is(next_step(build=>1,installer=>1),'installer','full rebuild compiles even a current setup');
+is(next_step(build=>1,failed=>1),'stop','failure cannot advance forced build');
+
 done_testing;

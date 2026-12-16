@@ -11,7 +11,7 @@ Usage: martha build SCRIPT | DIRECTORY | PROJECT.wxp [options]
        martha plan SCRIPT | DIRECTORY | PROJECT.wxp [options]
 Options: --entry RELATIVE_SCRIPT --target exe|installer --app-version VERSION
          --icon FILE --welcome-image FILE --header-image FILE --zip --verbose
-         --force-module MODULE (repeatable)
+         --force-module MODULE (repeatable) --rebuild
 Build uses the Windows desktop packaging engine without interactive decisions.
 Plan selects inputs without writing anything. Build never runs or installs the output.
 Only package source you trust. Open the .wxp in Martha for interactive review.
@@ -46,7 +46,7 @@ sub parse {
     $parser->getoptionsfromarray(\@args, 'entry=s'=>\$opt{entry},'target=s'=>\$opt{target},
         'app-version=s'=>\$opt{version},'icon=s'=>\$opt{icon},
         'welcome-image=s'=>\$opt{welcome},'header-image=s'=>\$opt{header},
-        'force-module=s@'=>\@force,'zip'=>\$opt{zip},'verbose'=>\$opt{verbose})
+        'force-module=s@'=>\@force,'zip'=>\$opt{zip},'rebuild'=>\$opt{rebuild},'verbose'=>\$opt{verbose})
         or die usage();
     die usage() unless @args==1 && $opt{target}=~/\A(?:exe|installer)\z/;
     die "Use a numeric dotted application version.\n" if defined($opt{version}) && $opt{version}!~/\A[0-9]+(?:[.][0-9]+)*\z/;

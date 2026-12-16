@@ -40,7 +40,7 @@ sub run {
             $data=App::Martha::ProjectFormat::parse($bytes);
         } else {
             die "Project file missing: $project\n" unless $r->{entry};
-            $data={format=>'wxperl-helper-project',version=>8,
+            $data={format=>'wxperl-helper-project',version=>9,
                 source_root=>$r->{root},perl_script_path=>$r->{entry},
                 iss_fields=>{app_version=>'1.0.0',launch_after=>1,launch_checked=>1,desktop_icon=>1,install_scope=>0}};
         }
@@ -76,7 +76,7 @@ sub run {
         $frame->_sync_derived_fields;
         die "Could not save the project.\n" unless $frame->_save_project_to_path($project,!length($existing),$existing);
         $saved=1;
-        $frame->_start_package_operation($r->{target});
+        $frame->_start_package_operation($r->{target},$r->{rebuild});
         # Yield lets the real GUI timer deliver worker events. No alternate packer.
         my $deadline=time+900;
         while ($frame->{_package_operation} || $frame->{_build_in_progress}
@@ -85,6 +85,7 @@ sub run {
             $app->Yield; $frame->_drain_worker_queue; sleep .10;
         }
         my $state=$frame->_operation_state;
+        die "Full rebuild did not complete. Review the log.\n" if $r->{rebuild} && ($frame->{_last_package_operation_reason}//'') !~ /\ARequested (?:artifacts are current|installer built)\.\z/;
         die "Requested artifact is not current. Open $project in Martha for details.\n"
             unless $state->{build} && ($r->{target} eq 'exe' || $state->{installer});
         if ($r->{zip}) {

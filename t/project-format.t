@@ -91,4 +91,10 @@ $art->{branding}{desktop_icon}='branding/custom.ico';
 is(App::Martha::ProjectFormat::validate($art)->{branding}{desktop_icon},'branding/custom.ico','preserve an explicit desktop override');
 $art->{branding}{desktop_icon}=JSON::PP::true;
 ok(!eval { App::Martha::ProjectFormat::validate($art); 1 },'boolean is not a valid artwork path');
+my $pref = App::Martha::ProjectFormat::parse('{"format":"wxperl-helper-project","version":9,"overwrite_makefile":true,"overwrite_installer":false}');
+is($pref->{overwrite_makefile},1,'project Makefile preference');
+is($pref->{overwrite_installer},0,'project installer preference');
+eval { App::Martha::ProjectFormat::parse('{"format":"wxperl-helper-project","version":9,"overwrite_makefile":2}') };
+like($@,qr/Invalid boolean/,'invalid consent rejected');
+
 done_testing;
