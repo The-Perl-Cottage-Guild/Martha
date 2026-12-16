@@ -24,9 +24,15 @@ source application desktop tests passed. CLI built and reopened a real
 Hello Desktop project, verified ZIP payload, ran with Strawberry off PATH,
 installed, launched and uninstalled. NHC passed the 8.3 alias, verified EXE
 launch from both Run EXE and Play, persisted provenance, and clean installer
-install/launch/uninstall. The remaining red assertion was a case-sensitive,
-outdated dashboard message expectation ("Select a Perl source" vs the
-actual intended "Open, import or select a Perl source to start.").
-Correct the assertion to check the full intentional wording and rerun
-without replacing the already published distribution. No application
-change or new version needed for the QA-only correction.
+install/launch/uninstall. Three QA checks need follow-up: the publisher asserted outdated wording
+("Select a Perl source" vs "Open, import or select a Perl source to start.");
+the retained console build actually validated, but its test expected the old
+"Up to date" label instead of "Complete"; and the exported application
+passed its first ZIP and installed-run verification before its repeat-build
+fixture stopped at the intentional Makefile-overwrite review. Correct the
+fixtures to use the current labels, current pending recipe fingerprint and
+explicit per-change consent for owned generated Makefiles. Let the actual
+compiler handler save/update the installer rather than prewriting the script.
+Rerun without replacing the published distribution. The diagnostic that
+reports both recipe lines as end of file for a source-digest-only change
+should be improved in a subsequent application release.

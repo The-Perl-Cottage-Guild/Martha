@@ -86,10 +86,20 @@ sub check_app {
 }
 
 my $id;
+my $overwrite_count = 0;
 my $handler = sha256_hex(read_file("$root/lib/Demo/Handlers.pm"));
 my $ok = eval {
     no warnings 'redefine';
-    local *MyFrame::_message_box = sub { die "Unexpected dialog: $_[0]" };
+    local *MyFrame::_message_box = sub {
+        my ($message, $title) = @_;
+        if ($title eq 'Review Makefile Changes' && $message =~ /\AThe generated Makefile differs from the saved file[.]/) {
+            die 'Overwrite prompt did not identify the owned generated Makefile' unless ref($_[6]) eq 'SCALAR';
+            die 'Unexpected overwrite preference' if ${$_[6]};
+            ++$overwrite_count;
+            return Wx::wxYES(); # Confirm only this managed change; never remember it.
+        }
+        die "Unexpected dialog ($title): $message";
+    };
     local *Wx::FileDialog::ShowModal = sub {
         $_[0]->SetPath("$root/Martha.mk");
         return Wx::wxID_OK();
@@ -116,7 +126,7 @@ my $ok = eval {
         my $makefile = $frame->{_pending_makefile};
         die 'Missing source fingerprint or share mapping'
             unless $makefile =~ /^# Martha source digest: [a-f0-9]{64}/m && $makefile =~ /share;share/;
-        $frame->_save_generated_makefile;
+        die 'Could not save generated Makefile' unless $frame->_save_generated_makefile;
         $frame->run_makefile_file;
         wait_for(qr/\[make done\] exit_code=(\d+)/);
         die 'A successful build did not verify its Makefile'
@@ -140,8 +150,7 @@ my $ok = eval {
         $id = $actual;
         die 'Could not save Martha project' unless $frame->_save_project_to_path($project);
         my $iss = "$root/export.iss";
-        die 'Could not save installer script' unless $frame->_write_text_file($iss, $preview);
-        $frame->{_iss_saved_path} = $iss;
+        $frame->{_iss_saved_path} = $iss; # Let the real compiler handler save or update it.
         die 'Martha did not start installer compilation' unless $frame->compile_iss_file;
         wait_for(qr/\[iss compile done\] exit_code=(\d+)/);
         my ($base) = $preview =~ /^OutputBaseFilename=([^\r\n]+)$/m;
@@ -182,6 +191,7 @@ my $ok = eval {
         }
         print "Passed source, relocated ZIP and installed build $version\n";
     }
+    die 'Expected individual review of both source changes' unless $overwrite_count >= 2;
     die 'Upgrade lost user file' unless read_file("$recipient/preferences.txt") =~ /^user preferences/;
     opendir my $dir, $recipient or die $!;
     my @uninstallers = grep { /\Aunins\d+[.]exe\z/i } readdir $dir;

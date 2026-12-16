@@ -237,7 +237,7 @@ sub click {
     $frame->_switch_build_mode('console');
     die 'Console lost the selected profile' unless $frame->_active_environment_key eq $key;
     die 'Switching back lost the existing console build' unless $frame->_has_current_build();
-    die 'Retained console build was not marked up to date' unless $frame->{_packaging_controls}{build}[1]->GetLabel =~ /Up to date/;
+    die 'Retained console build was not marked complete' unless $frame->{_packaging_controls}{build}[1]->GetLabel =~ /Complete\z/;
     {
         my $path = $frame->_built_exe_path;
         my $backup = "$path.saved";
@@ -281,10 +281,12 @@ sub click {
         my $config = MyFrame::_preferences_config();
         die 'Overwrite preference is on by default' unless $config->Read('AlwaysOverwriteMakefiles', '0') eq '0';
         $frame->{_pending_makefile} = $original;
+        $frame->{_pending_recipe_key} = $frame->_makefile_inputs;
         die 'Identical Makefile save failed' unless $frame->_save_generated_makefile;
         die 'Identical Makefile save invalidated the EXE' unless $frame->_has_current_build;
         my $changed = "$original\n# test overwrite preference\n";
         $frame->{_pending_makefile} = $changed;
+        $frame->{_pending_recipe_key} = $frame->_makefile_inputs;
         {
             local *MyFrame::_message_box = sub {
                 die 'Unexpected overwrite dialog' unless $_[1] eq 'Review Makefile Changes' && ref($_[6]) eq 'SCALAR';
@@ -305,6 +307,7 @@ sub click {
         }
         die 'Overwrite preference was not saved' unless MyFrame::_preferences_config()->Read('AlwaysOverwriteMakefiles', '0') eq '1';
         $frame->{_pending_makefile} = $original;
+        $frame->{_pending_recipe_key} = $frame->_makefile_inputs;
         die 'Remembered overwrite failed' unless $frame->_save_generated_makefile;
         $config->Write('AlwaysOverwriteMakefiles', '0');
         $config->Flush or die 'Could not reset test preference';
