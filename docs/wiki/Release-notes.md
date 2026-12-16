@@ -1,5 +1,11 @@
 # Martha release notes
 
+## 0.005_41
+
+- Missing EXEs invalidate build state without generating Perl hash warnings.
+- Makefile review accurately explains source fingerprint or line-ending
+  changes; overwrite remains an explicit choice unless previously authorized.
+
 ## 0.005_40
 
 - Run ISCC with literal arguments rather than shell interpolation, including

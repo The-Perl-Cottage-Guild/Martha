@@ -1,6 +1,31 @@
 package App::Martha::MakeRecipe;
 use strict;
 use warnings;
+# The visible comparison describes the actual file, not just the semantic
+# recipe (which deliberately excludes the source fingerprint).
+sub describe_difference {
+    my ($existing, $generated) = @_;
+    my ($before, $after) = ($existing, $generated);
+    $before =~ s/\r\n/\n/g;
+    $after =~ s/\r\n/\n/g;
+    return 'Only line endings changed.' if $existing ne $generated && $before eq $after;
+    my ($old_digest) = $before =~ /^# Martha source digest: ([a-f0-9]{64})$/m;
+    my ($new_digest) = $after =~ /^# Martha source digest: ([a-f0-9]{64})$/m;
+    if (defined($old_digest) && defined($new_digest) && $old_digest ne $new_digest) {
+        my ($a, $b) = ($before, $after);
+        $a =~ s/^# Martha source digest: [a-f0-9]{64}\n//m;
+        $b =~ s/^# Martha source digest: [a-f0-9]{64}\n//m;
+        return 'Source fingerprint changed; generated build commands are unchanged.' if $a eq $b;
+    }
+    my @before = split /\n/, $before, -1;
+    my @after = split /\n/, $after, -1;
+    my $line = 0;
+    ++$line while $line < @before && $line < @after && $before[$line] eq $after[$line];
+    return 'No differences.' if $line == @before && $line == @after;
+    return 'First difference on line ' . ($line + 1)
+        . "\nExisting  " . substr($before[$line] // '(end of file)', 0, 120)
+        . "\nGenerated  " . substr($after[$line] // '(end of file)', 0, 120);
+}
 sub render {
     my (%args) = @_;
     my ($release_label, $origin, $build_source, $source_digest, $cbin, $dist, $release, $exe,

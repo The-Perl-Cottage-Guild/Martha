@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Tarball, [string]$NHCSource)
+param([Parameter(Mandatory=$true)][string]$Tarball, [string]$NHCSource, [string]$Setup)
 $ErrorActionPreference = 'Stop'
 $env:MARTHA_TEST_TARBALL = (Resolve-Path -LiteralPath $Tarball).Path
 $archiveName = Split-Path -Leaf $env:MARTHA_TEST_TARBALL
@@ -149,4 +149,85 @@ exit /b 0
 '@ | Set-Content -LiteralPath "$work\check.cmd" -Encoding Ascii
 & "$work\check.cmd"
 if ($LASTEXITCODE) { $failures.Add("Additional native Windows acceptance failed ($LASTEXITCODE)") }
+if ($Setup) {
+    try {
+        # Use a fresh extraction, not either previously installed cpanm tree.
+        $setupRoot = Join-Path $work 'Standalone Strawberry'
+        New-Item -ItemType Directory -Path $setupRoot -Force | Out-Null
+        & tar.exe -xf (Join-Path $work $trees[0].Zip) -C $setupRoot
+        if ($LASTEXITCODE -ne 0) { throw 'Standalone environment extraction failed' }
+        $setupExe = (Resolve-Path -LiteralPath $Setup).Path
+        $setupLog = Join-Path $work 'standalone-setup.log'
+        $setupArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PERLROOT="' + $setupRoot + '" /LOG="' + $setupLog + '"'
+        $process = Start-Process -FilePath $setupExe -ArgumentList $setupArgs -PassThru
+        if (!$process.WaitForExit(600000)) {
+            & taskkill.exe /F /T /PID $process.Id
+            throw 'Standalone installer timed out'
+        }
+        if ($process.ExitCode -ne 0) {
+            Get-Content -LiteralPath $setupLog -Tail 80 -ErrorAction SilentlyContinue
+            Get-ChildItem "$env:LOCALAPPDATA\Martha\Logs" -Filter '*.log' -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content -Tail 80
+            throw "Standalone installer exit=$($process.ExitCode)"
+        }
+        $launcher = Join-Path $env:LOCALAPPDATA 'Programs\Martha\launch-martha.cmd'
+        $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Martha\Martha.lnk'
+        if (!(Test-Path -LiteralPath $launcher) -or !(Test-Path -LiteralPath $shortcut)) {
+            throw 'Standalone installer did not create launcher and Start Menu shortcut'
+        }
+        $env:MARTHA_SETUP_CHECK_ROOT = $setupRoot
+        @'
+@echo off
+setlocal DisableDelayedExpansion
+call "%MARTHA_SETUP_CHECK_ROOT%\portableshell.bat" /SETENV
+if errorlevel 1 exit /b 1
+"%MARTHA_SETUP_CHECK_ROOT%\perl\bin\perl.exe" -MApp::Martha -MWx -e "die unless $App::Martha::VERSION eq $ENV{MARTHA_TEST_VERSION}" || exit /b 1
+"%MARTHA_SETUP_CHECK_ROOT%\perl\bin\perl.exe" -c "%MARTHA_SETUP_CHECK_ROOT%\perl\site\bin\martha"
+exit /b %ERRORLEVEL%
+'@ | Set-Content -LiteralPath "$work\check-setup.cmd" -Encoding Ascii
+        & "$work\check-setup.cmd"
+        if ($LASTEXITCODE) { throw 'Standalone-installed Perl module/script validation failed' }
+        $launched = $null
+        try {
+            Start-Process -FilePath $shortcut
+            $deadline = (Get-Date).AddSeconds(45)
+            $expected = Join-Path $setupRoot 'perl\bin\perl.exe'
+            do {
+                # Restrict to the test's own installed Perl.
+                $launched = Get-Process -Name perl -ErrorAction SilentlyContinue | Where-Object {
+                    $_.Path -eq $expected -and $_.MainWindowTitle -match 'Martha'
+                } | Select-Object -First 1
+                if (!$launched) { Start-Sleep -Milliseconds 400 }
+            } until ($launched -or (Get-Date) -gt $deadline)
+            if (!$launched) { throw 'Start Menu shortcut did not open the Martha window' }
+            if (!$launched.CloseMainWindow() -or !$launched.WaitForExit(15000)) { throw 'Martha did not close normally' }
+        } finally {
+            if ($launched -and !$launched.HasExited) { Stop-Process -Id $launched.Id -Force }
+        }
+        $uninstaller = Join-Path (Split-Path $launcher) 'unins000.exe'
+        $process = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+        if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $launcher)) {
+            throw 'Standalone uninstall did not remove shortcut and launcher'
+        }
+        & "$work\check-setup.cmd"
+        if ($LASTEXITCODE) { throw 'Standalone uninstall damaged the selected Perl environment' }
+        Write-Host 'Standalone installer: fresh environment installed, Start Menu launch, normal close, uninstall and preserved Perl verified.'
+    } catch { $failures.Add("Standalone setup qualification: $_") }
+}
+# Wx::Demo is a distinct compatibility probe, not a substitute for the
+# conference release gate. Preserve its real failure and logs separately.
+@'
+@echo off
+setlocal DisableDelayedExpansion
+call "%MARTHA_TEST_ROOT%\portableshell.bat" /SETENV
+if errorlevel 1 exit /b 1
+pwsh -NoProfile -File "%MARTHA_CHECKOUT%\qa\wx-demo-check.ps1" -Perl "%MARTHA_TEST_ROOT%\perl\bin\perl.exe" -Martha "%MARTHA_TEST_ROOT%\perl\site\bin\martha" -Work "%MARTHA_TEST_DIR%"
+exit /b %ERRORLEVEL%
+'@ | Set-Content -LiteralPath "$work\check-demo.cmd" -Encoding Ascii
+& "$work\check-demo.cmd"
+$demoExit = $LASTEXITCODE
+Write-Host "[compatibility probe] upstream Wx::Demo exit=$demoExit (not a release gate)"
+if ($env:GITHUB_STEP_SUMMARY) {
+    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "### Upstream Wx::Demo compatibility probe: exit $demoExit. See native logs; nonzero means unqualified."
+}
 if ($failures.Count) { throw ($failures -join "; ") }

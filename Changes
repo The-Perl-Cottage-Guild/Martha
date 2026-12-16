@@ -1,5 +1,11 @@
 Revision history for App-Martha
 
+0.005_41  2026-12-16
+    - Keep missing or unreadable executable header probes in scalar context;
+      no hash-construction warnings while validating a missing artifact.
+    - Explain Makefile source-fingerprint-only and line-ending changes
+      accurately without relaxing explicit overwrite consent.
+
 0.005_40  2026-12-15
     - Invoke the Inno Setup compiler directly with literal arguments and
       merged output, including its normal Program Files (x86) path.

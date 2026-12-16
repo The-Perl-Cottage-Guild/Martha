@@ -62,3 +62,11 @@ each native check's exit status independently. In a subsequent release,
 force scalar context for the PE subsystem probe in _build_validity to
 avoid hash-construction warnings when the previously built EXE is missing;
 the actual missing-EXE validity assertions currently pass.
+
+## Final native qualification
+
+Run https://github.com/The-Perl-Cottage-Guild/Martha/actions/runs/49738313193
+completed successfully: source and Windows jobs green. All per-check native
+exit statuses were zero. The two missing-EXE hash warnings were reproduced
+without a test failure. Addressed in 0.005_41, together with the misleading
+source-digest-only Makefile review diagnostic.

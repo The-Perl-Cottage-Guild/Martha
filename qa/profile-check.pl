@@ -242,7 +242,13 @@ sub click {
         my $path = $frame->_built_exe_path;
         my $backup = "$path.saved";
         rename $path, $backup or die $!;
-        $frame->_refresh_packaging_dashboard;
+        my @warnings;
+        {
+            local $SIG{__WARN__} = sub { push @warnings, @_ };
+            $frame->_refresh_packaging_dashboard;
+            die 'Missing EXE incorrectly validates' if $frame->_has_current_build;
+        }
+        die "Missing EXE generated diagnostics warnings: @warnings" if @warnings;
         die 'Missing EXE was marked complete' unless $frame->{_packaging_controls}{build}[1]->GetLabel =~ /EXE missing/;
         die 'Missing EXE enables ZIP' if $frame->{package_zip}->IsEnabled;
         rename $backup, $path or die $!;

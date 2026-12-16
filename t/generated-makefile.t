@@ -34,4 +34,9 @@ SKIP: {
     like($dry->('all'),qr/standalone_build/,'default is build, not clean');
     unlike($dry->('clean'),qr/\b(?:del|rm|move)\b/,'clean dry run only explains no-op');
 }
+my $edited = App::Martha::MakeRecipe::render(%args, source_digest=>'c'x64);
+like(App::Martha::MakeRecipe::describe_difference($mk,$edited),qr/Source fingerprint changed; generated build commands are unchanged/,'source-only regeneration explained accurately');
+like(App::Martha::MakeRecipe::describe_difference($mk,$console),qr/First difference on line \d+/,'actual change is described');
+my $crlf = $mk; $crlf =~ s/\n/\r\n/g;
+is(App::Martha::MakeRecipe::describe_difference($mk,$crlf),'Only line endings changed.','line ending difference explained');
 done_testing;

@@ -9,7 +9,7 @@ can be registered as named environments. PGDEM remains optional.
 
 Open the intended Strawberry Perl shell and run:
 
-    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_40/releases/App-Martha-0.005_40.tar.gz
+    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_41/releases/App-Martha-0.005_41.tar.gz
     martha
 
 The test archive installs the PAR tools automatically. Install [Inno Setup](https://jrsoftware.org/isdl.php)
@@ -151,6 +151,12 @@ The [extended applications](https://github.com/The-Perl-Cottage-Guild/Martha/tre
 and [acceptance notes](https://github.com/The-Perl-Cottage-Guild/Martha/blob/master/qa/acceptance-039.md)
 describe the native CI path, sample applications and remaining qualification.
 The examples archive is separate from the CPAN distribution.
+
+## Development release 0.005_41
+
+Missing EXEs are identified without diagnostic warnings; Makefile review
+explains source-fingerprint-only changes. See qa/acceptance-041.md for
+test results and remaining compatibility limits.
 
 ## Development release 0.005_40
 

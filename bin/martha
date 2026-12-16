@@ -2631,7 +2631,7 @@ sub _build_validity {
     return (0, 'Build required', 0) unless $record->{hash};
     return App::Martha::BuildState::verify_build({
         path => _packaging_path_key($path), present => -f $path ? 1 : 0,
-        expected => $mode eq 'console' ? 3 : 2, subsystem => _pe_subsystem($path),
+        expected => $mode eq 'console' ? 3 : 2, subsystem => scalar _pe_subsystem($path),
         hash => $check_bytes ? _output_digest($path) : undef, stamp => _output_stamp($path),
         source_present => -f $self->{perl_script_path}->GetValue ? 1 : 0,
         environment => $self->_active_environment_key,
@@ -6552,8 +6552,6 @@ sub _save_generated_makefile {
             _message_box('The Makefile could not be read consistently. Try again.', 'Save Makefile', wxOK | wxICON_ERROR, $self);
             return;
         }
-        my $existing = _normalized_build_text($raw_existing);
-        my $generated = _normalized_build_text($makefile);
         if ($expected eq App::Martha::InputKeys::bytes_hash($makefile)) {
             return $self->_accept_generated_makefile($suggested, $expected);
         }
@@ -6566,13 +6564,8 @@ sub _save_generated_makefile {
             return $self->_accept_generated_makefile($suggested, $expected);
         }
         my $remember = 0;
-        my @before = split /\n/, _makefile_recipe($existing);
-        my @after = split /\n/, _makefile_recipe($generated);
-        my $line = 0;
-        ++$line while $line < @before && $line < @after && $before[$line] eq $after[$line];
-        my $difference = "First difference on line " . ($line + 1)
-            . "\nExisting  " . substr($before[$line] // '(end of file)', 0, 120)
-            . "\nGenerated  " . substr($after[$line] // '(end of file)', 0, 120);
+        require App::Martha::MakeRecipe;
+        my $difference = App::Martha::MakeRecipe::describe_difference($raw_existing, $makefile);
         my $choice = _message_box(
             "The generated Makefile differs from the saved file.\n$suggested\n\n$difference",
             'Review Makefile Changes', wxYES_NO | wxCANCEL | wxNO_DEFAULT | wxICON_QUESTION,
