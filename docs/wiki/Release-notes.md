@@ -1,5 +1,12 @@
 # Martha release notes
 
+## 0.005_44 (qualification candidate)
+
+- Recognize same-file base classes without attempting to install fictitious modules.
+- Preserve explicit imports and real selected-Perl module load errors.
+- Give batch builds a structured completion result independent of UI wording.
+- Expand upstream Wx::Demo qualification with explicit plugin source resources and actual module options. Native qualification is pending.
+
 ## 0.005_43
 
 - Rebuild All forces fresh EXE and installer builds with current settings.

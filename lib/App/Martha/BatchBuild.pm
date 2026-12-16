@@ -85,7 +85,10 @@ sub run {
             $app->Yield; $frame->_drain_worker_queue; sleep .10;
         }
         my $state=$frame->_operation_state;
-        die "Full rebuild did not complete. Review the log.\n" if $r->{rebuild} && ($frame->{_last_package_operation_reason}//'') !~ /\ARequested (?:artifacts are current|installer built)\.\z/;
+        require App::Martha::PackagePlan;
+        die "Requested build did not complete. Review the log.\n"
+            unless App::Martha::PackagePlan::completed_for(
+                $frame->{_last_package_operation_result}, $r->{target}, $r->{rebuild});
         die "Requested artifact is not current. Open $project in Martha for details.\n"
             unless $state->{build} && ($r->{target} eq 'exe' || $state->{installer});
         if ($r->{zip}) {

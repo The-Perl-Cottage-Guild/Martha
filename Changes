@@ -1,5 +1,13 @@
 Revision history for App-Martha
 
+0.005_44  2026-12-16
+    - Recognize already defined same-file base classes when the selected Perl
+      confirms there is no separate module file. Preserve explicit module
+      requirements and selected-Perl load failures.
+    - Report build completion to the batch CLI through structured operation
+      results; never treat a failed or cancelled operation as successful
+      solely because an earlier artifact remains current.
+
 0.005_43  2026-12-16
     - Rebuild All scans and generates current recipes and replaces the EXE
       and installer even if the old artifacts were current.

@@ -15,4 +15,19 @@ sub next_step {
     return $state->{installer} && !$op->{force} ? 'done' : 'installer' if $op->{endpoint} eq 'installer';
     return 'stop';
 }
+# Machine-readable outcome is independent of the text displayed in Output.
+sub result {
+    my ($op, $completed) = @_;
+    return {
+        id => $op->{id}, endpoint => $op->{endpoint},
+        forced => $op->{force} ? 1 : 0,
+        completed => $completed ? 1 : 0,
+    };
+}
+sub completed_for {
+    my ($result, $endpoint, $force) = @_;
+    return ref($result) eq 'HASH' && length($result->{id} // '')
+        && ($result->{endpoint} // '') eq $endpoint && $result->{completed}
+        && (!$force || $result->{forced});
+}
 1;

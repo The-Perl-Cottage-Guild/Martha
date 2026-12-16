@@ -123,4 +123,55 @@ is_deeply([App::Martha::Dependencies::automatic_packaging_modules([{module => 'W
     observedPerl => [{ module_file => 'UNIVERSAL\\require.pm' }]}])], ['UNIVERSAL'],
     'Windows module path spelling accepted');
 
+
+# Inline base classes may already exist in the compiled file. Keep actual
+# installed modules, explicit require/parent, and forced modules mandatory.
+my $inline_entry = write_file('inherit.pl', <<'PERL');
+package MarthaTest::LocalBase;
+sub method { 1 }
+package MarthaTest::Child;
+use base qw(MarthaTest::LocalBase MarthaTest::External);
+package MarthaTest::Explicit;
+sub method { 1 }
+package MarthaTest::Requires;
+use base qw(MarthaTest::Explicit);
+require MarthaTest::Explicit;
+package MarthaTest::Parent;
+sub method { 1 }
+package MarthaTest::ParentChild;
+use parent qw(MarthaTest::Parent);
+package MarthaTest::ForwardChild;
+use base qw(MarthaTest::Forward);
+package MarthaTest::Forward;
+sub method { 1 }
+PERL
+my ($named, undef, undef, undef, $fallback) =
+    App::Martha::Dependencies::requirements($dir, $inline_entry);
+is_deeply([sort keys %$fallback], ['MarthaTest::LocalBase'],
+    'only earlier same-file literal base inheritance allows fallback');
+ok(exists $named->{'MarthaTest::LocalBase'} && exists $named->{'MarthaTest::External'},
+    'all dependencies remain in the selected Perl probe');
+ok(exists $named->{'MarthaTest::Explicit'} && exists $named->{'MarthaTest::Parent'}
+    && exists $named->{'MarthaTest::Forward'}, 'explicit imports and forward classes remain required');
+is(abs_path($fallback->{'MarthaTest::LocalBase'}), abs_path($inline_entry),
+    'inline origin identifies its real source file');
+my (undef,undef,undef,undef,$forced_fallback) =
+    App::Martha::Dependencies::requirements($dir, $inline_entry, 'MarthaTest::LocalBase');
+is_deeply($forced_fallback, {}, 'force inclusion requires a real module');
+my @inline_checks = (
+    { module=>'MarthaTest::LocalBase', required=>'0', state=>'Missing' },
+    { module=>'MarthaTest::LocalBase', required=>'0', state=>'Ready', path=>'real.pm' },
+    { module=>'MarthaTest::LocalBase', required=>'0', state=>'Load failed' },
+    { module=>'MarthaTest::LocalBase', required=>'0', state=>'Missing', path=>'broken.pm' },
+    { module=>'MarthaTest::LocalBase', required=>'1.2', state=>'Missing' },
+    { module=>'MarthaTest::External', required=>'0', state=>'Missing' },
+);
+App::Martha::Dependencies::apply_inline_fallbacks(\@inline_checks,$fallback);
+is_deeply([map { $_->{state} } @inline_checks],
+    ['Included in project','Ready','Load failed','Missing','Missing','Missing'],
+    'fallback applies only to actual missing unversioned same-file bases');
+is($inline_checks[0]{resolution}, 'Project file (same-file inheritance)',
+    'provenance explains the fallback');
+is($inline_checks[1]{path},'real.pm','installed provider takes precedence');
+
 done_testing;

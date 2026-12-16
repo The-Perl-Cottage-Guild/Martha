@@ -1350,10 +1350,11 @@ sub _run_dashboard_action {
 }
 
 sub _stop_package_operation {
-    my ($self, $reason) = @_;
+    my ($self, $reason, $completed) = @_;
     my $op = delete $self->{_package_operation} or return;
+    $self->{_last_package_operation_result} = App::Martha::PackagePlan::result($op, $completed);
     $self->{_last_package_operation_reason} = $reason;
-    $self->_diagnostic('Packaging operation ended', operation => $op->{id}, endpoint => $op->{endpoint}, reason => $reason);
+    $self->_diagnostic('Packaging operation ended', operation => $op->{id}, endpoint => $op->{endpoint}, completed => $completed ? 1 : 0, reason => $reason);
     $self->_append_io("[package] $reason\n");
 }
 
@@ -1372,7 +1373,7 @@ sub _operation_state {
 
 sub _start_package_operation {
     my ($self, $endpoint, $force) = @_;
-    delete $self->{_last_package_operation_reason};
+    delete @{$self}{qw(_last_package_operation_reason _last_package_operation_result)};
     return if $self->{_package_operation} || $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     my ($env) = eval { $self->_dependency_environment };
     unless ($env) {
@@ -1419,7 +1420,7 @@ sub _continue_package_operation {
     my $step = App::Martha::PackagePlan::next_step($op, $state);
     $op->{next} = $step;
     $self->_diagnostic('Packaging operation step', operation => $op->{id}, next => $step, %$state);
-    if ($step eq 'done') { $self->_stop_package_operation('Requested artifacts are current.'); return 1 }
+    if ($step eq 'done') { $self->_stop_package_operation('Requested artifacts are current.', 1); return 1 }
     if ($step eq 'stop') { $self->_stop_package_operation('Packaging stopped. Review Output.'); return }
     if ($step eq 'run') {
         $self->_stop_package_operation('Build verified; running EXE as requested.');
@@ -3020,7 +3021,7 @@ sub _drain_worker_queue {
                 }
                 $self->_packaging_stage_finished('installer', $exit,
                     $exit ? 'Installer build failed. See Output.' : 'Installer built. Run Installer is ready.');
-                $self->_stop_package_operation($exit ? 'Installer failed; verified EXE retained.' : 'Requested installer built.');
+                $self->_stop_package_operation($exit ? 'Installer failed; verified EXE retained.' : 'Requested installer built.', !$exit);
                 next;
             }
         }
@@ -5387,7 +5388,7 @@ sub _dependency_command {
 sub _probe_project_dependencies {
     my ($env, $root, $entry, @package_modules) = @_;
     require App::Martha::Dependencies;
-    my ($requirements, $local, $origins, $notes) = App::Martha::Dependencies::requirements($root, $entry, @package_modules);
+    my ($requirements, $local, $origins, $notes, $inline) = App::Martha::Dependencies::requirements($root, $entry, @package_modules);
     my $dir = File::Temp::tempdir('martha-deps-XXXXXX', TMPDIR => 1, CLEANUP => 0);
     my ($probe, $input, $output) = map { File::Spec->catfile("$dir", $_) } qw(probe.pl modules.json result.json);
     my $result = eval {
@@ -5403,6 +5404,7 @@ sub _probe_project_dependencies {
         open my $fh, '<:raw', $output or die "Perl dependency probe did not write results.\n$command\n$log";
         my $checks = JSON::PP::decode_json(do { local $/; <$fh> });
         close $fh;
+        App::Martha::Dependencies::apply_inline_fallbacks($checks, $inline);
         $_->{origins} = $origins->{$_->{module}} // [] for @$local, @$checks;
         { checks => [@$local, @$checks], notes => $notes, log => $log, command => $command, exit_code => $exit };
     };

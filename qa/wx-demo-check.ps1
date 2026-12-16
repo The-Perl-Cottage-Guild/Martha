@@ -28,13 +28,20 @@ $reference = @(Get-Content -LiteralPath $baseline | Where-Object { $_.Trim() -ne
 if ($reference.Count -lt 20 -or $reference -notcontains 'wxButton') { throw 'Upstream source list did not contain a substantive set of demos' }
 Write-Host "Wx::Demo actual source inventory: $($reference.Count) entries"
 # Console packaging is needed to compare --list stdout in the same way.
+# The complete local plugin tree is an explicit Resources selection because
+# the upstream app searches the filesystem and reads its own Perl sources.
+# Force Include names are resolved against the selected Perl's actual files.
+$options = Run-Checked 'demo-module-options' $Perl ('"' + (Join-Path $PSScriptRoot 'demo-module-options.pl') + '" "' + $demo + '"') $demo
+$forced = @(Get-Content -LiteralPath $options -Raw | ConvertFrom-Json)
+if (!$forced.Count) { throw 'No real module options discovered for the plugin tree' }
+Write-Host "Wx::Demo explicit module options: $($forced -join ', ')"
 $project = Join-Path $demo 'wxperl_demo.wxp'
 @{
     format='wxperl-helper-project'; version=8; source_root='.'; perl_script_path='bin/wxperl_demo.pl';
     build_mode='console'; makefile_fields=@{dist='dist-console';release='release-console';exe='wxperl_demo.exe'};
-    resources=@('lib/Wx/DemoModules/files'); iss_fields=@{app_name='wxPerl demo';app_version='0.22.0';launch_after=1;launch_checked=1;install_scope=0}
+    resources=@('lib/Wx'); force_modules=$forced; iss_fields=@{app_name='wxPerl demo';app_version='0.22.0';launch_after=1;launch_checked=1;install_scope=0}
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $project -Encoding utf8NoBOM
-$build = Run-Checked 'demo-build' $Perl """$Martha"" build ""$project"" --zip --verbose" $demo 480
+$build = Run-Checked 'demo-build' $Perl """$Martha"" build ""$project"" --zip --verbose" $demo 900
 $last = Get-Content -LiteralPath $build | Where-Object { $_ -match '^\{.*"project"' } | Select-Object -Last 1
 if (!$last) { throw 'Batch build returned no artifact summary' }
 $art = $last | ConvertFrom-Json
@@ -66,15 +73,20 @@ try {
     $null = Run-Checked 'demo-install' $art.installer "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=""$installed""" $relocated 120
     try {
         Assert-Inventory 'demo-installed-list' (Join-Path $installed 'wxperl_demo.exe') $installed
-        # A representative real demo exercises source display plus wxButton creation.
-        $p = Start-Process -FilePath (Join-Path $installed 'wxperl_demo.exe') -ArgumentList '--show wxButton' -WorkingDirectory $installed -PassThru
-        try {
-            $deadline = (Get-Date).AddSeconds(35)
-            do { Start-Sleep -Milliseconds 250; $p.Refresh() } until ($p.HasExited -or $p.MainWindowTitle -match 'wxPerl demo' -or (Get-Date) -gt $deadline)
-            if ($p.HasExited -or $p.MainWindowTitle -notmatch 'wxPerl demo') { throw 'Installed demo did not open its named main window' }
-            if (!$p.CloseMainWindow() -or !$p.WaitForExit(15000)) { throw 'Installed demo did not close normally' }
-        } finally {
-            if (!$p.HasExited) { & taskkill.exe /F /T /PID $p.Id }
+        # Source display, widget construction, and an asset-dependent demo.
+        foreach ($widget in 'wxButton','wxArtProvider') {
+            if ($reference -notcontains $widget) { throw "Missing upstream $widget" }
+            $p = Start-Process -FilePath (Join-Path $installed 'wxperl_demo.exe') -ArgumentList "--show $widget" -WorkingDirectory $installed -PassThru
+            try {
+                $deadline = (Get-Date).AddSeconds(35)
+                do { Start-Sleep -Milliseconds 250; $p.Refresh() } until ($p.HasExited -or $p.MainWindowTitle -match 'wxPerl demo' -or (Get-Date) -gt $deadline)
+                if ($p.HasExited -or $p.MainWindowTitle -notmatch 'wxPerl demo') { throw "Installed demo $widget did not open its named main window" }
+                Start-Sleep -Seconds 2
+                if ($p.HasExited -or !$p.CloseMainWindow() -or !$p.WaitForExit(15000) -or $p.ExitCode) { throw "Installed demo $widget did not close normally" }
+                Write-Host "Installed demo $widget opened and closed normally"
+            } finally {
+                if (!$p.HasExited) { & taskkill.exe /F /T /PID $p.Id }
+            }
         }
     } finally {
         $null = Run-Checked 'demo-uninstall' (Join-Path $installed 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' $relocated 120

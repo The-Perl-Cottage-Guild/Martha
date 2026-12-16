@@ -9,6 +9,7 @@ use CPAN::Meta::Requirements ();
 use File::Find ();
 use File::Spec;
 use Perl::PrereqScanner ();
+use PPI ();
 
 sub application_root {
     my ($root, $entry) = @_;
@@ -33,6 +34,64 @@ sub application_root {
     return $root;
 }
 
+# A literal use base may inherit from a package already defined earlier in
+# the same compilation unit. Keep the original scanned requirement until
+# the selected Perl reports that there is no corresponding module file.
+# Only mark unambiguous top-level inheritance; direct use/require, parent,
+# version constraints and any declaration in another file keep their
+# ordinary meaning.
+sub scan_local_file {
+    my ($scanner, $file) = @_;
+    my $doc = PPI::Document->new($file) or die "Cannot parse Perl source: $file\n";
+    my $requirements = $scanner->scan_ppi_document($doc);
+    my (%defined, %possible, %external);
+    my $package = '';
+    for my $node ($doc->schildren) {
+        if ($node->isa('PPI::Statement::Package')) {
+            $package = $node->schild(-1)->content eq ';' ? ($node->namespace // '') : '';
+        } elsif ($node->isa('PPI::Statement::Sub') && $package) {
+            my $name = $node->name // '';
+            $defined{$package} = 1 if $name =~ /\A[A-Za-z_]\w*\z/a;
+        } elsif ($node->isa('PPI::Statement::Include') && ($node->module // '') eq 'base'
+                && $node->type eq 'use' && !$node->module_version) {
+            my @args = $node->arguments;
+            next unless @args == 1 && $args[0]->isa('PPI::Token::QuoteLike::Words');
+            my @parents = $args[0]->literal;
+            next unless @parents && !grep { !/\A[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\z/a } @parents;
+            next unless grep { $defined{$_} } @parents;
+            for my $parent (@parents) {
+                if ($defined{$parent}) { $possible{$parent} = 1 }
+                else { $external{$parent} = 1 }
+            }
+            # The second scan retains real references outside this simple
+            # base declaration. The first scan supplies all actual constraints.
+            $node->delete;
+        }
+    }
+    my @inline;
+    if (%possible) {
+        my $remain = $scanner->scan_ppi_document($doc)->as_string_hash;
+        my $original = $requirements->as_string_hash;
+        @inline = sort grep { !$external{$_} && !exists $remain->{$_}
+            && ($original->{$_} // '') eq '0' } keys %possible;
+    }
+    return ($requirements, \@inline);
+}
+
+sub apply_inline_fallbacks {
+    my ($checks, $inline) = @_;
+    for my $check (@$checks) {
+        my $path = $inline->{$check->{module}} // next;
+        next unless $check->{state} eq 'Missing' && !$check->{path}
+            && ($check->{required} // '') eq '0';
+        $check->{state} = 'Included in project';
+        $check->{path} = $path;
+        $check->{detail} = "Base package defined earlier in $path";
+        $check->{resolution} = 'Project file (same-file inheritance)';
+    }
+    return $checks;
+}
+
 sub requirements {
     my ($root, $entry, @forced) = @_;
     $root = application_root($root, $entry);
@@ -52,15 +111,30 @@ sub requirements {
     $forced_req->add_minimum($_,0) for @forced;
     push @declared,[$forced_req,'Project packaging options','Forced module or enabled bundle'];
     my $scanner=Perl::PrereqScanner->new;
+    my %inline_files;
     my ($modules,$local,$origins,$dynamic)=App::Martha::LocalGraph::collect(
         entry=>$entry, dirs=>[File::Spec->catdir($root,'lib'),$root],
-        declared=>\@declared,scan=>sub {$scanner->scan_file($_[0])});
+        declared=>\@declared,scan=>sub {
+            my ($file)=@_;
+            my ($requirements,$inline)=scan_local_file($scanner,$file);
+            $inline_files{$_}{$file}=1 for @$inline;
+            return $requirements;
+        });
+    my %inline;
+    for my $module (keys %inline_files) {
+        next unless exists $modules->{$module} && $modules->{$module} eq '0';
+        my @files = keys %{$inline_files{$module}};
+        next unless @files == 1 && !grep {
+            $_->{method} ne 'Perl source scan' || $_->{required_by} ne $files[0]
+        } @{$origins->{$module}};
+        $inline{$module} = $files[0];
+    }
     push @notes,@$dynamic;
     for my $addon (sort grep { /\APDL::/ } keys %$modules) {
         $modules->{PDL} //= '0';
         push @{$origins->{PDL}}, { method => 'PDL prerequisite rule', required_by => $addon };
     }
-    return wantarray ? ($modules, $local, $origins, \@notes) : $modules;
+    return wantarray ? ($modules, $local, $origins, \@notes, \%inline) : $modules;
 }
 
 # PAR's automatic scan can omit UNIVERSAL.pm although UNIVERSAL::require

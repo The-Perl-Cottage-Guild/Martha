@@ -26,4 +26,13 @@ $op->{built_this_operation}=1;
 is(next_step(build=>1,installer=>1),'installer','full rebuild compiles even a current setup');
 is(next_step(build=>1,failed=>1),'stop','failure cannot advance forced build');
 
+my $op_result = { id=>'fixture-operation', endpoint=>'installer', force=>1 };
+my $success = App::Martha::PackagePlan::result($op_result,1);
+ok(App::Martha::PackagePlan::completed_for($success,'installer',1),'forced success matches requested endpoint');
+ok(!App::Martha::PackagePlan::completed_for($success,'exe',1),'different endpoint cannot report success');
+ok(!App::Martha::PackagePlan::completed_for(App::Martha::PackagePlan::result($op_result,0),'installer',1),
+    'failure or cancellation cannot be confused with an older valid output');
+ok(!App::Martha::PackagePlan::completed_for(App::Martha::PackagePlan::result({%$op_result,force=>0},1),'installer',1),
+    'incremental success cannot stand in for forced completion');
+ok(!App::Martha::PackagePlan::completed_for(undef,'installer',0),'missing operation is never success');
 done_testing;
