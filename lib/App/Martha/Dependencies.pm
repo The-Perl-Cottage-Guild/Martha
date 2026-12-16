@@ -63,6 +63,20 @@ sub requirements {
     return wantarray ? ($modules, $local, $origins, \@notes) : $modules;
 }
 
+# PAR's automatic scan can omit UNIVERSAL.pm although UNIVERSAL::require
+# explicitly requires it in a BEGIN block. Include it only when project
+# dependency evidence warrants it, not all of the probe's loaded modules.
+sub automatic_packaging_modules {
+    my ($checks) = @_;
+    for my $check (@{$checks // []}) {
+        return ('UNIVERSAL') if ($check->{module} // '') =~ /\AUNIVERSAL(?:::require)?\z/;
+        for my $observed (@{$check->{observedPerl} // []}) {
+            return ('UNIVERSAL') if ($observed->{module_file} // '') =~ m{\AUNIVERSAL(?:[/\\]require)?[.]pm\z};
+        }
+    }
+    return ();
+}
+
 # Run by the selected Perl. Keep this probe limited to Perl core modules so
 # a second Strawberry installation need not have Martha installed in it.
 sub probe_source {

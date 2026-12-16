@@ -108,4 +108,19 @@ write_file('install-options.json', encode_json({
 }));
 is_deeply(run_install(), [['--version'], ['--installdeps', '.']],
     'unchecked options preserve tests and do not reinstall');
+is_deeply([App::Martha::Dependencies::automatic_packaging_modules([])], [],
+    'no unrelated automatic inclusions');
+is_deeply([App::Martha::Dependencies::automatic_packaging_modules([{module => 'HTTP::Tiny'}])], [],
+    'normal dependencies do not force UNIVERSAL');
+is_deeply([App::Martha::Dependencies::automatic_packaging_modules([{module => 'UNIVERSAL::require'}])], ['UNIVERSAL'],
+    'direct UNIVERSAL::require explicitly includes UNIVERSAL');
+is_deeply([App::Martha::Dependencies::automatic_packaging_modules([{module => 'UNIVERSAL'}])], ['UNIVERSAL'],
+    'direct UNIVERSAL dependency explicitly includes UNIVERSAL');
+is_deeply([App::Martha::Dependencies::automatic_packaging_modules([{module => 'Wx::Demo',
+    observedPerl => [{ module_file => 'UNIVERSAL/require.pm' }, { module_file => 'UNIVERSAL.pm' }]}])], ['UNIVERSAL'],
+    'transitive observed requirement explicitly includes UNIVERSAL once');
+is_deeply([App::Martha::Dependencies::automatic_packaging_modules([{module => 'Wx::Demo',
+    observedPerl => [{ module_file => 'UNIVERSAL\\require.pm' }]}])], ['UNIVERSAL'],
+    'Windows module path spelling accepted');
+
 done_testing;

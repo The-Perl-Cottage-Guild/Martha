@@ -7029,6 +7029,11 @@ sub _scan_project {
     return unless $pcdem;
     my @modules = $self->_package_modules();
     my %selected = map { $_ => 1 } @modules;
+    for my $module (App::Martha::Dependencies::automatic_packaging_modules($self->{_dependency_checks})) {
+        next if $selected{$module}++;
+        push @modules, $module;
+        $self->_append_io("[build] Automatically including $module (required by dependency probe; PAR compatibility).\n");
+    }
     my @module_dlls = map { @{$_->{runtimeFiles} // []} }
         grep { $selected{$_->{module}} } @{$self->{_dependency_checks} // []};
     if ($pcdem) {
