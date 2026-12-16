@@ -56,7 +56,7 @@ source archive, and includes the unmodified upstream Wx::Demo source.
   but that job ended red because PowerShell propagated the nonzero status
   of the separate exploratory demo test. The QA-only follow-up explicitly
   returns the correct gate status and separately records the unsuccessful
-  probe. Requalification run 49745597119 is the follow-up.
+  probe. Requalification run 49745597119 passed both source and Windows jobs. All seven individually logged native checks exited 0; both CLI applications, NHC, native branding, standalone setup and upgrade checks passed again. The separate upstream Wx::Demo compatibility probe again reported 100 source demos and exit 1 at dependency review. The release gate is green; full Wx::Demo packaging remains explicitly unqualified.
 - Prior 0.005_40 complete release-gate baseline: run 49738313193.
 
 Detailed checkpoints: qa/acceptance-039.md, qa/acceptance-040.md,
