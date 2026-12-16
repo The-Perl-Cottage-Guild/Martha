@@ -94,6 +94,7 @@ ISS
     {
         no warnings 'redefine';
         local *MyFrame::_message_box = sub {
+            return Wx::wxNO() if $_[1] eq 'Choose Installer Script'; # explicitly compile custom text
             return Wx::wxYES() if $_[1] eq 'Custom installer script' || $_[1] eq 'Review Installer Changes';
             die "Unexpected compiler dialog: $_[0]";
         };

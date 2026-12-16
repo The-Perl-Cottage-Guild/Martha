@@ -79,3 +79,49 @@ sub qualify_application {
 }
 qualify_application('Hello-Desktop','hello-desktop');
 qualify_application('Field-Notes','field-notes');
+
+# The installed Wx::Demo launcher exposed a real PAR omission even when Perl's
+# runtime probe finds UNIVERSAL.pm. Exercise the actual shared packing path.
+sub qualify_universal {
+    my $perl = abs_path($^X);
+    die "Could not install actual UNIVERSAL::require prerequisite" if
+        run_process($root, 300, $perl, '-S', 'cpanm', 'UNIVERSAL::require');
+    my $project_dir = File::Spec->catdir($root,'UNIVERSAL runtime project');
+    my $clean = File::Spec->catdir($root,'UNIVERSAL clean launch');
+    make_path($project_dir, $clean);
+    my $source = File::Spec->catfile($project_dir,'universal-runtime.pl');
+    App::Martha::FileOps::write_bytes($source, <<'APP', '');
+use strict;
+use warnings;
+use Wx;
+use UNIVERSAL::require;
+die "UNIVERSAL.pm not loaded" unless $INC{'UNIVERSAL.pm'};
+open my $out, '>', 'universal-verified.txt' or die $!;
+print {$out} "UNIVERSAL loaded\n";
+close $out or die $!;
+APP
+    die 'UNIVERSAL source smoke failed' if run_process($project_dir,60,$perl,$source);
+    my $icon = abs_path(File::Spec->catfile($FindBin::Bin,'..','share','martha-rose.ico'));
+    die 'UNIVERSAL CLI build with application icon failed' if run_process($root,600,$perl,$martha,'build',
+        $project_dir,'--target','exe','--icon',$icon,'--verbose');
+    my $project = File::Spec->catfile($project_dir,'universal-runtime.wxp');
+    my $data = App::Martha::ProjectFormat::parse(App::Martha::FileOps::read_bytes($project));
+    my $state = App::Martha::Profiles::decode_project_paths($data,$project);
+    my $recipe = App::Martha::FileOps::read_bytes($state->{makefile_saved_path});
+    die 'Automatic UNIVERSAL inclusion not present in the generated recipe'
+        unless $recipe =~ /-M\s+"?UNIVERSAL"?(?:\s|$)/;
+    die 'The selected application icon was not applied' unless $recipe =~ /ExeIcon::apply/;
+    my $exe = File::Spec->catfile($project_dir,'dist','universal-runtime.exe');
+    my $copy = File::Spec->catfile($clean,'universal-runtime.exe');
+    copy($exe,$copy) or die $!;
+    {
+        local $ENV{PATH}="$ENV{SystemRoot}\\System32;$ENV{SystemRoot}";
+        local @ENV{qw(PERL5LIB PERLLIB PERL5OPT PERL_LOCAL_LIB_ROOT)};
+        delete @ENV{qw(PERL5LIB PERLLIB PERL5OPT PERL_LOCAL_LIB_ROOT)};
+        die 'Packaged UNIVERSAL runtime failed' if run_process($clean,90,$copy);
+    }
+    die 'Packaged app did not reach the runtime marker' unless
+        App::Martha::FileOps::read_bytes(File::Spec->catfile($clean,'universal-verified.txt')) =~ /UNIVERSAL loaded/;
+    print "Observed UNIVERSAL inclusion: native CLI build and standalone runtime passed.\n";
+}
+qualify_universal();

@@ -571,6 +571,7 @@ $frame->{iss_app_publisher}->SetValue('Installer Override');
 $frame->generate_iss_preview(undef);
 like($frame->_iss_preview_text, qr/^#define MyAppPublisher "Installer Override"$/m, 'generated script contains project publisher');
 my $appid = $frame->{iss_appid}->GetValue;
+my $before_refused = $frame->_iss_preview_text;
 ok(length $appid, 'preview assigns an installer ID');
 $frame->{iss_app_version}->SetValue('1.1.0');
 {
@@ -582,7 +583,8 @@ $frame->{iss_app_version}->SetValue('1.1.0');
     };
     $frame->compile_iss_file(undef);
     like($warned, qr/Build the current EXE/, 'managed installer compilation requires a verified EXE');
-    like($frame->_iss_preview_text, qr/^#define MyAppVersion "1[.]1[.]0"$/m, 'managed preview regenerates for the current version');
+    like($frame->_generated_iss_text, qr/^#define MyAppVersion "1[.]1[.]0"$/m, 'managed candidate regenerates for the current version');
+    is($frame->_iss_preview_text, $before_refused, 'refused build keeps existing preview until a save is approved');
 }
 $frame->generate_iss_preview(undef);
 is($frame->{iss_appid}->GetValue, $appid, 'version bump keeps installer identity');

@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory=$true)][string]$Setup,
     [string]$Tarball,
     [switch]$Pdl,
-    [string]$ExpectedVersion = "0.005_41"
+    [string]$ExpectedVersion = "0.005_42"
 )
 $ErrorActionPreference = 'Stop'
 $env:MARTHA_TEST_VERSION = $ExpectedVersion
@@ -113,6 +113,7 @@ set "MARTHA=%MARTHA_TEST_ROOT%\perl\site\bin\martha"
 "%PERL%" -c "%MARTHA%" || exit /b 1
 "%PERL%" "%MARTHA%" --signing-helper > "%MARTHA_TEST_DIR%\signing-helper.txt" || exit /b 1
 "%PERL%" "%MARTHA_CHECKOUT%\qa\publisher-check.pl" "%MARTHA%" || exit /b 1
+"%PERL%" "%MARTHA_CHECKOUT%\qa\installer-overwrite-check.pl" "%MARTHA%" || exit /b 1
 "%PERL%" "%MARTHA_CHECKOUT%\qa\optional-tools-check.pl" "%MARTHA%" "%MARTHA_TEST_DIR%" || exit /b 1
 "%PERL%" -MPAR::Packer -MApp::PP::Autolink -MWx::Perl::Packager -e "exit 0" || exit /b 1
 "%PERL%" "%MARTHA_CHECKOUT%\qa\source-import-check.pl" "%MARTHA%" || exit /b 1

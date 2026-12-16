@@ -58,7 +58,8 @@ my $main_loop = \&Wx::App::MainLoop;
             die 'Shortcut path not installed' unless $text =~ /IconFilename: "\{app\}\\branding\\start_icon\.ico"/ &&
                 $text =~ /IconFilename: "\{app\}\\branding\\desktop_icon\.ico"/;
             die 'Unsafe default upgrade' unless $text =~ /^CloseApplications=yes$/m && $text !~ /taskkill/i;
-            die 'Cannot save .iss' unless $window->_save_iss_to_path($iss);
+            $window->{_iss_saved_path} = $iss;
+            die 'Cannot save .iss' unless $window->_save_reviewed_iss($text, 1);
             print "Old project opened, branding choices saved and reloaded, installer preview verified.\n";
             $window->{art_setup_icon}->ChangeValue('');
             $window->{art_start_icon}->ChangeValue('');

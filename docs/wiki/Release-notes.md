@@ -1,5 +1,14 @@
 # Martha release notes
 
+## 0.005_42
+
+- Match generated Makefile overwrite policy for installer scripts, with a
+  separate persistent preference and safe handling of external/custom edits.
+- Apply current project settings during save and compile.
+- Regenerate old Makefiles inside Build EXE or Package App rather than requiring a separate manual Generate step.
+- Set up verified application-icon tooling on demand, no restart required.
+- Include UNIVERSAL when dependency discovery establishes it is required.
+
 ## 0.005_41
 
 - Missing EXEs invalidate build state without generating Perl hash warnings.

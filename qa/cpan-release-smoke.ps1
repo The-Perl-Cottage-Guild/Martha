@@ -133,6 +133,7 @@ set "FAILED=0"
 call :check source-import-check.pl --folder-only
 call :check stop-dependency-build.pl "%MARTHA_TEST_DIR%" --selection-only
 call :check publisher-check.pl
+call :check installer-overwrite-check.pl
 call :check profile-check.pl "%MARTHA_ALT_PERL%"
 call :check source-import-check.pl
 call :check export-handoff-check.pl "%MARTHA_CHECKOUT%\share\export-example"

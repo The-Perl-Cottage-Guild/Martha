@@ -37,14 +37,4 @@ sub recipe_policy {
     return 'overwrite' if $always && length($owned // '') && $disk eq $owned;
     return 'review';
 }
-# ISS has two editable representations and a last saved disk fingerprint.
-sub preview_policy {
-    my ($preview, $disk, $base, $saved) = @_;
-    my $manual_preview = length($preview // '') && $preview ne ($base // '');
-    my $manual_disk = length($disk // '') && $disk ne ($saved // '') && $disk ne ($preview // '');
-    return 'conflict' if $manual_preview && $manual_disk;
-    return 'disk' if $manual_disk;
-    return 'preview' if $manual_preview;
-    return 'managed';
-}
 1;

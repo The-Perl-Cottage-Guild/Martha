@@ -1,5 +1,20 @@
 Revision history for App-Martha
 
+0.005_42  2026-12-16
+    - Automatically include UNIVERSAL in PAR when the dependency probe
+      establishes a direct or observed UNIVERSAL::require dependency.
+    - Regenerate installer scripts from current project settings; reuse
+      identical bytes and review changed files with Overwrite, Save As,
+      or Cancel. Remember consent independently of generated Makefiles.
+    - Preserve custom previews and external script edits until explicitly
+      authorized, and keep the intentional custom compilation path.
+    - Generate and review older or edited Makefiles within Build EXE and
+      Package App, rather than requiring a separate generation action.
+    - Offer a checksum-verified rcedit download on first application icon
+      build, cache it, and continue without a restart.
+    - Exercise the same GUI save handlers and actual native packaged runtime
+      in acceptance tests.
+
 0.005_41  2026-12-16
     - Keep missing or unreadable executable header probes in scalar context;
       no hash-construction warnings while validating a missing artifact.

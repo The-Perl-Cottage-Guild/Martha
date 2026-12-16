@@ -1009,7 +1009,7 @@
                                                                         <events>
                                                                             <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                         </events>
-                                                                        <label>Save .iss…</label>
+                                                                        <label>Save .iss</label>
                                                                     </object>
                                                                 </object>
                                                                 <object class="sizeritem">

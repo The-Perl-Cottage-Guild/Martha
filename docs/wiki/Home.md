@@ -9,7 +9,7 @@ can be registered as named environments. PGDEM remains optional.
 
 Open the intended Strawberry Perl shell and run:
 
-    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_41/releases/App-Martha-0.005_41.tar.gz
+    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_42/releases/App-Martha-0.005_42.tar.gz
     martha
 
 The test archive installs the PAR tools automatically. Install [Inno Setup](https://jrsoftware.org/isdl.php)
@@ -142,7 +142,7 @@ from the source checkout on other platforms; it does not resolve dependencies.
 Optional `--icon`, `--welcome-image`, and `--header-image` accept selected
 artwork. PNG/JPEG inputs can become multi-size ICOs (fit with transparency),
 and JPEG wizard artwork becomes PNG. The original remains unchanged. The
-application EXE icon still needs `MARTHA_RCEDIT`; PNG wizard images require
+application EXE icon uses a verified first-use rcedit download; PNG wizard images require
 Inno Setup 6.5.2+. Omit these switches to use normal defaults. Missing modules,
 custom recipes or conflicting files require review in the GUI. Use
 `--force-module Module::Name` for known dynamic loads; it is repeatable.
@@ -151,6 +151,20 @@ The [extended applications](https://github.com/The-Perl-Cottage-Guild/Martha/tre
 and [acceptance notes](https://github.com/The-Perl-Cottage-Guild/Martha/blob/master/qa/acceptance-039.md)
 describe the native CI path, sample applications and remaining qualification.
 The examples archive is separate from the CPAN distribution.
+
+## Development release 0.005_42
+
+Installer scripts use current project settings and the Makefile-style
+overwrite review. New files save to the project installer folder; identical
+files are reused. The independent always-overwrite preference is off by
+default and never silently replaces external edits. Explicitly choose
+Custom Script on the Installer tab to build a custom preview. The selected
+launch and branding options are applied when generating the managed script.
+Package App regenerates older Makefiles and applies current branding without a separate
+Generate or Update Preview step. The first application-icon build offers a verified
+rcedit download and continues without restarting.
+The packer also explicitly includes UNIVERSAL when established by the
+dependency probe. See qa/acceptance-post-041.md for qualification limits.
 
 ## Development release 0.005_41
 

@@ -98,6 +98,11 @@ my $ok = eval {
             ++$overwrite_count;
             return Wx::wxYES(); # Confirm only this managed change; never remember it.
         }
+        if ($title eq 'Review Installer Changes' && $message =~ /installer script differs/) {
+            die 'Installer overwrite prompt lacks its independent preference' unless ref($_[6]) eq 'SCALAR' &&
+                $_[7] eq 'Always overwrite generated installer scripts';
+            return Wx::wxYES();
+        }
         die "Unexpected dialog ($title): $message";
     };
     local *Wx::FileDialog::ShowModal = sub {

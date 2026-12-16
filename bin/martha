@@ -509,7 +509,7 @@ sub new {
     $self->{iss_btn_generate} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Update Preview");
     $self->{iss_btn_row}->Add($self->{iss_btn_generate}, 0, wxEXPAND, 0);
 
-    $self->{iss_btn_save} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Save .iss\N{U+2026}");
+    $self->{iss_btn_save} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Save .iss");
     $self->{iss_btn_row}->Add($self->{iss_btn_save}, 0, wxEXPAND|wxLEFT, 6);
 
     $self->{button_6} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Load .iss");
@@ -932,7 +932,7 @@ sub _rose_window {
 }
 
 sub _message_box {
-    my ($message, $title, $style, $parent, $yes, $no, $remember) = @_;
+    my ($message, $title, $style, $parent, $yes, $no, $remember, $remember_label) = @_;
     my $frame = $parent;
     $frame = $frame->GetParent while $frame && !$frame->isa('MyFrame');
     if ($frame && $frame->{_batch_build}) {
@@ -948,7 +948,7 @@ sub _message_box {
     $layout->Add($label, 0, wxALL | wxEXPAND, 14);
     my $checkbox;
     if ($remember) {
-        $checkbox = Wx::CheckBox->new($dialog, wxID_ANY, 'Always overwrite generated Makefiles');
+        $checkbox = Wx::CheckBox->new($dialog, wxID_ANY, $remember_label // 'Always overwrite generated Makefiles');
         $checkbox->SetValue(0);
         $layout->Add($checkbox, 0, wxLEFT | wxRIGHT | wxBOTTOM, 14);
     }
@@ -1373,7 +1373,7 @@ sub _start_package_operation {
                 $self, 'Build EXE Only', 'Cancel') == wxYES;
             $endpoint = 'exe';
         } else {
-            return unless $self->_prepare_iss_preview(0, 1);
+            return unless defined $self->_generated_iss_text;
         }
     }
     my $state = $self->_operation_state;
@@ -2039,10 +2039,11 @@ sub _build_project_exe {
     my $generation_key = $self->_makefile_inputs;
     if (!$self->{_pending_makefile} && -f ($self->{_makefile_saved_path} // '')
         && ($self->{_generated_recipe_hash} // '') ne _output_digest($self->{_makefile_saved_path})) {
-        return $self->run_makefile_file() unless $self->{_package_operation};
-        _message_box('A custom Makefile is selected. Review or explicitly generate a managed Makefile before Package App.',
-            'Package App', wxOK | wxICON_INFORMATION, $self);
-        return;
+        # A normal build always uses current settings. Scan and let the
+        # existing overwrite dialog review the exact saved file, even for
+        # an older project missing its generated-recipe fingerprint.
+        $self->_append_io("[build] Generating a current Makefile; existing bytes will be reviewed before saving.\n");
+        return $self->_scan_project('build');
     }
     if ($self->{_pending_makefile} && ($self->{_pending_recipe_key} // '') ne $generation_key) {
         $self->{_pending_makefile} = '';
@@ -2612,6 +2613,11 @@ sub _native_build_paths {
     }
     my $icon = $self->_branding_effective_asset('app_icon');
     push @paths, $icon if length($icon // '');
+    if ($text =~ /ExeIcon::apply\(\@ARGV\)"\s+"\$\(STAGED\)"\s+"[^"]+"\s+"([^"]+)"/) {
+        my $editor = $1;
+        $editor =~ s/\$\$/\$/g;
+        push @paths, $editor;
+    }
     my %seen;
     return sort grep { !$seen{_packaging_path_key($_)}++ } @paths;
 }
@@ -3739,7 +3745,9 @@ sub _set_preview_text {
 
 sub _iss_preview_text {
     my ($self) = @_;
-    return $self->{iss_preview}->GetValue // '';
+    my $text = $self->{iss_preview}->GetValue // '';
+    $text =~ s/\r\n/\n/g; # wxTextCtrl uses platform line endings; disk fingerprints remain exact.
+    return $text;
 }
 
 sub _review_write_destination {
@@ -3779,57 +3787,113 @@ sub _read_text_file {
     return $text // '';
 }
 
-sub _save_iss_to_path {
-    my ($self, $path, $expected) = @_;
-    my $text = $self->_iss_preview_text();
-    return 0 if !$text;
-    return 0 if !_trim($path);
-
-    if ($self->_write_text_file($path, $text, 0, $expected)) {
-        $self->{_iss_saved_path} = $path;
-        $self->{_iss_disk_hash} = _output_digest($path);
-        $self->{_iss_managed_disk_hash} = ($self->{_generated_iss_hash} // '') eq $self->{_iss_disk_hash}
-            ? $self->{_iss_disk_hash} : '';
-        return 1;
-    }
-
-    return 0;
+# Generated installer scripts use the same byte-ownership policy as Makefiles.
+# Never grant automatic overwrite of an externally edited or unowned file.
+sub _default_iss_path {
+    my ($self) = @_;
+    return $self->{_iss_saved_path} if length($self->{_iss_saved_path} // '');
+    my $dir = $self->{_installer_dir} || $self->_project_root_path;
+    return '' unless length($dir // '');
+    my $name = ($self->{_build_mode} // '') eq 'console' ? 'installer-console.iss' : 'installer.iss';
+    return File::Spec->catfile($dir, $name);
 }
 
-sub _ensure_iss_path_for_save {
-    my ($self) = @_;
-
-    my $path = _trim($self->{_iss_saved_path});
-    return $path if $path;
-
-    my $default_dir  = $self->{_installer_dir} || $self->{_proj_root} || '';
-    my $default_name = ($self->{_build_mode} // '') eq 'console' ? 'installer-console.iss' : 'installer.iss';
-    if ($self->{_batch_build}) {
-        require File::Path;
-        File::Path::make_path($default_dir) unless -d $default_dir;
-        return File::Spec->catfile($default_dir,$default_name);
-    }
-
-    my $dlg = _rose_window(Wx::FileDialog->new(
-        $self,
-        "Save Inno Setup Script",
-        $default_dir,
-        $default_name,
-        "Inno Setup Script (*.iss)|*.iss|All files (*.*)|*.*",
-        Wx::wxFD_SAVE()
-    ));
-
-    my $chosen = '';
-    if ($dlg->ShowModal == Wx::wxID_OK()) {
-        $chosen = $dlg->GetPath;
-    }
+sub _choose_iss_save_as {
+    my ($self, $path) = @_;
+    my $dlg = _rose_window(Wx::FileDialog->new($self, 'Save Inno Setup Script As',
+        File::Basename::dirname($path), File::Basename::basename($path),
+        'Inno Setup Script (*.iss)|*.iss|All files (*.*)|*.*', Wx::wxFD_SAVE()));
+    my $chosen = $dlg->ShowModal == Wx::wxID_OK() ? $dlg->GetPath : '';
     $dlg->Destroy;
+    return $chosen;
+}
 
-    if ($chosen) {
-        return $chosen;
+sub _iss_preview_is_custom {
+    my ($self, $generated) = @_;
+    my $old = $self->_iss_preview_text;
+    return length($old) && App::Martha::InputKeys::bytes_hash($old) ne ($self->{_generated_iss_hash} // '')
+        && (!defined($generated) || $old ne $generated);
+}
+
+sub _save_reviewed_iss {
+    my ($self, $text, $managed, $replace_preview) = @_;
+    my $path = $self->_default_iss_path;
+    return unless length($path // '');
+    require App::Martha::FileOps;
+    my $expected = eval { App::Martha::FileOps::fingerprint($path) };
+    if (!defined $expected) {
+        _message_box($@, 'Save .iss', wxOK | wxICON_ERROR, $self);
+        return;
     }
-
-    return '';
+    my $hash = App::Martha::InputKeys::bytes_hash($text);
+    my $owned = $managed && _packaging_path_key($path) eq _packaging_path_key($self->{_iss_saved_path})
+        && length($expected) && $expected eq ($self->{_iss_managed_disk_hash} // '');
+    # An unsaved custom preview is distinct from the file being overwritten.
+    my $old = $self->_iss_preview_text;
+    my $lose_preview = $managed && !$replace_preview && $self->_iss_preview_is_custom($text)
+        && App::Martha::InputKeys::bytes_hash($old) ne $expected;
+    my $config = _preferences_config();
+    my $always = $owned && !$lose_preview && ($self->{_batch_build}
+        || $config->Read('AlwaysOverwriteInstallerScripts', '0') eq '1');
+    my $policy = App::Martha::InputKeys::recipe_policy($expected, $hash,
+        $owned ? $expected : '', $always);
+    my $remember = 0;
+    if ($policy eq 'review' || $lose_preview) {
+        my $message = length($expected) && $expected ne $hash
+            ? "The installer script differs from the one to be saved.\n$path"
+            : "The preview has unsaved custom changes.";
+        $message .= "\n\nThe saved script may contain manual edits." if length($expected) && !$owned && $expected ne $hash;
+        $message .= "\n\nThe edited preview will also be replaced." if $lose_preview;
+        my $choice = _message_box($message, 'Review Installer Changes',
+            wxYES_NO | ($lose_preview ? 0 : wxCANCEL) | wxNO_DEFAULT | wxICON_QUESTION, $self,
+            'Overwrite', $lose_preview ? 'Cancel' : 'Save As',
+            $managed && !$lose_preview ? \$remember : undef,
+            'Always overwrite generated installer scripts');
+        return unless $choice == wxYES || $choice == wxNO;
+        if ($choice == wxNO) {
+            # Save As preserves the old disk file. An unsaved custom preview
+            # is not discarded without a separate explicit confirmation.
+            return if $lose_preview;
+            my $chosen = $self->_choose_iss_save_as($path);
+            return unless length($chosen);
+            return if _packaging_path_key($chosen) eq _packaging_path_key($path);
+            $path = $chosen;
+            $expected = $self->_review_write_destination($path, 'Save .iss', $text);
+            return unless defined $expected;
+            $remember = 0;
+        }
+    } elsif ($policy eq 'overwrite') {
+        $self->_diagnostic('Overwrite generated installer script by preference', path => $path);
+    }
+    my $ok = eval {
+        require File::Path;
+        my $dir = File::Basename::dirname($path);
+        File::Path::make_path($dir) unless -d $dir;
+        if ($expected ne $hash) {
+            App::Martha::FileOps::write_bytes($path, $text, $expected);
+        }
+        die "The saved installer script no longer matches the reviewed text.\n"
+            unless App::Martha::FileOps::fingerprint($path) eq $hash;
+        1;
+    };
+    unless ($ok) {
+        _message_box($@, 'Save .iss', wxOK | wxICON_ERROR, $self);
+        return;
+    }
+    $self->_set_preview_text($text);
+    $self->{_iss_saved_path} = $path;
+    $self->{_iss_disk_hash} = $hash;
+    $self->{_iss_managed_disk_hash} = $managed ? $hash : '';
+    $self->{_generated_iss_hash} = $managed ? $hash : '';
+    $self->{_review_installer_preview} = 0 if $managed;
+    if ($remember) {
+        $config->Write('AlwaysOverwriteInstallerScripts', '1');
+        _message_box('Could not save the overwrite preference.', 'Preferences', wxOK | wxICON_ERROR, $self)
+            unless $config->Flush;
+    }
+    $self->_append_io($expected eq $hash ? "[iss] Already current: $path\n" : "[iss] Saved: $path\n");
+    $self->_refresh_packaging_dashboard;
+    return $path;
 }
 
 sub _resolve_path_from_base {
@@ -6569,7 +6633,7 @@ sub _save_generated_makefile {
         my $choice = _message_box(
             "The generated Makefile differs from the saved file.\n$suggested\n\n$difference",
             'Review Makefile Changes', wxYES_NO | wxCANCEL | wxNO_DEFAULT | wxICON_QUESTION,
-            $self, 'Overwrite', 'Save As', $owned ? \$remember : undef);
+            $self, 'Overwrite', 'Save As', \$remember);
         return unless $choice == wxYES || $choice == wxNO;
         if ($choice == wxYES) {
             my $saved = $self->_accept_generated_makefile($suggested, $expected);
@@ -7075,16 +7139,23 @@ sub _scan_project {
     my $app_icon = $self->_branding_asset('app_icon');
     my $icon_command = '';
     if ($app_icon && !$find_only) {
+        return $fail->('Select an existing application .ico file.', 'Application icon') unless $app_icon =~ /\.ico\z/i && -f $app_icon;
+        my $editor = eval { $self->_ensure_icon_editor };
+        return $fail->("$@", 'Application icon') if $@;
+        unless ($editor) {
+            $self->_append_io("[build] Application icon tool download declined; build cancelled.\n");
+            return;
+        }
         my $command = eval {
-            die "Select an existing application .ico file.\n" unless $app_icon =~ /\.ico\z/i && -f $app_icon;
-            die "Set MARTHA_RCEDIT to the full path to rcedit-x64.exe and reopen Martha.\n"
-                unless -f ($ENV{MARTHA_RCEDIT} // '');
+            $self->_diagnostic('Application icon tool selected', path => $editor,
+                sha256 => _output_digest($editor));
             my $perl = _pcdem_arg($^X);
             my $icon = _pcdem_arg($app_icon);
-            s/\$/\$\$/g for ($perl, $icon);
+            my $tool = _pcdem_arg($editor);
+            s/\$/\$\$/g for ($perl, $icon, $tool);
             $perl . ' -MApp::Martha::ExeIcon -e '
-                . '"App::Martha::ExeIcon::apply(@ARGV, $$ENV{MARTHA_RCEDIT})" '
-                . '"$(STAGED)" ' . $icon;
+                . '"App::Martha::ExeIcon::apply(@ARGV)" '
+                . '"$(STAGED)" ' . $icon . ' ' . $tool;
         };
         if ($@) {
             return $fail->("$@", 'Application icon');
@@ -7506,60 +7577,41 @@ sub _installer_art_keys {
         qw(app_icon setup_icon start_icon desktop_icon welcome header)];
 }
 
-sub _prepare_iss_preview {
-    my ($self, $explicit, $dashboard) = @_;
-    my $text = $self->_iss_preview_text;
-    my $path = $self->{_iss_saved_path} // '';
-    my $disk = _output_digest($path);
-    my $preview = length($text) ? App::Martha::InputKeys::bytes_hash($text) : '';
-    # Migrate previously saved identical managed preview without claiming unrelated disk edits.
-    if ($disk && $disk eq $preview && $preview eq ($self->{_generated_iss_hash} // '')) {
-        $self->{_iss_disk_hash} = $disk;
-        $self->{_iss_managed_disk_hash} = $disk;
-    }
-    my $policy = App::Martha::InputKeys::preview_policy($preview, $disk,
-        $self->{_generated_iss_hash}, $self->{_iss_disk_hash});
-    if ($policy eq 'conflict') {
-        if (!$dashboard && !$explicit && $self->{_saving_iss_as}) {
-            return 1; # Save As must use a different destination, enforced below.
-        }
-        _message_box("Both the preview and the saved script have edits. Neither has been overwritten.\n$path\nSave a separate copy of the preview or reload the saved script before continuing.",
-            'Review Installer Changes', wxOK | wxICON_WARNING, $self);
-        return;
-    }
-    if ($policy eq 'disk') {
-        return unless _message_box("The saved script was edited outside Martha. Load that version?\n$path",
-            'Review Installer Changes', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self, 'Load Saved Script', 'Cancel') == wxYES;
-        my $saved = $self->_read_text_file($path);
-        return unless length($saved) && App::Martha::InputKeys::bytes_hash($saved) eq $disk;
-        $self->_set_preview_text($saved);
-        delete $self->{_generated_iss_hash};
-        $self->{_iss_disk_hash} = $disk;
-        delete $self->{_iss_managed_disk_hash};
-        $self->_load_iss_into_form($saved, $path);
-        $policy = 'preview';
-    }
-    if ($policy eq 'preview') {
-        if (!$explicit) {
-            if ($dashboard) {
-                _message_box('A custom installer preview is selected. Review it on Inno Setup or explicitly regenerate it before packaging.',
-                    'Build Installer', wxOK | wxICON_INFORMATION, $self);
-                return;
-            }
-            return 1; # direct compile/save retains the custom text
-        }
-        return unless _message_box('Replace the edited preview with a generated script? The saved file will not be changed now.',
-            'Update Preview', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self, 'Regenerate', 'Cancel') == wxYES;
-    }
-    return $self->_render_iss_preview;
-}
-
 sub generate_iss_preview {
     my ($self, $event) = @_;
-    return $self->_prepare_iss_preview(1, 0);
+    my $text = $self->_generated_iss_text;
+    return unless defined $text;
+    if ($self->_iss_preview_is_custom($text)) {
+        return unless _message_box('Replace the custom preview with the current project settings? The saved script will not change.',
+            'Update Preview', wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, $self,
+            'Regenerate', 'Cancel') == wxYES;
+    }
+    $self->_set_preview_text($text);
+    $self->{_generated_iss_hash} = App::Martha::InputKeys::bytes_hash($text);
+    $self->{_review_installer_preview} = 0;
+    $self->_append_io("[iss] Preview generated.\n");
+    $self->_refresh_packaging_dashboard;
+    return 1;
 }
 
-sub _render_iss_preview {
+# Custom scripts remain usable by deliberate choice on the Installer tab.
+# The dashboard/CLI always use the current project settings.
+sub _installer_candidate_text {
+    my ($self, $dashboard) = @_;
+    my $text = $self->_generated_iss_text;
+    return unless defined $text;
+    if (!$dashboard && $self->_iss_preview_is_custom($text)) {
+        my $choice = _message_box('The preview contains custom script text. Use the current project settings, or use the custom script as written?',
+            'Choose Installer Script', wxYES_NO | wxCANCEL | wxICON_QUESTION, $self,
+            'Project Settings', 'Custom Script');
+        return unless $choice == wxYES || $choice == wxNO;
+        return ($self->_iss_preview_text, 0) if $choice == wxNO;
+        return ($text, 1, 1); # explicit consent to replace the custom preview
+    }
+    return ($text, 1);
+}
+
+sub _generated_iss_text {
     my ($self) = @_;
     $self->_diagnostic('Generate installer script requested', environment => $self->_active_environment_key);
     my $script = _trim($self->{perl_script_path}->GetValue);
@@ -7751,84 +7803,19 @@ ISS3
     $iss .= $run_block  if $run_block;
     $iss .= "\n";
 
-    $self->{_review_installer_preview} = 0;
-    $self->_set_preview_text($iss);
-    require Digest::SHA;
-    $self->{_generated_iss_hash} = App::Martha::InputKeys::bytes_hash($iss);
     $self->_diagnostic('Installer branding resolved', assets => $self->_installer_art_keys,
-        script_sha256 => $self->{_generated_iss_hash});
-    $self->{_q}->enqueue("[iss] Preview generated.\n");
-    $self->_refresh_packaging_dashboard;
-    return 1;
+        script_sha256 => App::Martha::InputKeys::bytes_hash($iss));
+    return $iss;
 }
 
 sub save_iss_file {
     my ($self, $event) = @_;
     # wxGlade: MyFrame::save_iss_file <event_handler>
     # end wxGlade
-
-    my $cur = $self->{notebook_1}->GetSelection;
-    if (!defined($cur) || $cur != TAB_INNO) {
-        $self->_append_io("[iss] Not saving (ISS tab not active).\n");
-        return;
-    }
-
-    my $script = _trim($self->{perl_script_path}->GetValue);
-    if (!$script) {
-        $self->_append_io("[iss] Not saving (no script selected).\n");
-        return;
-    }
-
-    local $self->{_saving_iss_as} = 1;
-    return unless $self->_prepare_iss_preview(0, 0);
-    my $text = $self->{iss_preview}->GetValue // '';
-    if (!$text) {
-        _message_box("Nothing to save (preview is empty).", "Save .iss", wxOK|wxICON_INFORMATION, $self);
-        return;
-    }
-
-    my $default_dir  = $self->{_iss_saved_path}
-        ? File::Basename::dirname($self->{_iss_saved_path})
-        : ($self->{_installer_dir} || '');
-    my $default_name = $self->{_iss_saved_path}
-        ? File::Basename::basename($self->{_iss_saved_path})
-        : 'installer.iss';
-
-    my $dlg = _rose_window(Wx::FileDialog->new(
-        $self,
-        "Save Inno Setup Script",
-        $default_dir,
-        $default_name,
-        "Inno Setup Script (*.iss)|*.iss|All files (*.*)|*.*",
-        Wx::wxFD_SAVE()
-    ));
-
-    if ($dlg->ShowModal == Wx::wxID_OK()) {
-        my $path = $dlg->GetPath;
-
-        my $old = $self->{_iss_saved_path} // '';
-        my $policy = App::Martha::InputKeys::preview_policy(App::Martha::InputKeys::bytes_hash($text),
-            _output_digest($old), $self->{_generated_iss_hash}, $self->{_iss_disk_hash});
-        if ($policy eq 'conflict' && _packaging_path_key($old) eq _packaging_path_key($path)) {
-            _message_box('Save the edited preview under a different filename to preserve the external edits.',
-                'Save .iss', wxOK | wxICON_WARNING, $self);
-            $dlg->Destroy; return;
-        }
-        my $expected = $self->_review_write_destination($path, 'Save .iss', $text);
-        if (!defined($expected)) { $dlg->Destroy; return; }
-        if ($self->_write_text_file($path, $text, 0, $expected)) {
-            $self->{_iss_saved_path} = $path;
-            $self->{_iss_disk_hash} = _output_digest($path);
-            $self->{_iss_managed_disk_hash} = ($self->{_generated_iss_hash} // '') eq $self->{_iss_disk_hash}
-                ? $self->{_iss_disk_hash} : '';
-            _message_box("Saved:\n$path", "Save .iss", wxOK|wxICON_INFORMATION, $self);
-            $self->_append_io("[iss] Saved: $path\n");
-        } else {
-            _message_box("Failed to save:\n$path\n\n" . ($self->{_file_write_error} // $!), "Save .iss", wxOK|wxICON_ERROR, $self);
-        }
-    }
-
-    $dlg->Destroy;
+    return unless $self->{notebook_1}->GetSelection == TAB_INNO;
+    my ($text, $managed, $replace_preview) = $self->_installer_candidate_text(0);
+    return unless defined $text;
+    return $self->_save_reviewed_iss($text, $managed, $replace_preview);
 }
 
 sub compile_iss_file {
@@ -7856,26 +7843,9 @@ sub compile_iss_file {
             wxOK | wxICON_INFORMATION, $self);
         return;
     }
-    # Regenerate clean managed scripts from current form inputs, regardless of tab.
-    # Never silently replace external or custom edits.
-    return unless $self->_prepare_iss_preview(0, $dashboard);
-    my $text = $self->_iss_preview_text();
-    if (!$text) {
-        _message_box(
-            "Nothing to compile. The .iss preview is empty.",
-            "Compile .iss",
-            wxOK | wxICON_INFORMATION,
-            $self
-        );
-        return;
-    }
-
+    my ($text, $managed, $replace_preview) = $self->_installer_candidate_text($dashboard);
+    return unless defined $text;
     require Digest::SHA;
-    my $managed = ($self->{_generated_iss_hash} // '') eq App::Martha::InputKeys::bytes_hash($text);
-    if (!$managed && $dashboard) {
-        _message_box('Generate or review the current installer script on Inno Setup before packaging.', 'Build Installer', wxOK | wxICON_INFORMATION, $self);
-        return;
-    }
     if ($managed) {
         unless ($self->_has_current_build) {
             _message_box('Build the current EXE before compiling the generated installer.', 'Build Installer',
@@ -7934,38 +7904,10 @@ sub compile_iss_file {
         return;
     }
 
-    my $iss_path = $self->_ensure_iss_path_for_save();
-    if (!$iss_path) {
-        $self->_append_io("[iss] Compile cancelled (no .iss save path selected).\n");
-        return;
-    }
-
+    my $iss_path = $self->_save_reviewed_iss($text, $managed, $replace_preview);
+    return unless $iss_path;
     require App::Martha::FileOps;
-    my $expected_script = eval { App::Martha::FileOps::fingerprint($iss_path) };
-    if (!defined $expected_script) { _message_box($@, 'Compile .iss', wxOK | wxICON_ERROR, $self); return; }
-    my $raw_disk = -f $iss_path ? $self->_read_text_file($iss_path) : '';
-    if (length($expected_script) && Digest::SHA::sha256_hex($raw_disk) ne $expected_script) {
-        _message_box('The installer script changed or could not be read. Review it again.', 'Compile .iss', wxOK | wxICON_ERROR, $self);
-        return;
-    }
-    my $disk = $expected_script;
-    my $preview = App::Martha::InputKeys::bytes_hash($self->_iss_preview_text());
-    if ($disk ne $preview && -f $iss_path && !($managed && $disk eq ($self->{_iss_managed_disk_hash} // ''))) {
-        return unless _message_box(
-            "The installer preview differs from the saved script. Replace the saved script and compile?\n$iss_path",
-            'Review Installer Changes', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self,
-            'Replace and Compile', 'Cancel') == wxYES;
-    }
-    if ($disk ne $preview && !$self->_save_iss_to_path($iss_path, $expected_script)) {
-        _message_box(
-            "Failed to save the .iss file before compiling.\n\n" . ($self->{_file_write_error} // $!),
-            "Compile .iss",
-            wxOK | wxICON_ERROR,
-            $self
-        );
-        return;
-    }
-
+    my $preview = App::Martha::InputKeys::bytes_hash($text);
     my $current_script = eval { App::Martha::FileOps::read_bytes($iss_path) };
     unless (defined($current_script) && App::Martha::InputKeys::bytes_hash($current_script) eq $preview) {
         _message_box('The saved installer script no longer matches the reviewed preview.', 'Compile .iss', wxOK | wxICON_ERROR, $self);
@@ -8528,6 +8470,31 @@ sub _editor_inventory {
     return { env => $env, versions => \%versions };
 }
 
+sub _ensure_icon_editor {
+    my ($self) = @_;
+    require App::Martha::ExeIcon;
+    my $override = $ENV{MARTHA_RCEDIT} || _preferences_config()->Read('RCEdit', '');
+    if (length $override) {
+        die "Application icon tool override is not an existing executable. Correct it in Config > Preferences or clear MARTHA_RCEDIT.\n"
+            unless -f $override && $override =~ /[.]exe\z/i && File::Spec->file_name_is_absolute($override);
+        return $override;
+    }
+    my $path = App::Martha::ExeIcon::cache_path();
+    return $path if App::Martha::ExeIcon::verified_editor($path);
+    if (!$self->{_batch_build}) {
+        return unless _message_box("To apply your application icon, Martha needs the free rcedit tool. Download the verified copy (about 1.4 MB) from its official GitHub release and continue building?",
+            'Application icon tool', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self,
+            'Download and Continue', 'Cancel') == wxYES;
+    }
+    my $result = $self->_run_dependency_task('Downloading application icon tool',
+        sub {
+            my ($destination) = @_;
+            return { path => App::Martha::ExeIcon::download_editor($destination) };
+        }, $path);
+    die ($result->{error} || "Application icon tool download failed.\n") unless $result->{path};
+    return $result->{path};
+}
+
 sub show_optional_tools {
     my ($self) = @_;
     require App::Martha::Platform;
@@ -8663,7 +8630,8 @@ sub show_preferences {
     my @controls;
     for my $field (['Default projects folder', _default_projects_folder()],
                   ['Inno Setup compiler override (optional)', $config->Read('ISCC', '')],
-                  ['Default installer publisher', $config->Read('Publisher', '')]) {
+                  ['Default installer publisher', $config->Read('Publisher', '')],
+                  ['Application icon tool override (optional)', $config->Read('RCEdit', '')]) {
         $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, $field->[0]), 0, wxALL, 8);
         my $control = Wx::TextCtrl->new($dialog, wxID_ANY, $field->[1], wxDefaultPosition, [460, -1]);
         push @controls, $control;
@@ -8684,16 +8652,24 @@ sub show_preferences {
     my $overwrite = Wx::CheckBox->new($dialog, wxID_ANY, 'Always overwrite generated Makefiles');
     $overwrite->SetValue($config->Read('AlwaysOverwriteMakefiles', '0') eq '1');
     $layout->Add($overwrite, 0, wxALL, 8);
+    my $overwrite_iss = Wx::CheckBox->new($dialog, wxID_ANY, 'Always overwrite generated installer scripts');
+    $overwrite_iss->SetValue($config->Read('AlwaysOverwriteInstallerScripts', '0') eq '1');
+    $layout->Add($overwrite_iss, 0, wxALL, 8);
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit($layout);
     while ($dialog->ShowModal == wxID_OK) {
-        my ($projects, $compiler, $publisher) = map { _trim($_->GetValue) } @controls;
+        my ($projects, $compiler, $publisher, $rcedit) = map { _trim($_->GetValue) } @controls;
         if (!File::Spec->file_name_is_absolute($projects)) {
             _message_box('Enter an absolute projects folder.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
             next;
         }
         if (length($compiler) && !_valid_inno_compiler($compiler)) {
             _message_box('Choose an existing ISCC.exe path.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
+            next;
+        }
+        if (length($rcedit) && (!File::Spec->file_name_is_absolute($rcedit) || !-f $rcedit || $rcedit !~ /[.]exe\z/i)) {
+            _message_box('Choose an existing application icon editor executable, or leave blank for automatic setup.',
+                'Preferences', wxOK | wxICON_ERROR, $dialog);
             next;
         }
         my $selected = $editors[$editor->GetSelection][0];
@@ -8712,7 +8688,9 @@ sub show_preferences {
         $config->Write('ProjectsFolder', $projects);
         $config->Write('ISCC', $compiler);
         $config->Write('Publisher', $publisher);
+        $config->Write('RCEdit', $rcedit);
         $config->Write('AlwaysOverwriteMakefiles', $overwrite->GetValue ? '1' : '0');
+        $config->Write('AlwaysOverwriteInstallerScripts', $overwrite_iss->GetValue ? '1' : '0');
         unless ($config->Flush) {
             _message_box('Martha could not save your preferences.', 'Preferences', wxOK | wxICON_ERROR, $dialog);
             next;
