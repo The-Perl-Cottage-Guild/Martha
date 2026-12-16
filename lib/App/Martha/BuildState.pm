@@ -36,7 +36,7 @@ sub evaluate {
     my %available = (
         source => $source && $env, build => $source && $env,
         exe => $current || $previous || ($source && $env),
-        zip => $current, installer => $current, install => $s->{compiled},
+        zip => $current, installer => $current && (!exists($s->{installer_ready}) || $s->{installer_ready}), install => $s->{compiled},
         package => $source,
     );
     my %valid = (source => $source && $env, build => $current, exe => $current,
@@ -60,6 +60,8 @@ sub evaluate {
         ($state, $label) = ('waiting', 'Select Perl source');
     } elsif (!$env && ($action eq 'source' || $action eq 'build' || $action eq 'exe' && !$current)) {
         ($state, $label) = ('stale', 'Perl unavailable');
+    } elsif ($action eq 'installer' && $current && exists($s->{installer_ready}) && !$s->{installer_ready}) {
+        ($state, $label) = ('waiting', $s->{installer_reason} || 'Review installer settings');
     } elsif (($action eq 'build' || $action eq 'exe') && !$current) {
         ($state, $label) = ($reason eq 'Build required' ? 'waiting' : 'stale', $reason);
         $label = 'Ready to build' if $action eq 'build' && $reason eq 'Build required';

@@ -9,7 +9,7 @@ can be registered as named environments. PGDEM remains optional.
 
 Open the intended Strawberry Perl shell and run:
 
-    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_37/releases/App-Martha-0.005_37.tar.gz
+    perl -S cpanm --verbose https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/test-download-0.005_38/releases/App-Martha-0.005_38.tar.gz
     martha
 
 The test archive installs the PAR tools automatically. Install [Inno Setup](https://jrsoftware.org/isdl.php)
@@ -117,6 +117,26 @@ distinguish files found by the packaging scanner from import links confirmed
 by the selected toolchain. Save the project to preserve the reports. Verbose
 output also includes the free space measured for the temporary and output
 folders. Low-space warnings appear even with verbose output disabled.
+
+## Development release 0.005_38
+
+Package Application remains available at startup. Select a Perl source or open
+or import a project to make more controls available. The Makefile tab requires
+a usable source or existing recipe. A project directory enables Inno Setup and
+Branding before the EXE is built. Disabled tabs remain visible with an
+unavailable label. Missing requirements are explained on the dashboard or
+installer page.
+
+Choose artwork early, preview an existing or inherited icon, and convert an
+image in a writable project folder. The desktop artwork row follows the desktop
+shortcut task checkbox. Blank artwork overrides inherit the application icon;
+legacy desktop icon values of zero are repaired when opened and saved.
+Both Finish-page launch choices default on for new projects and older
+projects without the preference. A deliberate saved choice is retained.
+
+The installer preview and build actions follow the active project and
+artifacts. Changing branding invalidates the relevant build or installer.
+Output remains available during work, while conflicting actions are disabled.
 
 ## Development release 0.005_37
 Existing project files with JSON true/false installer preview flags now reopen

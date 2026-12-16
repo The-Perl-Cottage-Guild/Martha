@@ -1,5 +1,19 @@
 Revision history for App-Martha
 
+0.005_38  2026-12-15
+    - Disable project-only tabs and controls until their prerequisites are
+      present. Allow early branding configuration for an imported folder.
+    - Keep the Makefile and installer controls, toolbar, menus and keyboard
+      shortcuts consistent with project, environment, artifact and busy state.
+    - Distinguish desktop shortcut task flags from icon path overrides.
+      Recover legacy zero artwork paths as blank, inherited icon selections.
+    - Default both Finish launch choices to checked when settings are absent;
+      preserve explicit preferences and disable dependent options appropriately.
+    - Use a compact Update Preview button and render image preview dimensions
+      correctly with aspect ratio preserved.
+    - Add project-state regression tests and real wxPerl branding and
+      navigation checks. Preserve existing artifact validation and diagnostics.
+
 0.005_37  2026-12-15
     - Reopen existing projects containing JSON booleans in installer preview
       and other documented flag fields, including inactive startup modes.

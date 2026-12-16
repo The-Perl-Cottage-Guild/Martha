@@ -20,4 +20,6 @@ my $root=tempdir(CLEANUP=>1);
 my $file=App::Martha::IconAssets::save_derivative($root,$bytes);
 is(App::Martha::FileOps::read_bytes($file),$bytes,'derivative bytes');
 is(App::Martha::IconAssets::save_derivative($root,$bytes),$file,'reuse without overwrite');
+is_deeply([App::Martha::IconAssets::fit_dimensions(64,32,48,48)],[48,24],'preview preserves landscape aspect');
+is_deeply([App::Martha::IconAssets::fit_dimensions(32,64,48,48)],[24,48],'preview preserves portrait aspect');
 done_testing;

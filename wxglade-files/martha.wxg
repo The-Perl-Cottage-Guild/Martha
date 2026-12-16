@@ -11,22 +11,22 @@
                     <item>
                         <label>New Project</label>
                         <name>menu_new_project</name>
-                        <handler>start_new_project</handler>
+                        <handler>guarded_project_action</handler>
                     </item>
                     <item>
                         <label>Open Project ...</label>
                         <name>menu_open_project</name>
-                        <handler>load_project_file</handler>
+                        <handler>guarded_project_action</handler>
                     </item>
                     <item>
                         <label>Save Project</label>
                         <name>menu_save_project</name>
-                        <handler>save_project_file</handler>
+                        <handler>guarded_project_action</handler>
                     </item>
                     <item>
                         <label>Save Project As ...</label>
                         <name>menu_save_project_as</name>
-                        <handler>save_project_file_as</handler>
+                        <handler>guarded_project_action</handler>
                     </item>
                     <item>
                         <label>---</label>
@@ -36,7 +36,7 @@
                     <item>
                         <label>Import Project Source...</label>
                         <name>menu_import_source</name>
-                        <handler>import_project_source</handler>
+                        <handler>guarded_project_action</handler>
                     </item>
                     <item>
                         <label>Exit</label>
@@ -48,17 +48,17 @@
                     <item>
                         <label>Optional Tools...</label>
                         <name>menu_optional_tools</name>
-                        <handler>show_optional_tools</handler>
+                        <handler>guarded_project_action</handler>
                     </item>
                     <item>
                         <label>Preferences...</label>
                         <name>menu_preferences</name>
-                        <handler>show_preferences</handler>
+                        <handler>guarded_project_action</handler>
                     </item>
                     <item>
                         <label>Perl Environments…</label>
                         <name>menu_environment</name>
-                        <handler>select_pcdem_environment</handler>
+                        <handler>guarded_project_action</handler>
                     </item>
                     <item>
                         <label>Environment Details...</label>
@@ -82,7 +82,7 @@
                     <option>1</option>
                     <border>0</border>
                     <flag>wxEXPAND</flag>
-                    <object class="wxNotebook" name="notebook_1" base="EditNotebook">
+                    <object class="MarthaProjectNotebook" name="notebook_1" base="EditNotebook">
                         <style>wxNB_TOP</style>
                         <tabs>
                             <tab window="general_config_tab">Package Application</tab>
@@ -147,7 +147,7 @@
                                                     <flag>wxLEFT|wxEXPAND</flag>
                                                     <object class="wxButton" name="button_browse_pl" base="EditButton">
                                                         <events>
-                                                            <handler event="EVT_BUTTON">select_perl_script</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                         <label>Browse…</label>
                                                     </object>
@@ -157,7 +157,7 @@
                                                     <border>6</border>
                                                     <flag>wxLEFT|wxEXPAND</flag>
                                                     <object class="wxButton" name="edit_source" base="EditButton">
-                                                        <events><handler event="EVT_BUTTON">edit_source</handler></events>
+                                                        <events><handler event="EVT_BUTTON">guarded_project_action</handler></events>
                                                         <label>Edit Source</label>
                                                     </object>
                                             </object>
@@ -241,7 +241,7 @@
                                                     <flag>wxLEFT|wxEXPAND</flag>
                                                     <object class="wxButton" name="makefile_btn_browse_cbin" base="EditButton">
                                                         <events>
-                                                            <handler event="EVT_BUTTON">select_makefile_cbin</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                         <label>Browse…</label>
                                                     </object>
@@ -277,7 +277,7 @@
                                                     <flag>wxLEFT|wxEXPAND</flag>
                                                     <object class="wxButton" name="makefile_btn_browse_dist" base="EditButton">
                                                         <events>
-                                                            <handler event="EVT_BUTTON">select_makefile_dist</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                         <label>Browse…</label>
                                                     </object>
@@ -313,7 +313,7 @@
                                                     <flag>wxLEFT|wxEXPAND</flag>
                                                     <object class="wxButton" name="makefile_btn_browse_exe" base="EditButton">
                                                         <events>
-                                                            <handler event="EVT_BUTTON">select_makefile_exe</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                         <label>Set Name…</label>
                                                     </object>
@@ -366,7 +366,7 @@
                                                     <flag>wxLEFT|wxEXPAND</flag>
                                                     <object class="wxButton" name="makefile_btn_browse_release" base="EditButton">
                                                         <events>
-                                                            <handler event="EVT_BUTTON">select_makefile_release</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                         <label>Browse…</label>
                                                     </object>
@@ -515,7 +515,7 @@
                                                     <object class="wxButton" name="review_dependencies_button" base="EditButton">
                                                         <label>Review Dependencies...</label>
                                                         <events>
-                                                            <handler event="EVT_BUTTON">review_dependencies</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                     </object>
                                                 </object>
@@ -526,7 +526,7 @@
                                                     <object class="wxButton" name="force_modules_button" base="EditButton">
                                                         <label>Force Include Modules...</label>
                                                         <events>
-                                                            <handler event="EVT_BUTTON">edit_force_modules</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                     </object>
                                                 </object>
@@ -546,7 +546,7 @@
                                                         <label>Find DLLs</label>
                                                         <tooltip>Scan for DLLs using the selected Strawberry Perl.</tooltip>
                                                         <events>
-                                                            <handler event="EVT_BUTTON">find_project_dlls</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                     </object>
                                                 </object>
@@ -557,7 +557,7 @@
                                                     <object class="wxButton" name="shared_libraries_button" base="EditButton">
                                                         <label>Shared Libraries...</label>
                                                         <events>
-                                                            <handler event="EVT_BUTTON">edit_shared_libraries</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                     </object>
                                                 </object>
@@ -568,7 +568,7 @@
                                                     <object class="wxButton" name="resources_button" base="EditButton">
                                                         <label>Resources...</label>
                                                         <events>
-                                                            <handler event="EVT_BUTTON">edit_resources</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                     </object>
                                                 </object>
@@ -580,7 +580,7 @@
                                                         <label>Generate</label>
                                                         <tooltip>Scan for DLLs and prepare the Makefile.</tooltip>
                                                         <events>
-                                                            <handler event="EVT_BUTTON">generate_project_makefile</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                     </object>
                                                 </object>
@@ -592,7 +592,7 @@
                                                         <label>Save</label>
                                                         <tooltip>Save the generated Makefile to disk.</tooltip>
                                                         <events>
-                                                            <handler event="EVT_BUTTON">save_project_makefile</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                     </object>
                                                 </object>
@@ -634,7 +634,7 @@
                                                     <object class="wxButton" name="button_1" base="EditButton">
                                                         <label>Edit Makefile</label>
                                                         <events>
-                                                            <handler event="EVT_BUTTON">edit_makefile_file</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                     </object>
                                                 </object>
@@ -645,7 +645,7 @@
                                                     <object class="wxButton" name="button_2" base="EditButton">
                                                         <label>Run Makefile</label>
                                                         <events>
-                                                            <handler event="EVT_BUTTON">run_makefile_file</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                     </object>
                                                 </object>
@@ -657,7 +657,7 @@
                                                         <label>Test EXE</label>
                                                         <tooltip>Run the built application.</tooltip>
                                                         <events>
-                                                            <handler event="EVT_BUTTON">run_exe_file</handler>
+                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                         </events>
                                                     </object>
                                                 </object>
@@ -826,7 +826,7 @@
                                                                             <flag>wxLEFT|wxEXPAND</flag>
                                                                             <object class="wxButton" name="iss_btn_gen_guid" base="EditButton">
                                                                                 <events>
-                                                                                    <handler event="EVT_BUTTON">generate_iss_appid_guid</handler>
+                                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                                 </events>
                                                                                 <label>Generate</label>
                                                                             </object>
@@ -991,12 +991,12 @@
                                                             <object class="wxBoxSizer" name="iss_btn_row" base="EditBoxSizer">
                                                                 <orient>wxHORIZONTAL</orient>
                                                                 <object class="sizeritem">
-                                                                    <option>1</option>
+                                                                    <option>0</option>
                                                                     <border>0</border>
                                                                     <flag>wxEXPAND</flag>
                                                                     <object class="wxButton" name="iss_btn_generate" base="EditButton">
                                                                         <events>
-                                                                            <handler event="EVT_BUTTON">generate_iss_preview</handler>
+                                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                         </events>
                                                                         <label>Update Preview</label>
                                                                     </object>
@@ -1007,7 +1007,7 @@
                                                                     <flag>wxLEFT|wxEXPAND</flag>
                                                                     <object class="wxButton" name="iss_btn_save" base="EditButton">
                                                                         <events>
-                                                                            <handler event="EVT_BUTTON">save_iss_file</handler>
+                                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                         </events>
                                                                         <label>Save .iss…</label>
                                                                     </object>
@@ -1018,7 +1018,7 @@
                                                                     <flag>wxLEFT|wxEXPAND</flag>
                                                                     <object class="wxButton" name="button_6" base="EditButton">
                                                                         <events>
-                                                                            <handler event="EVT_BUTTON">load_iss_file</handler>
+                                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                         </events>
                                                                         <label>Load .iss</label>
                                                                     </object>
@@ -1029,7 +1029,7 @@
                                                                     <flag>wxLEFT|wxEXPAND</flag>
                                                                     <object class="wxButton" name="iss_btn_compile" base="EditButton">
                                                                         <events>
-                                                                            <handler event="EVT_BUTTON">compile_iss_file</handler>
+                                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                         </events>
                                                                         <label>Build Installer</label>
                                                                     </object>
@@ -1040,7 +1040,7 @@
                                                                     <flag>wxLEFT|wxEXPAND</flag>
                                                                     <object class="wxButton" name="button_7" base="EditButton">
                                                                         <events>
-                                                                            <handler event="EVT_BUTTON">run_app_installer</handler>
+                                                                            <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                         </events>
                                                                         <label>Run Installer...</label>
                                                                     </object>
@@ -1052,8 +1052,16 @@
                                                             <border>6</border>
                                                             <flag>wxTOP</flag>
                                                             <object class="wxButton" name="edit_iss" base="EditButton">
-                                                                <events><handler event="EVT_BUTTON">edit_iss</handler></events>
+                                                                <events><handler event="EVT_BUTTON">guarded_project_action</handler></events>
                                                                 <label>Edit Script</label>
+                                                            </object>
+                                                        </object>
+                                                        <object class="sizeritem">
+                                                            <option>0</option>
+                                                            <border>6</border>
+                                                            <flag>wxTOP|wxEXPAND</flag>
+                                                            <object class="wxStaticText" name="iss_state_hint" base="EditStaticText">
+                                                                <label></label>
                                                             </object>
                                                         </object>
                                                         <object class="sizeritem">
@@ -1141,7 +1149,7 @@
                                                             <object class="wxButton" name="choose_app_icon" base="EditButton">
                                                                 <label>Browse…</label>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">choose_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1153,7 +1161,7 @@
                                                                 <label>Convert to ICO…</label>
                                                                 <tooltip>Convert a PNG, JPEG or BMP image into a Windows icon</tooltip>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">convert_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1164,7 +1172,7 @@
                                                             <object class="wxButton" name="preview_app_icon" base="EditButton">
                                                                 <label>Preview…</label>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">preview_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1197,7 +1205,7 @@
                                                             <object class="wxButton" name="choose_setup_icon" base="EditButton">
                                                                 <label>Browse…</label>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">choose_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1209,7 +1217,7 @@
                                                                 <label>Convert to ICO…</label>
                                                                 <tooltip>Convert a PNG, JPEG or BMP image into a Windows icon</tooltip>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">convert_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1220,7 +1228,7 @@
                                                             <object class="wxButton" name="preview_setup_icon" base="EditButton">
                                                                 <label>Preview…</label>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">preview_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1253,7 +1261,7 @@
                                                             <object class="wxButton" name="choose_start_icon" base="EditButton">
                                                                 <label>Browse…</label>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">choose_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1265,7 +1273,7 @@
                                                                 <label>Convert to ICO…</label>
                                                                 <tooltip>Convert a PNG, JPEG or BMP image into a Windows icon</tooltip>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">convert_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1276,7 +1284,7 @@
                                                             <object class="wxButton" name="preview_start_icon" base="EditButton">
                                                                 <label>Preview…</label>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">preview_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1309,7 +1317,7 @@
                                                             <object class="wxButton" name="choose_desktop_icon" base="EditButton">
                                                                 <label>Browse…</label>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">choose_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1321,7 +1329,7 @@
                                                                 <label>Convert to ICO…</label>
                                                                 <tooltip>Convert a PNG, JPEG or BMP image into a Windows icon</tooltip>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">convert_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1332,7 +1340,7 @@
                                                             <object class="wxButton" name="preview_desktop_icon" base="EditButton">
                                                                 <label>Preview…</label>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">preview_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1365,7 +1373,7 @@
                                                             <object class="wxButton" name="choose_welcome" base="EditButton">
                                                                 <label>Browse…</label>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">choose_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1376,7 +1384,7 @@
                                                             <object class="wxButton" name="preview_welcome" base="EditButton">
                                                                 <label>Preview…</label>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">preview_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1409,7 +1417,7 @@
                                                             <object class="wxButton" name="choose_header" base="EditButton">
                                                                 <label>Browse…</label>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">choose_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>
@@ -1420,7 +1428,7 @@
                                                             <object class="wxButton" name="preview_header" base="EditButton">
                                                                 <label>Preview…</label>
                                                                 <events>
-                                                                    <handler event="EVT_BUTTON">preview_branding</handler>
+                                                                    <handler event="EVT_BUTTON">guarded_project_action</handler>
                                                                 </events>
                                                             </object>
                                                         </object>

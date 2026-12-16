@@ -1,6 +1,8 @@
 package App::Martha::InstallerPolicy;
 use strict;
 use warnings;
+sub default_flag { !defined($_[0]) || $_[0] ? 1 : 0 }
+sub artwork_path { defined($_[0]) && !ref($_[0]) && $_[0] ne '0' ? $_[0] : '' }
 sub launch_flags {
     my ($offer,$checked) = @_;
     return '' unless $offer;

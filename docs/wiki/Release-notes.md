@@ -1,5 +1,14 @@
 # Martha release notes
 
+## 0.005_38
+
+- Enable project controls and tabs only when their prerequisites are available.
+- Configure branding before building an EXE, and preview inherited icons.
+- Repair legacy zero artwork paths while preserving independent shortcut tasks.
+- Default Finish launch choices to checked and preserve deliberate preferences.
+- Compact the Update Preview button; correct preview dimensions and scaling.
+- Add control-state, persistence and native wxPerl regression tests.
+
 ## 0.005_37
 
 - Recover valid projects containing legacy JSON boolean flags without manual editing.

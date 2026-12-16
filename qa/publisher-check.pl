@@ -80,13 +80,15 @@ like($save_item->GetItemLabel, qr/\tCtrl\+S$/i, 'Save Project has the Ctrl+S acc
         $frame->GetEventHandler->ProcessEvent($event);
     };
     $save->();
-    like($message, qr/No project is loaded/, 'Save Project warns when there is no active project');
+    ok(!defined($message) && !$save_item->IsEnabled, 'Save Project stays disabled without a project');
     my $project_path = File::Spec->catfile($dir, 'accelerator.wxp');
     local $frame->{_project_saved_path} = $project_path;
+    $frame->_refresh_packaging_dashboard;
     $save->();
     ok(-s $project_path, 'Save Project writes the active project');
     like($message, qr/^Saved:/, 'Save Project reports success');
 }
+$frame->_reset_project;
 {
     no warnings 'redefine';
     my $prefs = File::Spec->catfile($dir, 'recent-projects.ini');
@@ -403,6 +405,9 @@ if (my $path = $ENV{MARTHA_LAYOUT_SCREENSHOT}) {
     }
     ok($bitmap->SaveFile($path, Wx::wxBITMAP_TYPE_PNG()), 'save initial layout screenshot');
 }
+my $layout_source=File::Spec->catfile($dir,'layout-source.pl');
+$frame->_write_text_file($layout_source,'print 1;');
+$frame->_use_perl_script($layout_source);
 $frame->{notebook_1}->SetSelection(1);
 $app->Yield;
 my $makefile_tab = $frame->{makefile_tab};
@@ -513,7 +518,7 @@ my ($makefile_icon_left) = $frame->{_makefile_shortcuts}{button_3}->GetPositionX
 cmp_ok($makefile_icon_left, '<=', 24, 'Makefile shortcuts begin at the left margin');
 ok(!$frame->{save_makefile_button}->IsEnabled, 'Save waits for generated text');
 my $hint = $frame->{makefile_next_step};
-like($hint->GetLabel, qr/Choose a Perl source/, 'Empty project explains how to start');
+like($hint->GetLabel, qr/Generate or load a Makefile/, 'Source project explains Makefile generation');
 {
     local $frame->{_pending_makefile} = 'generated text';
     $frame->_refresh_run_makefile_button_state;

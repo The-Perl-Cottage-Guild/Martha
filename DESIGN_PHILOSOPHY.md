@@ -46,6 +46,8 @@ still needed.
   Let the programmer test source, build and test the EXE, then make a ZIP or
   installer. Put the controls for a task beside its output. Use readable
   labels, keyboard navigation, and Windows display and accessibility settings.
+  Enable controls when their requirements are met. Preserve disabled settings
+  and provide an understandable next step without unnecessary interruptions.
 - **Handle routine work and explain consequential choices.** Detect the tools
   and DLLs associated with the selected Perl. Show the modules a bundle
   requires. Keep those modules checked while required, explain the lock next

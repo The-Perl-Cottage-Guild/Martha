@@ -81,4 +81,14 @@ my $relocated = App::Martha::Profiles::decode_project_paths(
     {%$history, source_root=>'.',build_file_root=>$a},File::Spec->catfile($b,'app.wxp'));
 ok(!exists $relocated->{mode_artifacts}{release}{attempts},'relocation removes local attempt evidence');
 ok(!exists $relocated->{mode_artifacts}{release}{result_keys},'relocation removes local result identities');
+
+my $art = App::Martha::ProjectFormat::parse('{"format":"wxperl-helper-project","version":8,"branding":{"desktop_icon":"","app_icon":"custom.ico"},"iss_fields":{"desktop_icon":false}}');
+is($art->{branding}{desktop_icon},'','blank desktop icon remains a path override');
+is($art->{iss_fields}{desktop_icon},0,'desktop task remains independent false');
+$art->{branding}{desktop_icon}=0;
+is(App::Martha::ProjectFormat::validate($art)->{branding}{desktop_icon},'','repair previously written zero');
+$art->{branding}{desktop_icon}='branding/custom.ico';
+is(App::Martha::ProjectFormat::validate($art)->{branding}{desktop_icon},'branding/custom.ico','preserve an explicit desktop override');
+$art->{branding}{desktop_icon}=JSON::PP::true;
+ok(!eval { App::Martha::ProjectFormat::validate($art); 1 },'boolean is not a valid artwork path');
 done_testing;

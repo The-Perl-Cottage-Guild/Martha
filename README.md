@@ -12,6 +12,12 @@ Choose Notepad, PVim, Kephra, or an executable under **Config â†’ Preferences â†
 Default text editor**. That choice applies to **Edit Source**, **Edit Makefile**,
 and **Edit Script** across projects. Save in the editor before building.
 
+Martha enables project-specific controls when the working project supplies their
+prerequisites. Import or select a source to begin. Branding can be configured
+as soon as the project folder is available. A built EXE and a valid selected
+Inno Setup compiler are required for managed installer compilation. Blank icon
+overrides inherit the application icon.
+
 ## Install the Windows test build
 
 Use the [test tarball and environment setup instructions](https://github.com/The-Perl-Cottage-Guild/Martha/blob/master/docs/wiki/Home.md).

@@ -13,4 +13,7 @@ for my $check (0,1) {
 like(App::Martha::InstallerPolicy::setup_result(0),qr/not tested/,'not claim launched');
 like(App::Martha::InstallerPolicy::setup_result(2),qr/canceled/,'canceled');
 like(App::Martha::InstallerPolicy::setup_result(5),qr/interrupted/,'interrupted');
+is(App::Martha::InstallerPolicy::default_flag(undef),1,'missing legacy launch preference defaults on');
+is(App::Martha::InstallerPolicy::default_flag(0),0,'explicit launch preference stays off');
+is(App::Martha::InstallerPolicy::artwork_path('0'),'','legacy zero becomes inherited artwork');
 done_testing;

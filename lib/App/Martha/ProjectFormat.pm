@@ -17,7 +17,13 @@ sub _object {
         my $v = $value->{$key};
         my $field = "$where.$key";
         if ($scalar{$key}) {
-            if ($boolean_field{$key} && JSON::PP::is_bool($v)) {
+            if ($where eq 'Project.branding') {
+                # Desktop artwork is a path, not the desktop shortcut boolean.
+                # _37 treated a blank path as an empty false flag and wrote 0.
+                die "$field must be a scalar path\n" if !_scalar($v);
+                $v = $value->{$key} = '' if !defined($v) || $v eq '0';
+                die "Invalid artwork path in $field\n" if $v =~ /[\x00\r\n]/;
+            } elsif ($boolean_field{$key} && JSON::PP::is_bool($v)) {
                 $v = $value->{$key} = $v ? 1 : 0;
             } elsif ($boolean_field{$key} && defined($v) && !ref($v) && $v eq '') {
                 # Older Perl comparisons may produce the empty false scalar.
@@ -91,6 +97,7 @@ sub validate {
         die "Invalid $key\n" if defined($data->{$key}) && $data->{$key} !~ /\A[0-4]\z/;
     }
     my $iss = $data->{iss_fields} // {};
+    $iss->{icon_path} = '' if defined($iss->{icon_path}) && $iss->{icon_path} eq '0';
     my @records = ($data, $iss, values %{$data->{mode_artifacts} // {}});
     for my $record (@records) {
         for my $field (qw(review_installer_preview makefile_stale scan_failed iss_has_compiled desktop_icon launch_after launch_checked kill_running)) {

@@ -48,6 +48,7 @@ BEGIN {
 use Wx;
 use App::Martha ();
 use App::Martha::BuildState ();
+use App::Martha::ControlState ();
 use App::Martha::InputKeys ();
 use App::Martha::PackagePlan ();
 use App::Martha::InstallerPolicy ();
@@ -67,6 +68,29 @@ use File::Temp ();
 
 # begin wxGlade: extracode
 # end wxGlade
+
+# wxNotebook does not expose a native per-page Enable API. A small subclass
+# guards programmatic navigation as well as the normal notebook event handlers.
+package MarthaProjectNotebook;
+use base qw(Wx::Notebook);
+sub set_available_pages {
+    my ($self, $make, $inno) = @_;
+    $self->{_available_pages} = [1, $make ? 1 : 0, $inno ? 1 : 0];
+}
+sub _page_allowed {
+    my ($self,$index) = @_;
+    return !$self->{_available_pages} || $self->{_available_pages}[$index];
+}
+sub SetSelection {
+    my ($self,$index) = @_;
+    return $self->GetSelection unless $self->_page_allowed($index);
+    return $self->SUPER::SetSelection($index);
+}
+sub ChangeSelection {
+    my ($self,$index) = @_;
+    return $self->GetSelection unless $self->_page_allowed($index);
+    return $self->SUPER::ChangeSelection($index);
+}
 
 package MyFrame;
 
@@ -136,7 +160,7 @@ sub new {
 
     $self->{sizer_1} = Wx::BoxSizer->new(wxVERTICAL);
 
-    $self->{notebook_1} = Wx::Notebook->new($self->{panel_1}, wxID_ANY);
+    $self->{notebook_1} = MarthaProjectNotebook->new($self->{panel_1}, wxID_ANY);
     $self->{sizer_1}->Add($self->{notebook_1}, 1, wxEXPAND, 0);
 
     $self->{general_config_tab} = Wx::Panel->new($self->{notebook_1}, wxID_ANY);
@@ -462,7 +486,6 @@ sub new {
     $self->{iss_chk_launch_checked}->SetValue(1);
     $self->{iss_opt_sizer}->Add($self->{iss_chk_launch_checked}, 0, wxLEFT, 24);
     Wx::Event::EVT_CHECKBOX($self, $self->{iss_chk_launch}->GetId, sub {
-        $self->{iss_chk_launch_checked}->Enable($self->{iss_chk_launch}->GetValue);
         $self->_refresh_packaging_dashboard;
     });
 
@@ -471,7 +494,7 @@ sub new {
     $self->{iss_left_sizer}->Add($self->{iss_btn_row}, 0, wxEXPAND, 10);
 
     $self->{iss_btn_generate} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Update Preview");
-    $self->{iss_btn_row}->Add($self->{iss_btn_generate}, 1, wxEXPAND, 0);
+    $self->{iss_btn_row}->Add($self->{iss_btn_generate}, 0, wxEXPAND, 0);
 
     $self->{iss_btn_save} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Save .iss\N{U+2026}");
     $self->{iss_btn_row}->Add($self->{iss_btn_save}, 0, wxEXPAND|wxLEFT, 6);
@@ -487,6 +510,8 @@ sub new {
 
     $self->{edit_iss} = Wx::Button->new($self->{inno_setup_tab}, wxID_ANY, "Edit Script");
     $self->{iss_left_sizer}->Add($self->{edit_iss}, 0, wxTOP, 6);
+    $self->{iss_state_hint} = Wx::StaticText->new($self->{inno_setup_tab}, wxID_ANY, "");
+    $self->{iss_left_sizer}->Add($self->{iss_state_hint}, 0, wxTOP|wxEXPAND, 6);
 
     $self->{iss_left_sizer}->Add(10, 10, 1, wxEXPAND, 0);
 
@@ -637,58 +662,58 @@ sub new {
     $self->{panel_1}->SetSizer($self->{sizer_1});
 
     $self->Layout();
-    Wx::Event::EVT_MENU($self, $self->{menu_new_project}->GetId, $self->can('start_new_project'));
-    Wx::Event::EVT_MENU($self, $self->{menu_open_project}->GetId, $self->can('load_project_file'));
-    Wx::Event::EVT_MENU($self, $self->{menu_save_project}->GetId, $self->can('save_project_file'));
-    Wx::Event::EVT_MENU($self, $self->{menu_save_project_as}->GetId, $self->can('save_project_file_as'));
-    Wx::Event::EVT_MENU($self, $self->{menu_import_source}->GetId, $self->can('import_project_source'));
+    Wx::Event::EVT_MENU($self, $self->{menu_new_project}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_MENU($self, $self->{menu_open_project}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_MENU($self, $self->{menu_save_project}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_MENU($self, $self->{menu_save_project_as}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_MENU($self, $self->{menu_import_source}->GetId, $self->can('guarded_project_action'));
     Wx::Event::EVT_MENU($self, $self->{Exit}->GetId, $self->can('DoQuit'));
-    Wx::Event::EVT_MENU($self, $self->{menu_optional_tools}->GetId, $self->can('show_optional_tools'));
-    Wx::Event::EVT_BUTTON($self, $self->{edit_source}->GetId, $self->can('edit_source'));
-    Wx::Event::EVT_BUTTON($self, $self->{edit_iss}->GetId, $self->can('edit_iss'));
-    Wx::Event::EVT_MENU($self, $self->{menu_preferences}->GetId, $self->can('show_preferences'));
-    Wx::Event::EVT_MENU($self, $self->{menu_environment}->GetId, $self->can('select_pcdem_environment'));
+    Wx::Event::EVT_MENU($self, $self->{menu_optional_tools}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{edit_source}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{edit_iss}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_MENU($self, $self->{menu_preferences}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_MENU($self, $self->{menu_environment}->GetId, $self->can('guarded_project_action'));
     Wx::Event::EVT_MENU($self, $self->{menu_environment_details}->GetId, $self->can('show_environment_details'));
-    Wx::Event::EVT_MENU($self, $self->{menu_provenance}->GetId, $self->can('show_dependency_provenance'));
+    Wx::Event::EVT_MENU($self, $self->{menu_provenance}->GetId, $self->can('guarded_project_action'));
     Wx::Event::EVT_MENU($self, $self->{Aboutt}->GetId, $self->can('show_license_dialog'));
-    Wx::Event::EVT_BUTTON($self, $self->{button_browse_pl}->GetId, $self->can('select_perl_script'));
-    Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_cbin}->GetId, $self->can('select_makefile_cbin'));
-    Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_dist}->GetId, $self->can('select_makefile_dist'));
-    Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_exe}->GetId, $self->can('select_makefile_exe'));
-    Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_release}->GetId, $self->can('select_makefile_release'));
-    Wx::Event::EVT_BUTTON($self, $self->{review_dependencies_button}->GetId, $self->can('review_dependencies'));
-    Wx::Event::EVT_BUTTON($self, $self->{force_modules_button}->GetId, $self->can('edit_force_modules'));
-    Wx::Event::EVT_BUTTON($self, $self->{find_dlls_button}->GetId, $self->can('find_project_dlls'));
-    Wx::Event::EVT_BUTTON($self, $self->{shared_libraries_button}->GetId, $self->can('edit_shared_libraries'));
-    Wx::Event::EVT_BUTTON($self, $self->{resources_button}->GetId, $self->can('edit_resources'));
-    Wx::Event::EVT_BUTTON($self, $self->{button_3}->GetId, $self->can('generate_project_makefile'));
-    Wx::Event::EVT_BUTTON($self, $self->{save_makefile_button}->GetId, $self->can('save_project_makefile'));
-    Wx::Event::EVT_BUTTON($self, $self->{button_1}->GetId, $self->can('edit_makefile_file'));
-    Wx::Event::EVT_BUTTON($self, $self->{button_2}->GetId, $self->can('run_makefile_file'));
-    Wx::Event::EVT_BUTTON($self, $self->{button_5}->GetId, $self->can('run_exe_file'));
+    Wx::Event::EVT_BUTTON($self, $self->{button_browse_pl}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_cbin}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_dist}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_exe}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{makefile_btn_browse_release}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{review_dependencies_button}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{force_modules_button}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{find_dlls_button}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{shared_libraries_button}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{resources_button}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{button_3}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{save_makefile_button}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{button_1}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{button_2}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{button_5}->GetId, $self->can('guarded_project_action'));
     Wx::Event::EVT_BUTTON($self, $self->{copy_output_button}->GetId, $self->can('copy_all_output'));
-    Wx::Event::EVT_BUTTON($self, $self->{iss_btn_gen_guid}->GetId, $self->can('generate_iss_appid_guid'));
-    Wx::Event::EVT_BUTTON($self, $self->{iss_btn_generate}->GetId, $self->can('generate_iss_preview'));
-    Wx::Event::EVT_BUTTON($self, $self->{iss_btn_save}->GetId, $self->can('save_iss_file'));
-    Wx::Event::EVT_BUTTON($self, $self->{button_6}->GetId, $self->can('load_iss_file'));
-    Wx::Event::EVT_BUTTON($self, $self->{iss_btn_compile}->GetId, $self->can('compile_iss_file'));
-    Wx::Event::EVT_BUTTON($self, $self->{button_7}->GetId, $self->can('run_app_installer'));
-    Wx::Event::EVT_BUTTON($self, $self->{choose_app_icon}->GetId, $self->can('choose_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{convert_app_icon}->GetId, $self->can('convert_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{preview_app_icon}->GetId, $self->can('preview_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{choose_setup_icon}->GetId, $self->can('choose_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{convert_setup_icon}->GetId, $self->can('convert_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{preview_setup_icon}->GetId, $self->can('preview_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{choose_start_icon}->GetId, $self->can('choose_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{convert_start_icon}->GetId, $self->can('convert_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{preview_start_icon}->GetId, $self->can('preview_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{choose_desktop_icon}->GetId, $self->can('choose_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{convert_desktop_icon}->GetId, $self->can('convert_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{preview_desktop_icon}->GetId, $self->can('preview_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{choose_welcome}->GetId, $self->can('choose_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{preview_welcome}->GetId, $self->can('preview_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{choose_header}->GetId, $self->can('choose_branding'));
-    Wx::Event::EVT_BUTTON($self, $self->{preview_header}->GetId, $self->can('preview_branding'));
+    Wx::Event::EVT_BUTTON($self, $self->{iss_btn_gen_guid}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{iss_btn_generate}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{iss_btn_save}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{button_6}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{iss_btn_compile}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{button_7}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{choose_app_icon}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{convert_app_icon}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{preview_app_icon}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{choose_setup_icon}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{convert_setup_icon}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{preview_setup_icon}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{choose_start_icon}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{convert_start_icon}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{preview_start_icon}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{choose_desktop_icon}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{convert_desktop_icon}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{preview_desktop_icon}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{choose_welcome}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{preview_welcome}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{choose_header}->GetId, $self->can('guarded_project_action'));
+    Wx::Event::EVT_BUTTON($self, $self->{preview_header}->GetId, $self->can('guarded_project_action'));
 
     # end wxGlade
 
@@ -775,6 +800,8 @@ sub new {
             $win->{_dist_dir}      = '';
             $win->{_release_dir}   = '';
             $win->_sync_derived_fields();
+        } else {
+            $win->_refresh_packaging_dashboard;
         }
 
         $evt->Skip;
@@ -782,11 +809,29 @@ sub new {
 
     # Refresh all read-only mirrors whenever the user changes tabs.  Seed
     # installer defaults only when entering the Inno Setup page.
-    Wx::Event::EVT_NOTEBOOK_PAGE_CHANGED($self, $self->{notebook_1}, sub {
+    Wx::Event::EVT_NOTEBOOK_PAGE_CHANGING($self, $self->{notebook_1}->GetId, sub {
+        my ($win, $evt) = @_;
+        my $key = $evt->GetSelection == TAB_MAKEFILE ? 'makefile_tab'
+            : $evt->GetSelection == TAB_INNO ? 'inno_container' : '';
+        if ($key && !$win->_control_allowed($key)) {
+            $win->SetStatusText($win->{_control_reason} || 'Choose a project to continue.');
+            $evt->Veto;
+            return;
+        }
+        $evt->Skip;
+    });
+    Wx::Event::EVT_NOTEBOOK_PAGE_CHANGED($self, $self->{notebook_1}->GetId, sub {
         my ($win, $evt) = @_;
         my $idx = $evt->GetSelection;
+        my $key = $idx == TAB_MAKEFILE ? 'makefile_tab' : $idx == TAB_INNO ? 'inno_container' : '';
+        if ($key && !$win->_control_allowed($key)) {
+            $win->{notebook_1}->ChangeSelection(TAB_GENERAL);
+            $win->SetStatusText($win->{_control_reason} || 'Choose a project to continue.');
+            return;
+        }
 
         $win->_sync_derived_fields();
+        $win->_refresh_packaging_dashboard;
 
         if (defined($idx) && $idx == TAB_INNO) {
             my $p = _trim($win->{perl_script_path}->GetValue // '');
@@ -811,6 +856,7 @@ sub new {
     $self->_init_recent_projects();
     $self->_bind_package_actions();
     $self->_add_makefile_shortcuts();
+    $self->_bind_control_state_events();
     _rose_window($self);
     my $help = $self->{frame_menubar}->GetMenu($self->{frame_menubar}->FindMenu('Help'));
     my $documentation = $help->InsertString(0, wxID_ANY, 'Online Documentation', 'Open the Martha wiki');
@@ -944,7 +990,7 @@ sub _bind_package_actions {
         _style_icon_button($button, $name, $art, $tooltip);
         $self->{$key} = $button;
         $toolbar->Add($button, 0, wxRIGHT, 6);
-        Wx::Event::EVT_BUTTON($self, $button->GetId, $run);
+        Wx::Event::EVT_BUTTON($self, $button->GetId, sub { $run->() if $self->_control_allowed($key); });
     }
     my $config = Wx::BoxSizer->new(wxHORIZONTAL);
     for my $field (['project_environment_choice', 'Perl environment', 240],
@@ -961,11 +1007,19 @@ sub _bind_package_actions {
     $self->{project_mode_choice}->SetToolTip('Choose whether the built executable starts with a console.');
     $self->{general_config_sizer}->Insert(1, $config, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
     Wx::Event::EVT_CHOICE($self, $self->{project_environment_choice}, sub {
+        if (!$self->_control_allowed('project_environment_choice')) {
+            $self->_refresh_environment_selector;
+            return;
+        }
         my $index = $self->{project_environment_choice}->GetSelection;
         $self->_select_environment($self->{_environment_keys}[$index]) if $index >= 0;
         $self->_refresh_environment_selector();
     });
     Wx::Event::EVT_CHOICE($self, $self->{project_mode_choice}, sub {
+        if (!$self->_control_allowed('project_mode_choice')) {
+            $self->_refresh_environment_selector;
+            return;
+        }
         $self->_switch_build_mode($self->{project_mode_choice}->GetSelection == 1 ? 'console' : 'release');
     });
     $self->_refresh_environment_selector();
@@ -1367,15 +1421,22 @@ sub _packaging_snapshot {
         && ($self->{_zip_input_key} // '') eq $keys->{zip}
         && ($bytes ? $self->{_zip_hash} eq _output_digest($self->{_zip_path})
             : $self->{_zip_stamp} && $self->{_zip_stamp} eq _output_stamp($self->{_zip_path} // ''));
-    return {
+    my $runtime = $self->{_dashboard_runtime}{$self->_active_environment_key};
+    my $snapshot = {
         active => $active, busy => $active || $self->{_build_in_progress} || $self->{_installer_build_in_progress},
-        source_present => -f $self->{perl_script_path}->GetValue ? 1 : 0,
-        environment_available => $self->{_dashboard_runtime}{$self->_active_environment_key} ? 1 : 0,
+        source_present => -f _trim($self->{perl_script_path}->GetValue) ? 1 : 0,
+        environment_available => $runtime && (!$runtime->{perl} || -f $runtime->{perl}) ? 1 : 0,
         build => \@build, keys => $keys, compiled => $compiled, zipped => $zipped,
         checks => $self->{_packaging_checks} // {}, results => $self->{_packaging_results} // {},
         result_keys => $self->{_packaging_result_keys} // {},
         attempts => $self->{_packaging_attempts} // {},
     };
+    my $facts = $snapshot->{controls} = $self->_control_facts($snapshot);
+    $snapshot->{installer_ready} = $facts->{compiler} && $facts->{form_ready} && $facts->{branding_valid};
+    $snapshot->{installer_reason} = !$facts->{compiler} ? 'Choose Inno Setup compiler'
+        : !$facts->{branding_valid} ? 'Review branding'
+        : !$facts->{form_ready} ? 'Review installer settings' : '';
+    return $snapshot;
 }
 
 sub _packaging_decision {
@@ -1386,6 +1447,8 @@ sub _packaging_decision {
 sub _refresh_packaging_dashboard {
     my ($self) = @_;
     my $controls = $self->{_packaging_controls} or return;
+    return if $self->{_refreshing_dashboard};
+    local $self->{_refreshing_dashboard} = 1;
     my $snapshot = $self->_packaging_snapshot;
     $self->_refresh_play_button($snapshot);
     my ($active, $busy, $source, $compiled) = @{$snapshot}{qw(active busy source_present compiled)};
@@ -1413,7 +1476,7 @@ sub _refresh_packaging_dashboard {
     }
 
     $self->{package_build_through}->Enable(App::Martha::BuildState::evaluate($snapshot, 'package')->{enabled});
-    $self->{package_output_folder}->Enable(-d ($self->{_zip_folder} // '') || -d ($self->_configured_release_path // '') ? 1 : 0);
+    $self->{package_output_folder}->Enable(!$busy && (-d ($self->{_zip_folder} // '') || -d ($self->_configured_release_path // '')) ? 1 : 0);
     my $summary = $active ? "$self->{_packaging_phase} (" . (time - $self->{_packaging_started}) . " s)"
         : !$source ? 'Select a Perl source to start.'
         : !$built ? 'Build the EXE or choose Package App.'
@@ -1423,6 +1486,207 @@ sub _refresh_packaging_dashboard {
     $summary .= " $self->{_disk_warning}" if $self->{_disk_warning};
     $self->{packaging_summary}->SetLabel($summary) if $self->{packaging_summary}->GetLabel ne $summary;
     $self->_set_makefile_button_enabled('button_5', App::Martha::BuildState::evaluate($snapshot, 'exe')->{enabled});
+    $self->_refresh_control_state($snapshot);
+    $self->_show_makefile_next_step($snapshot->{controls}{saved_makefile}, !$busy);
+}
+
+# Compute all project-dependent controls from the same facts used by packaging.
+# Never infer a working project from a default output directory or process cwd.
+sub _control_facts {
+    my ($self, $snapshot) = @_;
+    my $source = -f _trim($self->{perl_script_path}->GetValue) ? 1 : 0;
+    my $root = $self->_project_root_path;
+    my $known = $source || length($self->{_source_root} // '') || length($self->{_project_saved_path} // '');
+    my $root_ok = $known && length($root) && -d $root;
+    my $branding_dir = $root_ok ? File::Spec->catdir($root, 'branding') : '';
+    my $art_writable = $root_ok && (-d $branding_dir ? -w $branding_dir : !-e $branding_dir && -w $root);
+    my $saved = -f ($self->{_makefile_saved_path} // '');
+    my $has_preview = length(_trim($self->_iss_preview_text));
+    my $saved_iss = -f ($self->{_iss_saved_path} // '');
+    my $custom = $has_preview && ($self->{_generated_iss_hash} // '') ne
+        App::Martha::InputKeys::bytes_hash($self->_iss_preview_text);
+    my ($compiler) = eval { _selected_inno_compiler() };
+    my %art;
+    my $branding_valid = 1;
+    for my $key (qw(app_icon setup_icon start_icon desktop_icon welcome header)) {
+        my $path = $self->_branding_effective_asset($key);
+        $art{$key} = length($path) && -f $path && -r $path ? 1 : 0;
+        next if !$path || ($key eq 'desktop_icon' && !$self->{iss_chk_desktop_icon}->GetValue);
+        my $pattern = $key =~ /icon$/ ? qr/\.ico\z/i : qr/\.(?:png|bmp)\z/i;
+        $branding_valid = 0 if !$art{$key} || $path !~ $pattern || $path =~ /["\r\n\{\*?]/ ||
+            ($key =~ /^(?:welcome|header)$/ && $path =~ /,/);
+    }
+    my $form_ready = $source
+        && length(_trim($self->{iss_app_name}->GetValue))
+        && length(_trim($self->{iss_app_version}->GetValue))
+        && length(_trim($self->{iss_output_base}->GetValue))
+        && length($self->_built_exe_path) && length($self->_configured_release_path);
+    return {
+        known => $known, root => $root_ok, source => $source, saved_makefile => $saved,
+        pending => !!$self->{_pending_makefile}, scan_stale => !!$self->{_scan_failed},
+        busy => !!($self->{_packaging_active} || $self->{_build_in_progress} || $self->{_installer_build_in_progress}),
+        perl => !!$snapshot->{environment_available}, current_exe => !!$snapshot->{build}[0],
+        current_installer => !!$snapshot->{compiled}, compiler => !!$compiler,
+        preview => $has_preview, saved_iss => $saved_iss, custom => $custom,
+        form_ready => $form_ready, branding_valid => $branding_valid, artwork => \%art,
+        art_writable => $art_writable, desktop => !!$self->{iss_chk_desktop_icon}->GetValue,
+        launch => !!$self->{iss_chk_launch}->GetValue,
+    };
+}
+
+sub _control_allowed {
+    my ($self, $key) = @_;
+    return 1 unless $self->{_control_state} && exists $self->{_control_state}{$key};
+    return $self->{_control_state}{$key};
+}
+
+sub guarded_project_action {
+    my ($self,$event)=@_;
+    my %actions = (
+        button_1 => 'edit_makefile_file',
+        button_2 => 'run_makefile_file',
+        button_3 => 'generate_project_makefile',
+        button_5 => 'run_exe_file',
+        button_6 => 'load_iss_file',
+        button_7 => 'run_app_installer',
+        button_browse_pl => 'select_perl_script',
+        choose_app_icon => 'choose_branding',
+        choose_desktop_icon => 'choose_branding',
+        choose_header => 'choose_branding',
+        choose_setup_icon => 'choose_branding',
+        choose_start_icon => 'choose_branding',
+        choose_welcome => 'choose_branding',
+        convert_app_icon => 'convert_branding',
+        convert_desktop_icon => 'convert_branding',
+        convert_setup_icon => 'convert_branding',
+        convert_start_icon => 'convert_branding',
+        edit_iss => 'edit_iss',
+        edit_source => 'edit_source',
+        find_dlls_button => 'find_project_dlls',
+        force_modules_button => 'edit_force_modules',
+        iss_btn_compile => 'compile_iss_file',
+        iss_btn_gen_guid => 'generate_iss_appid_guid',
+        iss_btn_generate => 'generate_iss_preview',
+        iss_btn_save => 'save_iss_file',
+        makefile_btn_browse_cbin => 'select_makefile_cbin',
+        makefile_btn_browse_dist => 'select_makefile_dist',
+        makefile_btn_browse_exe => 'select_makefile_exe',
+        makefile_btn_browse_release => 'select_makefile_release',
+        menu_environment => 'select_pcdem_environment',
+        menu_import_source => 'import_project_source',
+        menu_new_project => 'start_new_project',
+        menu_open_project => 'load_project_file',
+        menu_optional_tools => 'show_optional_tools',
+        menu_preferences => 'show_preferences',
+        menu_provenance => 'show_dependency_provenance',
+        menu_save_project => 'save_project_file',
+        menu_save_project_as => 'save_project_file_as',
+        preview_app_icon => 'preview_branding',
+        preview_desktop_icon => 'preview_branding',
+        preview_header => 'preview_branding',
+        preview_setup_icon => 'preview_branding',
+        preview_start_icon => 'preview_branding',
+        preview_welcome => 'preview_branding',
+        resources_button => 'edit_resources',
+        review_dependencies_button => 'review_dependencies',
+        save_makefile_button => 'save_project_makefile',
+        shared_libraries_button => 'edit_shared_libraries',
+    );
+    for my $key (keys %actions) {
+        next unless $self->{$key} && $self->{$key}->GetId == $event->GetId;
+        return $self->_dispatch_control($key, $actions{$key}, $event);
+    }
+}
+
+sub _dispatch_control {
+    my ($self, $key, $handler, $event) = @_;
+    $self->_refresh_packaging_dashboard;
+    return unless $self->_control_allowed($key);
+    $self->$handler($event);
+}
+
+sub _bind_control_state_events {
+    my ($self) = @_;
+    for my $key (qw(iss_app_name iss_app_publisher iss_appid iss_preview
+            art_setup_icon art_start_icon art_desktop_icon art_welcome art_header)) {
+        Wx::Event::EVT_TEXT($self, $self->{$key}, sub {
+            $self->_refresh_packaging_dashboard;
+            $_[1]->Skip;
+        });
+    }
+    for my $key (qw(iss_chk_desktop_icon iss_chk_launch_checked)) {
+        Wx::Event::EVT_CHECKBOX($self, $self->{$key}->GetId, sub {
+            $self->_refresh_packaging_dashboard;
+            $_[1]->Skip;
+        });
+    }
+    Wx::Event::EVT_CHOICE($self, $self->{iss_install_scope}, sub {
+        $self->_refresh_packaging_dashboard;
+        $_[1]->Skip;
+    });
+}
+
+sub _refresh_control_state {
+    my ($self, $snapshot) = @_;
+    return if $self->{_refreshing_controls};
+    local $self->{_refreshing_controls} = 1;
+    my $facts = $snapshot->{controls} // $self->_control_facts($snapshot);
+    my $decision = App::Martha::ControlState::evaluate($facts);
+    my $states = $decision->{enabled};
+    $self->{notebook_1}->set_available_pages($states->{makefile_tab}, $states->{inno_container});
+    my $prior = $self->{_control_state} // {};
+    my @changed = grep { !exists($prior->{$_}) || $prior->{$_} != $states->{$_} } sort keys %$states;
+    $self->_diagnostic('Project control state changed', reason => $decision->{reason},
+        changes => { map { $_ => $states->{$_} } @changed }) if @changed;
+    $self->{_control_state} = $states;
+    $self->{_control_reason} = $decision->{reason};
+    for my $key (sort keys %$states) {
+        next if $key eq 'makefile_tab' || $key eq 'inno_container';
+        $self->_set_makefile_button_enabled($key, $states->{$key})
+            if $self->{$key} || $self->{_makefile_shortcuts}{$key};
+    }
+    # wxNotebook itself has no native page-disable API. Block mouse/keyboard
+    # selection, show the reason in the title, and disable the page's children.
+    # Keep existing tabs visible for discoverability and restore them in place.
+    for my $page ([TAB_MAKEFILE, 'makefile_tab', 'Makefile'],
+                  [TAB_INNO, 'inno_container', 'Inno Setup']) {
+        my ($index,$key,$label) = @$page;
+        if (!$states->{$key} && $self->{notebook_1}->GetSelection == $index) {
+            $self->{notebook_1}->ChangeSelection(TAB_GENERAL);
+        }
+        my $title = $states->{$key} ? $label : "$label (unavailable)";
+        $self->{notebook_1}->SetPageText($index,$title)
+            if $self->{notebook_1}->GetPageText($index) ne $title;
+        $self->{$key}->Enable($states->{$key});
+    }
+    $self->{package_output_folder}->Enable(0) unless $facts->{known};
+    $self->{_recent_projects_item}->Enable(!$facts->{busy} && scalar(@{$self->{_recent_projects} // []}))
+        if $self->{_recent_projects_item};
+    if ($facts->{busy}) { return }
+    if (!$facts->{root} || !$facts->{source} || !$facts->{perl} || !$facts->{compiler} || !$facts->{branding_valid}) {
+        # Keep the corrective action visible including when focus is elsewhere.
+        $self->{packaging_summary}->SetLabel($decision->{reason});
+    }
+    if (!$facts->{compiler} || !$facts->{branding_valid}) {
+        $self->{iss_btn_compile}->SetToolTip(!$facts->{compiler}
+            ? 'Choose ISCC.exe in Config > Preferences.' : 'Correct missing or invalid artwork on Branding.');
+    } else {
+        $self->{iss_btn_compile}->SetToolTip('Compile the current installer script.');
+    }
+    my $hint = !$facts->{source} ? 'Select the Perl entry script on Package Application.'
+        : !$facts->{branding_valid} ? 'Review the selected files on Branding.'
+        : !$facts->{form_ready} ? 'Complete the installer fields to generate the preview.'
+        : !$facts->{compiler} ? 'Choose ISCC.exe in Config > Preferences.'
+        : !$facts->{current_exe} && !$facts->{custom} ? 'Build the EXE before building its installer.'
+        : $facts->{current_installer} ? 'Installer is current. Run it to test setup.'
+        : 'Review the preview or build the installer.';
+    if ($self->{iss_state_hint}->GetLabel ne $hint) {
+        $self->{iss_state_hint}->SetLabel($hint);
+        $self->{inno_setup_tab}->Layout;
+    }
+    if (!$facts->{current_exe} && $facts->{source} && !$facts->{custom}) {
+        $self->{iss_btn_compile}->SetToolTip('Build the current EXE before building its installer.');
+    }
 }
 
 sub _label_button_icon {
@@ -1560,7 +1824,7 @@ sub _add_makefile_shortcuts {
         $self->{_makefile_shortcuts}{$key} = $button;
         $toolbar->Add($button, 0, wxRIGHT, 6);
         if (!$original) {
-            Wx::Event::EVT_BUTTON($self, $button->GetId, sub { $self->load_makefile_file(); });
+            Wx::Event::EVT_BUTTON($self, $button->GetId, sub { $self->load_makefile_file() if $self->_control_allowed('load_makefile'); });
             next;
         }
         Wx::Event::EVT_BUTTON($self, $button->GetId, sub {
@@ -2226,7 +2490,7 @@ sub _sync_derived_fields {
     $self->_change_control_value('iss_dist_exe_path',          $built_exe);
     $self->_change_control_value('iss_output_dir',             $release);
     $self->_change_control_value('iss_installer_exe_path',     $installer);
-    $self->_refresh_play_button();
+    $self->_refresh_packaging_dashboard if $self->{_packaging_controls};
 }
 
 sub _bind_canonical_field_events {
@@ -2397,13 +2661,6 @@ sub _refresh_run_makefile_button_state {
 
     my $saved = -f ($self->{_makefile_saved_path} // '');
     my $idle = !$self->{_build_in_progress} && !$self->{_packaging_active} && !$self->{_installer_build_in_progress};
-    $self->_set_makefile_button_enabled($_, $idle) for qw(
-        find_dlls_button shared_libraries_button resources_button review_dependencies_button
-        force_modules_button button_3 load_makefile
-    );
-    $self->_set_makefile_button_enabled('save_makefile_button', $idle && $self->{_pending_makefile} ? 1 : 0);
-    $self->_set_makefile_button_enabled('button_1', $idle && ($saved || $self->{_pending_makefile}) ? 1 : 0);
-    $self->_set_makefile_button_enabled('button_2', $idle && $saved && !$self->{_scan_failed} ? 1 : 0);
     $self->_show_makefile_next_step($saved, $idle);
     $self->_refresh_packaging_dashboard;
 }
@@ -3190,6 +3447,7 @@ sub _show_pcdem_environment {
     $self->{_dashboard_runtime}{$self->_active_environment_key} = $entry;
     $self->SetStatusText($description, 1);
     $self->_refresh_environment_selector();
+    $self->_refresh_packaging_dashboard;
 }
 
 sub _pcdem_arg {
@@ -3444,8 +3702,7 @@ sub _seed_iss_fields_from_script {
 
 sub _set_preview_text {
     my ($self, $text) = @_;
-    $self->{iss_preview}->Clear;
-    $self->{iss_preview}->SetValue($text // '');
+    $self->{iss_preview}->ChangeValue($text // '');
     $self->{iss_preview}->SetInsertionPoint(0);
     $self->{iss_preview}->ShowPosition(0);
 }
@@ -3655,7 +3912,6 @@ sub _load_iss_into_form {
     $self->{iss_chk_desktop_icon}->SetValue($desktop ? 1 : 0);
     $self->{iss_chk_launch}->SetValue($launch ? 1 : 0);
     $self->{iss_chk_launch_checked}->SetValue($launch_checked);
-    $self->{iss_chk_launch_checked}->Enable($launch);
 
     if (_trim($path)) {
         $self->{_iss_saved_path} = $path;
@@ -3707,7 +3963,7 @@ my @branding_fields = qw(app_icon setup_icon start_icon desktop_icon welcome hea
 
 sub _branding_asset {
     my ($self, $key) = @_;
-    return $self->_resolve_project_file(_trim($self->{"art_$key"}->GetValue));
+    return $self->_resolve_project_file(App::Martha::InstallerPolicy::artwork_path(_trim($self->{"art_$key"}->GetValue)));
 }
 
 sub _branding_effective_asset {
@@ -3782,6 +4038,8 @@ sub _icon_layer {
 
 sub _convert_branding_icon {
     my ($self,$path)=@_;
+    my $root = $self->_project_root_path;
+    die "Choose a writable project folder before converting artwork.\n" unless length($root) && -d $root && -w $root;
     die "Image must be smaller than 32 MiB.\n" unless -f $path && -s $path <= 32*1024*1024;
     my $image = Wx::Image->new($path,wxBITMAP_TYPE_ANY);
     die "Could not decode image: $path\n" unless $image->IsOk;
@@ -3836,11 +4094,12 @@ sub preview_branding {
         return;
     }
     my ($w, $h) = $key eq 'welcome' ? (164, 314) : $key eq 'header' ? (55, 55) : (48, 48);
-    my $scaled = $image->Scale($w, $h, wxIMAGE_QUALITY_HIGH);
+    my ($sw, $sh) = App::Martha::IconAssets::fit_dimensions($image->GetWidth, $image->GetHeight, $w, $h);
+    my $scaled = $image->Scale($sw, $sh, wxIMAGE_QUALITY_HIGH);
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Branding preview'));
     my $sizer = Wx::BoxSizer->new(wxVERTICAL);
-    my $dimensions = $image->GetWidth . ' × ' . $image->GetHeight;
-    $sizer->Add(Wx::StaticText->new($dialog, wxID_ANY, "Source: $dimensions. Preview: $w × $h."), 0, wxALL, 10);
+    my $dimensions = $image->GetWidth . " \N{U+00D7} " . $image->GetHeight;
+    $sizer->Add(Wx::StaticText->new($dialog, wxID_ANY, "Source: $dimensions. Preview: $sw \N{U+00D7} $sh."), 0, wxALL, 10);
     $sizer->Add(Wx::StaticBitmap->new($dialog, wxID_ANY, Wx::Bitmap->new($scaled)), 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 10);
     $sizer->Add($dialog->CreateButtonSizer(wxOK), 0, wxALL | wxEXPAND, 10);
     $dialog->SetSizerAndFit($sizer);
@@ -4066,7 +4325,7 @@ sub _project_state_hash {
             release => ($self->{makefile_release}->GetValue // ''),
             exe     => ($self->{makefile_exe}->GetValue // ''),
         },
-        branding            => { map { $_ => $self->_path_for_project_field($self->{"art_$_"}->GetValue) } @branding_fields },
+        branding            => { map { $_ => $self->_path_for_project_field(App::Martha::InstallerPolicy::artwork_path($self->{"art_$_"}->GetValue)) } @branding_fields },
         iss_fields          => {
             app_name      => ($self->{iss_app_name}->GetValue // ''),
             app_version   => ($self->{iss_app_version}->GetValue // ''),
@@ -4186,14 +4445,13 @@ sub _apply_project_state {
         my $legacy_icon = $iss->{icon_path} // '';
         $branding = { map { $_ => $legacy_icon } qw(setup_icon start_icon desktop_icon) };
     }
-    $self->{"art_$_"}->ChangeValue($branding->{$_} // '') for @branding_fields;
+    $self->{"art_$_"}->ChangeValue(App::Martha::InstallerPolicy::artwork_path($branding->{$_})) for @branding_fields;
     $self->{iss_install_scope}->SetSelection(
         defined($iss->{install_scope}) ? $iss->{install_scope} : 0
     );
-    $self->{iss_chk_desktop_icon}->SetValue($iss->{desktop_icon} ? 1 : 0);
-    $self->{iss_chk_launch}->SetValue(!exists($iss->{launch_after}) || $iss->{launch_after} ? 1 : 0);
-    $self->{iss_chk_launch_checked}->SetValue(!exists($iss->{launch_checked}) || $iss->{launch_checked} ? 1 : 0);
-    $self->{iss_chk_launch_checked}->Enable($self->{iss_chk_launch}->GetValue);
+    $self->{iss_chk_desktop_icon}->SetValue(App::Martha::InstallerPolicy::default_flag($iss->{desktop_icon}));
+    $self->{iss_chk_launch}->SetValue(App::Martha::InstallerPolicy::default_flag($iss->{launch_after}));
+    $self->{iss_chk_launch_checked}->SetValue(App::Martha::InstallerPolicy::default_flag($iss->{launch_checked}));
 
     my $makefile_text = $data->{makefile_text} // '';
     my $txt_cmd_io = exists $data->{txt_cmd_io}
@@ -4438,6 +4696,7 @@ sub _save_project_to_path {
     $self->{_project_saved_path} = $path;
     $self->{_saved_project_settings} = $self->_project_settings_signature();
     $self->_remember_project($path);
+    $self->_refresh_packaging_dashboard;
     return 1;
 }
 
@@ -4457,6 +4716,7 @@ sub _init_recent_projects {
     $self->_refresh_recent_projects();
     for my $index (0 .. $#ids) {
         Wx::Event::EVT_MENU($self, $ids[$index], sub {
+            return unless $self->_control_allowed('menu_open_project');
             my $path = $self->{_recent_projects}[$index] or return;
             if (!-f $path) {
                 splice @{$self->{_recent_projects}}, $index, 1;
@@ -4508,7 +4768,7 @@ sub _refresh_recent_projects {
         $label =~ s/&/&&/g;
         $menu->Append($self->{_recent_project_ids}[$index], '&' . ($index + 1) . " $label", $path);
     }
-    $self->{_recent_projects_item}->Enable(@$paths > 0);
+    $self->{_recent_projects_item}->Enable(@$paths > 0 && $self->_control_allowed('menu_open_project'));
 }
 
 sub DoQuit {
@@ -5863,6 +6123,7 @@ sub _use_perl_script {
     $self->_compute_project_layout_from_script($path);
     $self->{_iss_pending_seed} = 1;
     $self->_seed_iss_fields_from_script() if $self->{notebook_1}->GetSelection == TAB_INNO;
+    $self->_refresh_packaging_dashboard;
 }
 
 sub _current_makefile_text {
@@ -7252,8 +7513,8 @@ sub _render_iss_preview {
     my ($self) = @_;
     $self->_diagnostic('Generate installer script requested', environment => $self->_active_environment_key);
     my $script = _trim($self->{perl_script_path}->GetValue);
-    if (!$script) {
-        $self->_append_io("[iss] Not generating preview (no script selected).\n");
+    if (!$script || !-f $script) {
+        $self->_append_io("[iss] Not generating preview (no valid script selected).\n");
         return;
     }
 
@@ -7447,6 +7708,7 @@ ISS3
     $self->_diagnostic('Installer branding resolved', assets => $self->_installer_art_keys,
         script_sha256 => $self->{_generated_iss_hash});
     $self->{_q}->enqueue("[iss] Preview generated.\n");
+    $self->_refresh_packaging_dashboard;
     return 1;
 }
 
@@ -7691,6 +7953,7 @@ sub compile_iss_file {
     $self->_warn_about_disk_space('Build Installer', _packaging_temp_locations(),
         ['installer output', $installer_path ? File::Basename::dirname($installer_path) : $self->_configured_release_path]);
     $self->{_installer_build_in_progress} = 1;
+    $self->_refresh_packaging_dashboard;
     $self->_append_io("\n=== Inno Setup compile ===\n");
     $self->_append_io("[iss] ISCC.exe=$iscc ($compiler_info)\n");
     $self->_append_io("[iss] Script=$iss_path\n");
@@ -7981,6 +8244,7 @@ sub save_project_file_as {
     # wxGlade: MyFrame::save_project_file_as <event_handler>
     # end wxGlade
 
+    return unless $self->_control_allowed('menu_save_project_as');
     my $directory = $self->{_project_saved_path} ? $self->_project_default_dir
         : $self->{_source_root} || _prepare_projects_folder();
     my $dlg = _rose_window(Wx::FileDialog->new(
@@ -8088,7 +8352,6 @@ sub _reset_project {
     $self->{iss_chk_launch}->SetValue(1)
         if $self->{iss_chk_launch};
     $self->{iss_chk_launch_checked}->SetValue(1);
-    $self->{iss_chk_launch_checked}->Enable(1);
 
     @{$self}{keys %environment}=values %environment;
     delete $self->{_standalone_environment};

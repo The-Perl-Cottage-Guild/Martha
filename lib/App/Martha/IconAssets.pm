@@ -5,6 +5,12 @@ use File::Spec;
 use File::Path qw(make_path);
 use Digest::SHA qw(sha256_hex);
 use App::Martha::FileOps ();
+sub fit_dimensions {
+    my ($w,$h,$max_w,$max_h) = @_;
+    die "Invalid image dimensions\n" unless $w > 0 && $h > 0 && $max_w > 0 && $max_h > 0;
+    my $scale = $max_w/$w < $max_h/$h ? $max_w/$w : $max_h/$h;
+    return (int($w*$scale+.5)||1, int($h*$scale+.5)||1);
+}
 sub layer_sizes { (16,24,32,48,256) }
 # A 32-bit DIB per ICO layer with bottom-up BGRA and an AND mask.
 # Input is row-major straight RGBA, transparent pixels get mask bits.
