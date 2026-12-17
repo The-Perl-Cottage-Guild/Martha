@@ -1,5 +1,17 @@
 # Martha release notes
 
+## 0.005_48 (import and activity test candidate)
+
+- Browse to an external entry and choose Import Script, Import Folder or Cancel.
+  Both import choices keep the active project identity and original files.
+  Folder contents retain their relative layout; existing paths are never merged or replaced.
+- The same import file picker accepts single Perl scripts and archives.
+- Global green/amber/red LED cluster shows working/ready, waiting and failed
+  states on every main tab, without additional labels.
+- Missing Makefile, .iss and .wxp files use their established paths without
+  save dialogs; existing changed files retain overwrite protections.
+- Native Windows qualification is required before promotion.
+
 ## 0.005_47 (project workflow test candidate)
 
 - New Project creates a named directory and a saved .wxp immediately, even without a Perl entry.

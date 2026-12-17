@@ -101,5 +101,128 @@ $frame->_reset_project;
     ok(-f File::Spec->catfile($base,'Created Through Dialog','Created Through Dialog.wxp'),'New Project dialog creates project file');
     is($frame->{perl_script_path}->GetValue,'','New Project dialog needs no source');
 }
+# The LED cluster is shared by all pages; state derives from actual work,
+# not a perpetual animation.
+$frame->_update_activity_leds;
+is($frame->_activity_led_mode,'waiting','empty project is amber');
+ok($frame->{activity_leds}->IsShown,'shared indicators visible');
+{
+    local $frame->{_activity_import}=1;
+    is($frame->_activity_led_mode,'working','active import blinks green');
+    local $frame->{_stop_after_step}=1;
+    is($frame->_activity_led_mode,'waiting','stop requested is amber');
+}
+{
+    local $frame->{_activity_result}='failed';
+    is($frame->_activity_led_mode,'failed','failed operation is red');
+}
+my $active_root=$frame->{_source_root};
+my $active_wxp=$frame->{_project_saved_path};
+my $external_dir=File::Spec->catdir($base,'External source');
+make_path($external_dir);
+my $external=File::Spec->catfile($external_dir,'demo.pl');
+$frame->_write_text_file($external,'print 42;');
+my $resource=File::Spec->catfile($external_dir,'resource.txt');
+$frame->_write_text_file($resource,'resource');
+my $decision=Wx::wxCANCEL();
+my @dialogs;
+{
+    local *MyFrame::_message_box=sub { push @dialogs,$_[1]; return $decision };
+    local *MyFrame::_choose_perl_script=sub { $external };
+    $frame->select_perl_script;
+    is($frame->{perl_script_path}->GetValue,'','cancel external import keeps empty entry');
+    ok(!-e File::Spec->catfile($active_root,'demo.pl'),'cancel creates no copy');
+    $decision=Wx::wxYES();
+    $frame->{iss_app_version}->SetValue('4.5.6');
+    $frame->select_perl_script;
+    my $copy=File::Spec->catfile($active_root,'demo.pl');
+    is(File::Spec->canonpath($frame->{perl_script_path}->GetValue),File::Spec->canonpath($copy),'Browse imports external script into active project');
+    ok(-f $external && -f $copy,'source and imported copy both exist');
+    ok(!-e File::Spec->catfile($active_root,'resource.txt'),'single-script choice copies no adjacent data');
+    is($frame->{iss_app_version}->GetValue,'4.5.6','import preserves settings');
+    is($frame->{_project_saved_path},$active_wxp,'import preserves project identity');
+    ok($frame->_open_project_from_path($active_wxp,1),'import persisted automatically');
+    is(File::Spec->canonpath($frame->{perl_script_path}->GetValue),File::Spec->canonpath($copy),'reopened project uses copied entry');
+    $decision=Wx::wxNO();
+    $frame->select_perl_script;
+    ok(!-e File::Spec->catfile($active_root,'resource.txt'),'folder collision cannot partially copy resources');
+    is(File::Spec->canonpath($frame->{perl_script_path}->GetValue),File::Spec->canonpath($copy),'collision keeps entry');
+    my $other=File::Spec->catfile($external_dir,'other.pl');
+    $frame->_write_text_file($other,'print 99;');
+    {
+        local *MyFrame::_choose_perl_script=sub { $other };
+        local *MyFrame::_save_project_to_path=sub {0};
+        $decision=Wx::wxYES();
+        $frame->select_perl_script;
+        ok(!-e File::Spec->catfile($active_root,'other.pl'),'failed project save rolls back copy');
+        is(File::Spec->canonpath($frame->{perl_script_path}->GetValue),File::Spec->canonpath($copy),'failed save restores previous entry');
+    }
+}
+delete $frame->{_activity_result};
+is($frame->_activity_led_mode,'ready','valid idle project steady green');
+{
+    local $frame->{_build_in_progress}=1;
+    is($frame->_activity_led_mode,'working','build activity drives green blinking');
+}
+$frame->{notebook_1}->SetSelection(2);
+$app->Yield;
+ok($frame->{activity_leds}->IsShown,'LEDs visible on Inno Setup');
+$frame->{notebook_1}->SetSelection(0);
+# Missing project and first generated files are created with no prompts.
+{
+    local *MyFrame::_message_box=sub { die "Unexpected dialog: $_[1]: $_[0]" };
+    local *Wx::FileDialog::ShowModal=sub { die "Unexpected file picker: ".$_[0]->GetTitle };
+    unlink $active_wxp or die $!;
+    ok($frame->_ensure_project_file,'deleted WXP recreated automatically');
+    ok(-f $active_wxp,'WXP exists after recovery');
+    local *MyFrame::_makefile_inputs=sub {'fixture-key'};
+    $frame->{_pending_makefile}="all:\n\tperl -e 1\n";
+    $frame->{_pending_recipe_key}='fixture-key';
+    ok($frame->_save_generated_makefile,'first generated Makefile saved without dialog');
+    ok(-f $frame->{_makefile_saved_path},'default Makefile exists');
+    my $iss=$frame->_save_reviewed_iss("[Setup]\nAppName=Test\n",1,0);
+    ok($iss && -f $iss,'first generated installer script saved without dialog');
+    unlink $frame->{_makefile_saved_path} or die $!;
+    $frame->{_pending_makefile}="all:\n\tperl -e 1\n";
+    $frame->{_pending_recipe_key}='fixture-key';
+    ok($frame->_save_generated_makefile,'deleted Makefile recreated without dialog');
+    unlink $iss or die $!;
+    ok($frame->_save_reviewed_iss("[Setup]\nAppName=Test\n",1,0),'deleted installer script recreated without dialog');
+}
+# The first action can be Import with one explicit file (no prior project).
+$frame->_reset_project;
+{
+    my $dest=File::Spec->catdir($base,'First import projects');
+    local *MyFrame::_default_projects_folder=sub { $dest };
+    local *MyFrame::_check_project_dependencies=sub {1};
+    local *MyFrame::_message_box=sub { die "Unexpected first import dialog: $_[1]: $_[0]" };
+    local *Wx::Dialog::ShowModal=sub {
+        my ($dlg)=@_;
+        die "Unexpected dialog: ".$dlg->GetTitle unless $dlg->GetTitle eq 'Import Project Source';
+        my @fields=grep { $_->isa('Wx::TextCtrl') } $dlg->GetChildren;
+        $fields[0]->SetValue($external);
+        return Wx::wxID_OK();
+    };
+    $frame->import_project_source;
+    my $new_root=File::Spec->catdir($dest,'demo');
+    ok(-f File::Spec->catfile($new_root,'demo.wxp'),'first-action script import immediately creates WXP');
+    ok(-f File::Spec->catfile($new_root,'demo.pl'),'first-action import copies selected source');
+    ok(!-e File::Spec->catfile($new_root,'resource.txt'),'first-action script import copies only selected file');
+    is(File::Spec->canonpath($frame->{perl_script_path}->GetValue),File::Spec->canonpath(File::Spec->catfile($new_root,'demo.pl')),'first-action imported entry active');
+}
+my $bundle=File::Spec->catdir($base,'External bundle');
+make_path($bundle,File::Spec->catdir($bundle,'share'));
+my $bundle_entry=File::Spec->catfile($bundle,'bundle.pl');
+$frame->_write_text_file($bundle_entry,'print 123;');
+$frame->_write_text_file(File::Spec->catfile($bundle,'share','data.txt'),'data');
+{
+    local *MyFrame::_message_box=sub { return Wx::wxNO() if $_[1] eq 'Import Perl Source'; die "Unexpected dialog: $_[1]: $_[0]" };
+    local *MyFrame::_choose_perl_script=sub { $bundle_entry };
+    $frame->select_perl_script;
+    my $dest=$frame->{_source_root};
+    ok(-f File::Spec->catfile($dest,'bundle.pl'),'confirmed folder import adds selected script');
+    ok(-f File::Spec->catfile($dest,'share','data.txt'),'confirmed folder import preserves adjacent resource layout');
+    ok(-f $bundle_entry,'folder import leaves original source');
+}
 done_testing;
 

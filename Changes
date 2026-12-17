@@ -1,5 +1,17 @@
 Revision history for App-Martha
 
+0.005_48  2026-12-16
+    - Import a selected Perl script or its containing folder into an
+      active project with confirmation. Stage copies, refuse collisions,
+      preserve original files and roll back if project persistence fails.
+    - Accept an individual Perl script in the existing import file picker,
+      creating a new project even when no project is active.
+    - Keep green, amber and red activity indicators visible across tabs;
+      green blinks only during actual work.
+    - Create missing Makefiles, installer scripts and project files using
+      their established paths without save dialogs. Keep overwrite review.
+      Persist the first entry and newly created recipe paths.
+
 0.005_47  2026-12-16
     - Create and persist an empty project before selecting its source.
     - Save imported projects before activating them; preserve source and

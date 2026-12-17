@@ -175,6 +175,8 @@ sub new {
 
     $self->{notebook_1} = MarthaProjectNotebook->new($self->{panel_1}, wxID_ANY);
     $self->{sizer_1}->Add($self->{notebook_1}, 1, wxEXPAND, 0);
+    # Independent of the selected page, in the unused end of the tab strip.
+    $self->_init_activity_leds;
 
     $self->{general_config_tab} = Wx::Panel->new($self->{notebook_1}, wxID_ANY);
     $self->{notebook_1}->AddPage($self->{general_config_tab}, "Package Application");
@@ -777,18 +779,20 @@ sub new {
     # Background worker communications.
     $self->{_q}     = Thread::Queue->new();
     $self->{_timer} = Wx::Timer->new($self, wxID_ANY);
-    my $status = $self->CreateStatusBar(3);
-    $status->SetStatusWidths(-3, -2, 0);
+    my $status = $self->CreateStatusBar(4);
+    $status->SetStatusWidths(-3, -2, 0, 0);
     my $activity = $self->{build_activity} = Wx::Gauge->new($status, wxID_ANY, 100);
     $activity->SetName('Build activity');
     $activity->Hide;
     Wx::Event::EVT_SIZE($status, sub {
         $_[1]->Skip;
         $self->_position_build_activity if $activity->IsShown;
+        $self->_position_activity_leds;
     });
     Wx::Event::EVT_TIMER($self, $self->{_timer}, sub {
         $self->_drain_worker_queue;
         $activity->Pulse if $activity->IsShown;
+        $self->_update_activity_leds;
     });
 
     $self->_apply_safe_default_paths();
@@ -1064,6 +1068,9 @@ sub _message_box {
         my $no = $dialog->FindWindow(wxID_NO);
         $no->SetDefault if $no;
     }
+    local $frame->{_activity_waiting}=1 if $frame;
+    local $frame->{_activity_dialog_error}=1 if $frame && ($style & wxICON_ERROR);
+    $frame->_update_activity_leds if $frame;
     my $result = $dialog->ShowModal;
     $$remember = $result == wxID_YES && $checkbox->GetValue ? 1 : 0 if $remember;
     $dialog->Destroy;
@@ -1275,6 +1282,7 @@ sub _add_packaging_dashboard {
     $old->Add($grid, 0, wxEXPAND);
     # StaticBox fonts can cascade to child controls on some wx ports.
     my $normal = Wx::SystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT);
+    $normal->SetWeight(wxFONTWEIGHT_NORMAL);
     $_->SetFont($normal) for $self->{workflow_box}->GetChildren;
     $tab->Layout;
 }
@@ -1372,6 +1380,7 @@ sub _packaging_stage_keys {
 
 sub _packaging_stage_started {
     my ($self, $stage, $message) = @_;
+    $self->{_activity_result}='';
     $self->{_packaging_active} = $stage;
     $self->{_packaging_started} = time;
     $self->{_packaging_phase} = $message;
@@ -1388,6 +1397,7 @@ sub _packaging_stage_started {
 
 sub _packaging_stage_finished {
     my ($self, $stage, $exit, $message) = @_;
+    $self->{_activity_result}=$exit ? 'failed' : '';
     my $keys = $self->_packaging_stage_keys;
     my $start_key = $self->{_packaging_start_key} // $keys->{$stage};
     my $changed = defined($self->{_packaging_start_key}) && $self->{_packaging_start_key} ne ($keys->{$stage} // '');
@@ -1425,8 +1435,11 @@ sub _run_dashboard_action {
             return;
         }
     }
+    return unless $self->_ensure_project_file;
+    $self->{_activity_result}='';
     my $ok = eval { $run->(); 1 };
     if (!$ok) {
+        $self->{_activity_result}='failed';
         my $error = $@;
         $self->_append_io($error);
         if (defined($stage) && ($self->{_packaging_active} // '') eq $stage) {
@@ -1447,6 +1460,7 @@ sub _stop_package_operation {
     my $op = delete $self->{_package_operation} or return;
     $self->{_last_package_operation_result} = App::Martha::PackagePlan::result($op, $completed);
     $self->{_last_package_operation_reason} = $reason;
+    $self->{_activity_result}='waiting' if !$completed && $reason =~ /stop|cancel/i && ($self->{_activity_result}//'') ne 'failed';
     $self->_diagnostic('Packaging operation ended', operation => $op->{id}, endpoint => $op->{endpoint}, completed => $completed ? 1 : 0, reason => $reason);
     $self->_append_io("[package] $reason\n");
 }
@@ -1464,8 +1478,30 @@ sub _operation_state {
         build => $snapshot->{build}[0], installer => $snapshot->{compiled} };
 }
 
+sub _ensure_project_file {
+    my ($self)=@_;
+    my $path=$self->{_project_saved_path};
+    return 1 unless length($path//''); # CLI / legacy fixture owns persistence
+    return 1 if -f $path && !-l $path;
+    return 1 if $self->_save_project_to_path($path,1);
+    _message_box("Could not recreate the project file:\n$path\n".($self->{_file_write_error}//''),
+        'Save Project',wxOK|wxICON_ERROR,$self);
+    return 0;
+}
+
+sub _record_first_generated_file {
+    my ($self)=@_;
+    my $project=$self->{_project_saved_path};
+    return 1 unless $project && defined($self->{_project_file_hash}) && !$self->{_batch_build};
+    return 1 if $self->_save_project_to_path($project,(!-e $project && !-l $project) ? 1 : 0);
+    _message_box("The generated file was saved, but Martha could not update the project file:\n$project\n".($self->{_file_write_error}//''),
+        'Save Project',wxOK|wxICON_ERROR,$self);
+    return 0;
+}
+
 sub _start_package_operation {
     my ($self, $endpoint, $force) = @_;
+    return unless $self->_ensure_project_file;
     delete @{$self}{qw(_last_package_operation_reason _last_package_operation_result)};
     return if $self->{_package_operation} || $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     my ($env) = eval { $self->_dependency_environment };
@@ -1623,6 +1659,7 @@ sub _refresh_packaging_dashboard {
     $self->{packaging_summary}->SetLabel($summary) if $self->{packaging_summary}->GetLabel ne $summary;
     $self->_set_makefile_button_enabled('button_5', App::Martha::BuildState::evaluate($snapshot, 'exe')->{enabled});
     $self->_refresh_control_state($snapshot);
+    $self->_update_activity_leds;
     $self->_show_makefile_next_step($snapshot->{controls}{saved_makefile}, !$busy);
 }
 
@@ -2896,6 +2933,113 @@ sub _refresh_run_makefile_button_state {
     $self->_refresh_packaging_dashboard;
 }
 
+# The status LEDs use a single small, non-focusable painted panel.
+# Keeping it outside the notebook pages makes status visible on every tab.
+sub _init_activity_leds {
+    my ($self)=@_;
+    my $pane=$self->{activity_leds}=Wx::Panel->new($self->{panel_1},wxID_ANY);
+    $pane->SetName('Martha activity indicators');
+    $pane->SetBackgroundColour(Wx::SystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
+    $pane->SetToolTip('Green: ready or working; amber: waiting; red: action failed.');
+    Wx::Event::EVT_PAINT($pane,sub {
+        my $dc=Wx::PaintDC->new($pane);
+        my ($w,$h)=$pane->GetClientSizeWH;
+        $dc->SetBackground(Wx::Brush->new($pane->GetBackgroundColour,wxBRUSHSTYLE_SOLID));
+        $dc->Clear;
+        my $state=$self->{_activity_led_state}//'waiting';
+        my $bright=$self->{_activity_led_bright}//1;
+        my @active=([39,153,74],[201,145,33],[181,51,48]);
+        my @dim=([155,170,153],[178,167,143],[173,151,150]);
+        my @state=('green','amber','red');
+        my $selected=$state eq 'working'||$state eq 'ready' ? 0 : $state eq 'failed' ? 2 : 1;
+        my $radius=int($h*0.24); $radius=4 if $radius<4;
+        for my $index (0..2) {
+            my $on=$index==$selected && ($state ne 'working' || $bright);
+            my $x=int(($index+0.5)*$w/3);
+            my $y=int($h/2);
+            $dc->SetPen(Wx::Pen->new(Wx::Colour->new(115,111,101),1,wxPENSTYLE_SOLID));
+            $dc->SetBrush(Wx::Brush->new(Wx::Colour->new(187,180,162),wxBRUSHSTYLE_SOLID));
+            $dc->DrawCircle($x,$y,$radius+2);
+            $dc->SetPen(Wx::Pen->new(Wx::Colour->new(100,98,89),1,wxPENSTYLE_SOLID));
+            $dc->SetBrush(Wx::Brush->new(Wx::Colour->new(@{($on?\@active:\@dim)->[$index]}),wxBRUSHSTYLE_SOLID));
+            $dc->DrawCircle($x,$y,$radius);
+            if ($on) {
+                $dc->SetPen(Wx::Pen->new(Wx::Colour->new(238,233,212),1,wxPENSTYLE_SOLID));
+                $dc->DrawPoint($x-2,$y-2);
+            }
+        }
+    });
+    Wx::Event::EVT_SIZE($self->{panel_1},sub { $_[1]->Skip; $self->_position_activity_leds; });
+}
+
+sub _position_activity_leds {
+    my ($self)=@_;
+    my $pane=$self->{activity_leds} or return;
+    return if $self->{_positioning_leds};
+    local $self->{_positioning_leds}=1;
+    my $book=$self->{notebook_1} or return;
+    return unless $book->GetPageCount;
+    my ($x,$y)=$book->GetPositionXY;
+    my ($width,$height)=$book->GetSizeWH;
+    my $font=$book->GetFont;
+    my $char=$book->GetCharHeight;
+    my $h=$char+7; $h=22 if $h<22;
+    my $w=3*($h+2);
+    my $left=$width-$w-8;
+    # Respect native tab hit boxes, particularly at high DPI. If the tab
+    # strip is genuinely full, relocate the cluster into the status bar.
+    my $occupied=0;
+    for my $idx (0..$book->GetPageCount-1) {
+        my ($tw)=$book->GetTextExtent($book->GetPageText($idx));
+        $occupied+=$tw+2*$char+18;
+    }
+    my @rect;
+    my $status=$self->GetStatusBar;
+    my $narrow=$left<$occupied && $status;
+    my $reserved=$narrow ? $w+6 : 0;
+    if ($status && ($self->{_activity_led_status_width}//0)!=$reserved) {
+        $self->{_activity_led_status_width}=$reserved;
+        $status->SetStatusWidths(-3,-2,($self->{build_activity} && $self->{build_activity}->IsShown ? 12*$status->GetCharWidth : 0),$reserved);
+    }
+    if ($narrow) {
+        $pane->Reparent($status) unless $pane->GetParent->GetId == $status->GetId;
+        my $bound=$status->GetFieldRect(3);
+        return unless $bound && $bound->GetWidth>4;
+        @rect=($bound->GetX+2,$bound->GetY+1,$bound->GetWidth-4,$bound->GetHeight-2);
+    } else {
+        $pane->Reparent($self->{panel_1}) unless $pane->GetParent->GetId == $self->{panel_1}->GetId;
+        @rect=($x+$left,$y+2,$w,$h);
+    }
+    my @old=($pane->GetPositionXY,$pane->GetSizeWH);
+    if (join(',',@rect) ne join(',',@old)) { $pane->SetSize(@rect); }
+    $pane->Raise;
+}
+
+sub _activity_led_mode {
+    my ($self)=@_;
+    return 'failed' if $self->{_activity_dialog_error};
+    return 'waiting' if $self->{_activity_waiting} || $self->{_stop_after_step};
+    return 'working' if $self->{_activity_import} || $self->{_packaging_active}
+        || $self->{_build_in_progress} || $self->{_installer_build_in_progress}
+        || $self->{_worker_active_attempt} || ($self->{build_activity} && $self->{build_activity}->IsShown);
+    return 'failed' if ($self->{_activity_result}//'') eq 'failed';
+    return 'waiting' if ($self->{_activity_result}//'') eq 'waiting' || !$self->_entry_available;
+    return 'ready';
+}
+
+sub _update_activity_leds {
+    my ($self)=@_;
+    my $pane=$self->{activity_leds} or return;
+    $self->_position_activity_leds;
+    my $state=$self->_activity_led_mode;
+    require Time::HiRes;
+    my $bright=$state ne 'working' || int(Time::HiRes::time()*2)%2;
+    return if ($self->{_activity_led_state}//'') eq $state && ($self->{_activity_led_bright}//-1)==$bright;
+    $self->{_activity_led_state}=$state;
+    $self->{_activity_led_bright}=$bright;
+    $pane->Refresh(0);
+}
+
 sub _position_build_activity {
     my ($self) = @_;
     my $bounds = $self->GetStatusBar->GetFieldRect(2);
@@ -2909,16 +3053,17 @@ sub _set_build_activity {
     my $status = $self->GetStatusBar;
     my $activity = $self->{build_activity};
     if (defined $phase) {
+        delete $self->{_activity_result};
         $status->SetStatusText($self->{_disk_warning} ? "$phase $self->{_disk_warning}" : $phase);
         $activity->SetToolTip($phase);
-        $status->SetStatusWidths(-3, -2, 12 * $status->GetCharWidth);
+        $status->SetStatusWidths(-3, -2, 12 * $status->GetCharWidth, $self->{_activity_led_status_width}//0);
         $self->_position_build_activity;
         $activity->Show;
         $activity->Pulse;
     } else {
         $activity->SetValue(0);
         $activity->Hide;
-        $status->SetStatusWidths(-3, -2, 0);
+        $status->SetStatusWidths(-3, -2, 0, $self->{_activity_led_status_width}//0);
     }
 }
 
@@ -2950,6 +3095,7 @@ sub _drain_worker_queue {
                         $self->_append_io("[DLL scan] Could not clean up $file: $error\n");
                     }
                 }
+                $self->{_activity_result}=$msg->{exit_code} ? 'failed' : '';
                 $self->_diagnostic('DLL scan finished', exit_code => $msg->{exit_code},
                     error => $msg->{error}, dll_count => scalar @{$msg->{dlls} // []});
                 $self->_append_io("\n[done] exit_code=$msg->{exit_code}\n");
@@ -4012,6 +4158,7 @@ sub _iss_preview_is_custom {
 
 sub _save_reviewed_iss {
     my ($self, $text, $managed, $replace_preview) = @_;
+    return unless $self->_ensure_project_file;
     my $path = $self->_default_iss_path;
     return unless length($path // '');
     require App::Martha::FileOps;
@@ -4085,6 +4232,7 @@ sub _save_reviewed_iss {
         $self->{_overwrite_installer} = 1;
     }
     $self->_append_io($expected eq $hash ? "[iss] Already current: $path\n" : "[iss] Saved: $path\n");
+    return unless length($expected) || $self->_record_first_generated_file;
     $self->_refresh_packaging_dashboard;
     return $path;
 }
@@ -4643,6 +4791,7 @@ sub _project_state_hash {
 sub _apply_project_state {
     my ($self, $data, $path) = @_;
     $data ||= {};
+    delete $self->{_activity_result};
     $self->{_overwrite_makefile} = $data->{overwrite_makefile} ? 1 : 0;
     $self->{_overwrite_installer} = $data->{overwrite_installer} ? 1 : 0;
     require App::Martha::Provenance;
@@ -6061,7 +6210,7 @@ sub import_project_source {
     my $update_destination;
     my @fields;
     for my $field (
-        ['SourceForge SVN page, HTTPS archive URL, local archive, or folder', ''],
+        ['Perl script (file only), source folder, archive, or HTTPS URL', ''],
         ['Projects folder', $initial_parent],
         ['Project folder name', ''],
         ['Project file name (.wxp)', ''],
@@ -6073,11 +6222,11 @@ sub import_project_source {
         $row->Add($control, 1, wxEXPAND);
         push @fields, $control;
         if (@fields == 1) {
-            my $archive = Wx::Button->new($dialog, wxID_ANY, 'Browse Archive...');
+            my $archive = Wx::Button->new($dialog, wxID_ANY, 'Browse File...');
             $row->Add($archive, 0, wxLEFT, 8);
             Wx::Event::EVT_BUTTON($dialog, $archive->GetId, sub {
-                my $picker = _rose_window(Wx::FileDialog->new($dialog, 'Open Source Archive', '', '',
-                    'Source archives (*.zip;*.tar.gz;*.tgz;*.gz)|*.zip;*.tar.gz;*.tgz;*.gz',
+                my $picker = _rose_window(Wx::FileDialog->new($dialog, 'Open Source File', '', '',
+                    'Perl scripts and archives (*.pl;*.pm;*.zip;*.tar.gz;*.tgz;*.gz)|*.pl;*.pm;*.zip;*.tar.gz;*.tgz;*.gz|All files (including extensionless scripts)|*',
                     wxFD_OPEN | wxFD_FILE_MUST_EXIST));
                 $control->SetValue($picker->GetPath) if $picker->ShowModal == wxID_OK;
                 $picker->Destroy;
@@ -6141,8 +6290,9 @@ sub import_project_source {
     IMPORT: while ($dialog->ShowModal == wxID_OK) {
         my ($input, $parent, $name, $filename) = map { _trim($_->GetValue) } @fields;
         my $source_folder = -d $input;
+        my $single_script = App::Martha::SourceImport::is_perl_script($input);
         unless ($input =~ m{\Ahttps://}i || -f $input || $source_folder) {
-            _message_box('Paste a SourceForge SVN page or HTTPS archive URL, or choose a local archive or folder.',
+            _message_box('Paste a SourceForge SVN page or HTTPS archive URL, or choose a Perl script, archive or folder.',
                 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
             next IMPORT;
         }
@@ -6201,6 +6351,8 @@ sub import_project_source {
             _message_box($@, 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
             next IMPORT;
         }
+        local $self->{_activity_import}=1;
+        delete $self->{_activity_result};
         my $progress_text = 'Preparing the destination and source files...';
         $self->SetStatusText('Importing project source...');
         my $progress = _rose_window(Wx::ProgressDialog->new('Importing Project Source', $progress_text,
@@ -6230,7 +6382,7 @@ sub import_project_source {
             _message_box("Cannot create a staging folder:\n$error", 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
             next IMPORT;
         }
-        my $source_kind = $source_folder ? 'folder' : -f $input ? 'archive' : 'URL';
+        my $source_kind = $source_folder ? 'folder' : $single_script ? 'script' : -f $input ? 'archive' : 'URL';
         $self->_diagnostic('Import started', source => $input, source_kind => $source_kind,
             destination => $target, staging => "$staging");
         my $cancel = Thread::Queue->new();
@@ -6281,6 +6433,7 @@ sub import_project_source {
             next IMPORT;
         }
         if ($result->{error}) {
+            $self->{_activity_result}='failed';
             $self->SetStatusText('Could not import project source.');
             my $tree = App::Martha::SourceImport::sourceforge_tree($input);
             $custom_name = 1 if $tree;
@@ -6356,10 +6509,92 @@ sub select_perl_script {
     my $path = $self->_choose_perl_script() or return;
     my $root = $self->{_source_root};
     if (!$root || !_pcdem_inside($root, $path)) {
-        _message_box("This source is outside the active project. Choose a file inside the project, or use Import Project Source to create a separate project from its folder.", 'External Perl Source', wxOK | wxICON_WARNING, $self);
+        return $self->_import_external_entry($path);
+    }
+    my $first=!length(_trim($self->{perl_script_path}->GetValue));
+    $self->_use_perl_script($path);
+    my $project=$self->{_project_saved_path};
+    if ($project && ($first || !-f $project)) {
+        my $expected=(!-e $project && !-l $project) ? '' : $self->{_project_file_hash};
+        unless ($self->_save_project_to_path($project,0,$expected)) {
+            _message_box("Could not save the selected entry. Your project is still open.\n".($self->{_file_write_error}//''),
+                'Save Project',wxOK|wxICON_ERROR,$self);
+        }
+    }
+}
+
+# Browse outside the project means import, not a project switch. All copies
+# are staged before publication; a failed save restores the previous entry.
+sub _import_external_entry {
+    my ($self,$path)=@_;
+    require App::Martha::SourceImport;
+    my $root=$self->{_source_root};
+    my $project=$self->{_project_saved_path};
+    return unless $root && -d $root && $project && App::Martha::SourceImport::is_perl_script($path);
+    my $folder=File::Basename::dirname($path);
+    my $name=File::Basename::basename($path);
+    my $choice=_message_box("The selected script is outside the current project.\n$path\n\nImport into:\n$root\n\nImport Script copies only this file. Import Folder copies the containing folder's contents, including modules and resources. Original files stay unchanged.",
+        'Import Perl Source',wxYES_NO|wxCANCEL|wxICON_QUESTION,$self,'Import Script','Import Folder');
+    return unless $choice == wxYES || $choice == wxNO;
+    my $input=$choice == wxYES ? $path : $folder;
+    my $before=$self->_project_state_hash($project);
+    my $before_hash=$self->{_project_file_hash};
+    my $before_saved=$self->{_saved_project_settings};
+    my $before_log=$self->{txt_cmd_io}->GetValue;
+    my ($owned,$progress,$staging,$applied);
+    local $self->{_activity_import}=1;
+    $self->{_activity_result}='';
+    my $ok=eval {
+        # Stage beside the project, not within the input tree.
+        $staging=File::Temp->newdir('.martha-entry-XXXXXX',DIR=>File::Basename::dirname($root),CLEANUP=>1);
+        $progress=_rose_window(Wx::ProgressDialog->new('Importing Perl Source','Copying source...',100,$self,
+            wxPD_APP_MODAL|wxPD_CAN_ABORT|wxPD_ELAPSED_TIME));
+        my $last=0;
+        my $check=sub {
+            if (time != $last) {
+                $last=time;
+                die "Import canceled.\n" unless $progress->Pulse;
+            }
+        };
+        my $stage=App::Martha::SourceImport::stage($input,"$staging",$check,sub {
+            die "Import canceled.\n" unless $progress->Pulse($_[0]);
+        });
+        die "Import canceled.\n" unless $progress->Pulse('Checking project destinations...');
+        $owned=App::Martha::SourceImport::install_staged($stage->{root},$root,$check);
+        $progress->Destroy; undef $progress;
+        my $entry=File::Spec->catfile($root,$name);
+        die "Selected entry was not copied.\n" unless -f $entry;
+        $applied=1;
+        $self->_use_perl_script($entry);
+        # Recreate a deleted .wxp exclusively; otherwise protect its saved hash.
+        my $expected=(!-e $project && !-l $project) ? '' : $before_hash;
+        die "Could not save the current project.\n".($self->{_file_write_error}//'')
+            unless $self->_save_project_to_path($project,0,$expected);
+        1;
+    };
+    my $error=$@;
+    $progress->Destroy if $progress;
+    unless ($ok) {
+        my $retained=$owned ? App::Martha::SourceImport::rollback_installed($owned) : [];
+        if ($applied) {
+            my $restored=eval { $self->_apply_project_state($before,$project); 1 };
+            $self->{_project_file_hash}=$before_hash;
+            $self->{_saved_project_settings}=$before_saved;
+            $self->_replace_output($before_log);
+            $error.="\nCould not restore previous settings: $@" unless $restored;
+        }
+        $error.="\nFiles retained for safety:\n".join("\n",@$retained) if @$retained;
+        $self->{_activity_result}=$error =~ /^Import canceled/ ? 'waiting' : 'failed';
+        $self->SetStatusText($error =~ /^Import canceled/ ? 'Import canceled.' : 'Import failed. See Output.');
+        $self->_append_io("[import] $error");
+        _message_box($error,'Import Perl Source',wxOK|wxICON_ERROR,$self) unless $error =~ /^Import canceled/;
+        $self->_refresh_packaging_dashboard;
         return;
     }
-    $self->_use_perl_script($path);
+    $self->_append_io("[project] Imported $path into the active project.\n");
+    $self->SetStatusText('Source imported and project saved.');
+    $self->_refresh_packaging_dashboard;
+    return 1;
 }
 
 sub _choose_perl_script {
@@ -6416,6 +6651,7 @@ sub _use_perl_script {
     return if $self->{_source_root} && !_pcdem_inside($self->{_source_root}, $path);
     $self->_invalidate_makefile();
     $self->{perl_script_path}->ChangeValue($path);
+    delete $self->{_activity_result};
     $self->_append_io("Selected: $path\n");
     $self->_compute_project_layout_from_script($path);
     $self->{_iss_pending_seed} = 1;
@@ -6783,6 +7019,7 @@ sub save_project_makefile {
 sub _save_generated_makefile {
     my ($self) = @_;
     my $makefile = $self->{_pending_makefile} or return;
+    return unless $self->_ensure_project_file;
     if (($self->{_pending_recipe_key} // '') ne (eval { $self->_makefile_inputs } // '')) {
         _message_box('Build inputs changed. Generate a fresh Makefile.', 'Save Makefile', wxOK | wxICON_WARNING, $self);
         return;
@@ -6797,6 +7034,8 @@ sub _save_generated_makefile {
     }
 
     my $suggested = File::Spec->catfile($default_dir || '.', $default_name);
+    return $self->_accept_generated_makefile($suggested, '')
+        if !-e $suggested && !-l $suggested;
     if (-f $suggested) {
         require App::Martha::FileOps;
         my $expected = eval { App::Martha::FileOps::fingerprint($suggested) };
@@ -6894,6 +7133,7 @@ sub _accept_generated_makefile {
         $self->_restore_mode_build($record);
     }
     $self->_append_io("[makefile] " . ($identical ? "Already up to date: " : "Saved: ") . "$path\n");
+    return unless length($expected) || $self->_record_first_generated_file;
     $self->_refresh_run_makefile_button_state();
     return 1;
 }
@@ -8392,7 +8632,7 @@ sub save_project_file {
         return $self->save_project_file_as($event);
     }
 
-    if ($self->_save_project_to_path($path)) {
+    if ($self->_save_project_to_path($path, (!-e $path && !-l $path) ? 1 : 0)) {
         $self->_append_io("[project] Saved: $path
 ");
         _message_box("Saved:
@@ -8547,6 +8787,7 @@ sub _persist_initial_project {
 
 sub _reset_project {
     my ($self) = @_;
+    delete $self->{_activity_result};
     $self->{_overwrite_makefile} = $self->{_overwrite_installer} = 0;
     my %environment = map { $_ => $self->{$_} } qw(_local_environment_id _pcdem_environment_id _environment_name _environment_requirements);
     delete @{$self}{qw(_provenance _mode_artifacts _zip_exports _zip_folder)};

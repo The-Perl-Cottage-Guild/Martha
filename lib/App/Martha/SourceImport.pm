@@ -148,6 +148,14 @@ sub sourceforge_tree {
         ? ("https://sourceforge.net$1", $2) : ();
 }
 
+# Match the same source types as the GUI's entry picker.
+sub is_perl_script {
+    my ($path) = @_;
+    return 0 unless -f $path;
+    my $name = basename($path);
+    return $name =~ /[.](?:pl|pm)\z/i || $name !~ /[.]/;
+}
+
 sub suggested_name {
     my ($source) = @_;
     return '' unless length $source;
@@ -158,7 +166,7 @@ sub suggested_name {
     $source =~ tr{\\}{/};
     my $name = basename($source);
     return $name if $folder && length($name) && $name !~ m{\A(?:/|\.{1,2})\z};
-    $name =~ s/\.(?:zip|tar\.gz|tgz|gz)\z//i;
+    $name =~ s/\.(?:zip|tar\.gz|tgz|gz|pl|pm)\z//i;
     $name =~ s/-svn-r[0-9]+(?:-.+)?\z//i;
     $name =~ s/[^a-zA-Z0-9._-]+/-/g;
     return $name =~ /[a-zA-Z0-9]/ ? $name : 'imported-project';
@@ -210,23 +218,99 @@ sub _copy_folder {
             $files += _copy_folder($path, $copy, $staging_name, $check, $copied);
             next;
         }
-        _check_link($path);
-        die "Unsupported source file: $path\n" unless -f $path;
-        open my $input, '<:raw', $path or die "Cannot read $path: $!\n";
-        sysopen my $output, $copy, O_WRONLY | O_CREAT | O_EXCL or die "Cannot create $copy: $!\n";
-        binmode $output or die "Cannot set binary mode for $copy: $!\n";
-        while (1) {
-            $check->();
-            my $size = read($input, my $bytes, 65536);
-            die "Cannot read $path: $!\n" unless defined $size;
-            last unless $size;
-            print {$output} $bytes or die "Cannot write $copy: $!\n";
-        }
-        close $output or die "Cannot finish writing $copy: $!\n";
+        _copy_file($path, $copy, $check);
         ++$files;
         $copied->();
     }
     return $files;
+}
+
+sub _copy_file {
+    my ($path,$copy,$check)=@_;
+    _check_link($path);
+    die "Unsupported source file: $path\n" unless -f $path;
+    open my $input, '<:raw', $path or die "Cannot read $path: $!\n";
+    sysopen my $output, $copy, O_WRONLY | O_CREAT | O_EXCL or die "Cannot create $copy: $!\n";
+    binmode $output or die "Cannot set binary mode for $copy: $!\n";
+    while (1) {
+        $check->();
+        my $size = read($input, my $bytes, 65536);
+        die "Cannot read $path: $!\n" unless defined $size;
+        last unless $size;
+        print {$output} $bytes or die "Cannot write $copy: $!\n";
+    }
+    close $output or die "Cannot finish writing $copy: $!\n";
+}
+
+# Install a staged tree into an existing project, without merging or replacing
+# any existing top-level path. Each created file is recorded for rollback.
+sub install_staged {
+    my ($staged,$root,$check) = @_;
+    $check ||= sub {};
+    require App::Martha::FileOps;
+    _check_link($root);
+    die "Project folder is unavailable: $root\n" unless -d $root;
+    opendir my $dh,$staged or die "Cannot inspect staged source: $!\n";
+    my @names=sort grep { $_ ne '.' && $_ ne '..' } readdir $dh;
+    closedir $dh;
+    opendir my $existing,$root or die "Cannot inspect project: $!\n";
+    my %seen=map {lc($_)=>1} readdir $existing;
+    closedir $existing;
+    for my $name (@names) {
+        my $dest=_member_path($root,$name);
+        die "Source would replace an existing project item: $dest\n"
+            if !$dest || -e $dest || -l $dest || $seen{lc $name}++;
+    }
+    my @owned;
+    my $install;
+    $install=sub {
+        my ($src,$dest)=@_;
+        $check->();
+        _check_link($src);
+        if (-d $src) {
+            mkdir $dest or die "Cannot create $dest: $!\n";
+            push @owned,[$dest,undef];
+            opendir my $dir,$src or die "Cannot read $src: $!\n";
+            my @children=sort grep { $_ ne '.' && $_ ne '..' } readdir $dir;
+            closedir $dir;
+            for my $name (@children) {
+                my $target=_member_path($dest,$name) or die "Invalid source path: $name\n";
+                $install->(File::Spec->catfile($src,$name),$target);
+            }
+        } else {
+            my $hash=App::Martha::FileOps::promote($src,$dest,'');
+            push @owned,[$dest,$hash];
+        }
+    };
+    my $ok=eval {
+        $install->(File::Spec->catfile($staged,$_),File::Spec->catfile($root,$_)) for @names;
+        1;
+    };
+    undef $install;
+    unless ($ok) {
+        my $error=$@;
+        my $retained=rollback_installed(\@owned);
+        $error.="Files retained for safety:\n".join("\n",@$retained)."\n" if @$retained;
+        die $error;
+    }
+    return \@owned;
+}
+
+sub rollback_installed {
+    my ($owned)=@_;
+    require App::Martha::FileOps;
+    my @retained;
+    for my $row (reverse @$owned) {
+        my ($path,$hash)=@$row;
+        if (defined $hash) {
+            # Never delete a file that has been edited since we published it.
+            next unless -e $path || -l $path;
+            push @retained,$path unless eval { App::Martha::FileOps::fingerprint($path) eq $hash && unlink $path };
+        } else {
+            push @retained,$path unless rmdir $path;
+        }
+    }
+    return \@retained;
 }
 
 sub _sourceforge_archive {
@@ -290,6 +374,14 @@ sub stage {
         my $show_copied = _progress_counter($progress, 'Copying source files... %d copied');
         die "The folder contains no source files.\n"
             unless _copy_folder($source, $root, basename($staging), $check, sub { $show_copied->(++$count) });
+    } elsif (is_perl_script($source)) {
+        $progress->('Copying selected Perl script...');
+        mkdir $root or die "Cannot create folder $root: $!\n";
+        my $name=basename($source);
+        my $dest=_member_path($root,$name) or die "Unsupported script name: $name\n";
+        _copy_file($source,$dest,$check);
+        $progress->('Looking for Perl entry points...');
+        return {root=>$root, programs=>[$name]};
     } else {
         ($root, $checksum) = _stage_archive($source, $staging, $root, $check, $progress);
     }

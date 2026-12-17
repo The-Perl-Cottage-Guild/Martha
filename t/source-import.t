@@ -85,4 +85,35 @@ is(App::Martha::SourceImport::suggested_name('https://sourceforge.net/p/kephra/s
 is(App::Martha::SourceImport::suggested_name('C:\Downloads\kephra-svn-r750-dev-stable.zip'),
     'kephra', 'stable name from a locally downloaded SourceForge snapshot');
 
+# Explicit file import uses only the selected entry (including .pm and
+# extensionless scripts), while folder import retains adjacent resources.
+for my $name ('chosen.pl','Chosen.pm','entry') {
+    my $input=File::Spec->catfile($workspace,$name);
+    open my $file,'>:raw',$input or die $!;
+    print {$file} 'print 42;';
+    close $file;
+    my $stage=App::Martha::SourceImport::stage($input,tempdir(DIR=>$workspace));
+    is_deeply($stage->{programs},[$name],"$name is the exact entry");
+    is(App::Martha::SourceImport::suggested_name($input),$name =~ s/[.](?:pl|pm)\z//ir,"$name suggests a project name");
+    my $project=tempdir(DIR=>$workspace);
+    my $owned=App::Martha::SourceImport::install_staged($stage->{root},$project);
+    ok(-f File::Spec->catfile($project,$name),"$name copied into project");
+    ok(-f $input,"$name original remains");
+    my $repeat=App::Martha::SourceImport::stage($input,tempdir(DIR=>$workspace));
+    eval { App::Martha::SourceImport::install_staged($repeat->{root},$project) };
+    like($@,qr/replace an existing project item/,"$name collision is refused");
+    is_deeply(App::Martha::SourceImport::rollback_installed($owned),[],"$name rolls back");
+    ok(!-e File::Spec->catfile($project,$name),"$name staged copy removed");
+}
+my $tree=App::Martha::SourceImport::stage($folder,tempdir(DIR=>$workspace));
+my $target=tempdir(DIR=>$workspace);
+my $owned=App::Martha::SourceImport::install_staged($tree->{root},$target);
+ok(-f File::Spec->catfile($target,'demo','share','message.txt'),'active-project folder import keeps resource layout');
+is_deeply(App::Martha::SourceImport::rollback_installed($owned),[],'folder rollback removes only owned copies');
+ok(!-e File::Spec->catdir($target,'demo'),'rollback leaves no partial imported directory');
+my $canceled=App::Martha::SourceImport::stage($folder,tempdir(DIR=>$workspace));
+my $count=0;
+eval { App::Martha::SourceImport::install_staged($canceled->{root},$target,sub { die "Canceled\n" if ++$count>3 }) };
+like($@,qr/Canceled/,'active-project publication supports cancellation');
+ok(!-e File::Spec->catdir($target,'demo'),'canceled publication rolls back');
 done_testing;
