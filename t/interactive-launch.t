@@ -1,0 +1,40 @@
+use strict;
+use warnings;
+use Test::More;
+use File::Spec;
+use File::Temp qw(tempdir);
+use Time::HiRes qw(time sleep);
+use App::Martha::InteractiveLaunch ();
+my $dir = tempdir('martha launch XXXX', TMPDIR=>1, CLEANUP=>1);
+my $exe = File::Spec->catfile($dir, 'App With Spaces.exe');
+my $q = \&App::Martha::InteractiveLaunch::windows_arg;
+is($q->('C:\\My App\\'), '"C:\\My App\\\\"', 'trailing backslash escaped in quoted argument');
+is($q->('a"b'), '"a\\"b"', 'embedded quote escaped');
+my $gui = App::Martha::InteractiveLaunch::exe_request($exe,$dir,0);
+is($gui->{program},$exe,'application is invoked directly');
+is($gui->{command},$q->($exe),'EXE path quoted as one argument');
+is($gui->{flags},0,'GUI executable needs no new console');
+is(App::Martha::InteractiveLaunch::exe_request($exe,$dir,1)->{flags},0x10,'console executable gets own console');
+my $script = File::Spec->catfile($dir,'source with spaces.pl');
+open my $fh,'>',$script or die $!;
+print {$fh} <<'PL';
+open my $start,'>','started' or die $!;
+print {$start} $^X; close $start;
+sleep 4;
+open my $end,'>','finished' or die $!;
+close $end;
+PL
+close $fh;
+my $command = $^O eq 'MSWin32' ? join(' ',map { $q->($_) } ($^X,$script))
+    : join(' ',map { my $x=$_; $x =~ s/'/'"'"'/g; "'$x'" } ($^X,$script));
+my $request = App::Martha::InteractiveLaunch::source_request($command,$dir,0);
+is($request->{flags},0x08000000,'GUI source uses hidden console host');
+my $begin=time;
+ok(App::Martha::InteractiveLaunch::launch($request),'launch returns successfully');
+cmp_ok(time-$begin,'<',3,'launch returns before child exits');
+ok(!-e File::Spec->catfile($dir,'finished'),'application still running or starting');
+my $deadline=time+20;
+while (!-e File::Spec->catfile($dir,'finished') && time < $deadline) { sleep .1 }
+ok(-e File::Spec->catfile($dir,'started'),'child runs in requested working directory');
+ok(-e File::Spec->catfile($dir,'finished'),'child completes independently');
+done_testing;

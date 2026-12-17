@@ -158,6 +158,10 @@ sub new {
         $self->{"menu_quick_$kind"} = $quick_menu->Append(wxID_ANY, 'From '.ucfirst($kind).'...', '');
     }
     $wxglade_tmp_menu->AppendSubMenu($quick_menu, 'Quick Package');
+    my $capture_menu = Wx::Menu->new();
+    $self->{menu_capture_source} = $capture_menu->Append(wxID_ANY, 'Run Perl Source (wait for exit)', '');
+    $self->{menu_capture_exe} = $capture_menu->Append(wxID_ANY, 'Run EXE (wait for exit)', '');
+    $wxglade_tmp_menu->AppendSubMenu($capture_menu, 'Run with Output');
     $self->{Exit} = $wxglade_tmp_menu->Append(wxID_ANY, "Exit", "");
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "File");
     $wxglade_tmp_menu = Wx::Menu->new();
@@ -715,6 +719,12 @@ sub new {
             $self->_quick_package_start($kind) if $self->_control_allowed("menu_quick_$kind");
         });
     }
+    Wx::Event::EVT_MENU($self, $self->{menu_capture_source}->GetId, sub {
+        $self->_run_dashboard_action('source', sub { $self->_test_project_source(1) });
+    });
+    Wx::Event::EVT_MENU($self, $self->{menu_capture_exe}->GetId, sub {
+        $self->_run_dashboard_action('exe', sub { $self->run_exe_file(undef, 1) });
+    });
     Wx::Event::EVT_MENU($self, $self->{Exit}->GetId, $self->can('DoQuit'));
     Wx::Event::EVT_MENU($self, $self->{menu_optional_tools}->GetId, $self->can('guarded_project_action'));
     Wx::Event::EVT_BUTTON($self, $self->{edit_source}->GetId, $self->can('guarded_project_action'));
@@ -1348,22 +1358,8 @@ sub _makefile_recipe {
 
 sub _packaging_path_key {
     my ($path) = @_;
-    return '' unless defined($path) && length($path);
     require App::Martha::Profiles;
-    my $key = -e $path ? App::Martha::Profiles::canonical_path($path) : undef;
-    unless (defined $key) {
-        my $absolute = File::Spec->canonpath(File::Spec->rel2abs($path));
-        my $parent = File::Basename::dirname($absolute);
-        # The output directory and EXE may both be missing before a build.
-        # Resolve the existing ancestor so creation does not change the key.
-        $key = $absolute eq $parent ? $absolute
-            : File::Spec->catfile(_packaging_path_key($parent), File::Basename::basename($absolute));
-    }
-    if ($^O eq 'MSWin32') {
-        $key =~ tr{\\}{/};
-        return lc $key;
-    }
-    return $key;
+    return App::Martha::Profiles::path_key($path);
 }
 
 sub _packaging_stage_keys {
@@ -1555,7 +1551,7 @@ sub _record_first_generated_file {
 }
 
 sub _start_package_operation {
-    my ($self, $endpoint, $force) = @_;
+    my ($self, $endpoint, $force, $capture_run) = @_;
     return unless $self->_ensure_project_file;
     delete @{$self}{qw(_last_package_operation_reason _last_package_operation_result _package_cancel_reason)};
     return if $self->{_package_operation} || $self->{_build_in_progress} || $self->{_installer_build_in_progress};
@@ -1591,6 +1587,7 @@ sub _start_package_operation {
         id => join('-', $$, time, ++$self->{_package_operation_number}), endpoint => $endpoint, force => $force ? 1 : 0,
         mode => $state->{mode}, environment => $state->{environment}, source => $state->{source},
         configuration => $state->{configuration}, installer_form => $state->{installer_form},
+        capture_run => $capture_run ? 1 : 0,
     };
     if (my $quick = $self->{_quick_package}) {
         $self->{_package_operation}{dependency_key} = $quick->{dependency_key}
@@ -1612,7 +1609,7 @@ sub _continue_package_operation {
     if ($step eq 'stop') { $self->_stop_package_operation(App::Martha::PackagePlan::stop_reason($op,$state)); return }
     if ($step eq 'run') {
         $self->_stop_package_operation('Build verified; running EXE as requested.');
-        return $self->run_exe_file;
+        return $self->run_exe_file(undef, $op->{capture_run});
     }
     my $started = eval { $step eq 'installer' ? $self->compile_iss_file(undef, 1) : $self->_build_project_exe };
     if (!$started) {
@@ -1689,6 +1686,7 @@ sub _refresh_packaging_dashboard {
         my $decision = App::Martha::BuildState::evaluate($snapshot, $stage);
         my ($enabled, $state, $text) = @{$decision}{qw(enabled state label)};
         $button->Enable($enabled);
+        $self->{"menu_capture_$stage"}->Enable($enabled) if $self->{"menu_capture_$stage"};
         my $dot = $state eq 'working' && time % 2 ? "\N{U+25CB}" : "\N{U+25CF}";
         my $message = $source ? "$dot $text" : "";
         if ($label->GetLabel ne $message || ($self->{_dashboard_enabled}{$stage} // -1) != $enabled) {
@@ -2313,8 +2311,33 @@ sub _play_project {
     return;
 }
 
+# An interactive launch is not a packaging worker or a successful exit test.
+sub _launch_interactive {
+    my ($self, $stage, $spec, $previous) = @_;
+    require App::Martha::InteractiveLaunch;
+    my $ok = eval { App::Martha::InteractiveLaunch::launch($spec); 1 };
+    my $error = $@;
+    my $key = $self->_packaging_stage_keys->{$stage};
+    my $name = $stage eq 'source' ? 'Perl source' : 'EXE';
+    my $message = $ok ? "$name launched independently." : "$name could not start.";
+    $self->{_activity_result} = $ok ? '' : 'failed';
+    unless ($previous) {
+        $self->{_packaging_results}{$stage} = $ok ? 'Launched' : 'Failed';
+        $self->{_packaging_result_keys}{$stage} = $key;
+        $self->{_packaging_attempts}{$stage} = { key => $key, time => time,
+            result => $self->{_packaging_results}{$stage}, reason => $message };
+    }
+    $self->_diagnostic('Interactive launch', stage => $stage, launched => $ok ? 1 : 0,
+        cwd => $spec->{cwd}, previous => $previous ? 1 : 0, error => $error);
+    $self->_append_io("[$stage] $message" . ($ok ? " Exit and output are not monitored.\n" : "\n$error"));
+    $self->SetStatusText($message);
+    $self->_refresh_packaging_dashboard;
+    _message_box($error || $message, "Run $name", wxOK | wxICON_ERROR, $self) unless $ok;
+    return $ok ? 1 : 0;
+}
+
 sub _test_project_source {
-    my ($self) = @_;
+    my ($self, $capture) = @_;
     my $script = Cwd::abs_path($self->{perl_script_path}->GetValue // '');
     die "Select an existing Perl entry script.\n" unless $script && -f $script;
     require App::Martha::Dependencies;
@@ -2325,6 +2348,14 @@ sub _test_project_source {
     my $queue = $self->{_q};
     $self->_diagnostic_environment('Test Perl source', $env, command => $command, cwd => $root);
     $self->_append_io("[source] $env->{perl}\n[source] $script\n[source] Working directory: $root\n");
+    unless ($capture) {
+        require App::Martha::InteractiveLaunch;
+        local @ENV{qw(PERLLIB PERL_LOCAL_LIB_ROOT)};
+        delete @ENV{qw(PERLLIB PERL_LOCAL_LIB_ROOT)};
+        return $self->_launch_interactive('source',
+            App::Martha::InteractiveLaunch::source_request($command, $root,
+                ($self->{_build_mode} // '') eq 'console'));
+    }
     $self->_packaging_stage_started('source', 'Testing Perl source...');
     $self->_start_build_worker('Test Source', 'SOURCE_DONE', sub {
         my ($cmd, $output) = @_;
@@ -6455,16 +6486,18 @@ sub _quick_package_tick {
         $q->{dependency_key} = eval { $self->_makefile_inputs } // '';
         $phase = $q->{phase} = 'ready';
     }
-    if ($phase eq 'ready' || $phase eq 'source_failed') {
-        my $message = $phase eq 'source_failed' ? "Source test failed. Review Output before packaging."
+    if ($phase eq 'ready' || $phase eq 'source_failed' || $phase eq 'source_launched') {
+        my $message = $phase eq 'source_failed' ? "Source launch failed. Review Output before packaging."
+            : $phase eq 'source_launched' ? "Perl source launched independently. Choose Package Now when ready, or Cancel to leave the project open."
             : "Project saved. Dependencies are ready.\n\nRun the Perl source first, or package the application now?";
         my ($choice, $zip) = $self->_quick_package_choice('Quick Package', $message,
             ['Run Perl Source', 'Package Now', 'Cancel'], $q->{zip}, ($phase eq 'source_failed' ? 'error' : 'question'));
         $q->{zip} = $zip;
         if ($choice == 0) {
-            $q->{phase} = 'source';
-            $self->_run_dashboard_action('source', sub { $self->_test_project_source });
-            $q->{phase} = 'source_failed' unless $self->{_packaging_active};
+            my $launched;
+            $self->_run_dashboard_action('source', sub { $launched = $self->_test_project_source });
+            $q->{phase} = $launched ? 'source_launched' : 'source_failed';
+            delete $q->{dependency_key};
         } elsif ($choice == 1) {
             $q->{phase} = 'packaging';
             $self->_run_dashboard_action(undef, sub { $self->_start_package_operation('installer', 1) });
@@ -7118,7 +7151,7 @@ sub _resolve_exe_from_makefile {
 }
 
 sub run_exe_file {
-    my ($self, $event) = @_;
+    my ($self, $event, $capture) = @_;
     # wxGlade: MyFrame::run_exe_file <event_handler>
     # end wxGlade
 
@@ -7142,13 +7175,13 @@ sub run_exe_file {
                 'Run EXE', wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, $self, 'Build and Run', 'Cancel');
         if (!$can_build && $answer == wxYES) {
             $self->{_running_previous_exe} = 1;
-            return $self->_launch_project_exe($self->_built_exe_path);
+            return $self->_launch_project_exe($self->_built_exe_path, $capture);
         } elsif ($can_build && $answer == wxYES) {
-            $self->_start_package_operation('run');
+            $self->_start_package_operation('run', 0, $capture);
         } elsif ($can_build && $previous && $answer == wxNO) {
             # Running an earlier binary does not verify the current build.
             $self->{_running_previous_exe} = 1;
-            $self->_launch_project_exe($self->_built_exe_path);
+            $self->_launch_project_exe($self->_built_exe_path, $capture);
         }
         return;
     }
@@ -7178,11 +7211,11 @@ sub run_exe_file {
         return;
     }
 
-    $self->_launch_project_exe($exe_path);
+    $self->_launch_project_exe($exe_path, $capture);
 }
 
 sub _launch_project_exe {
-    my ($self, $exe_path) = @_;
+    my ($self, $exe_path, $capture) = @_;
     $exe_path = File::Spec->rel2abs($exe_path);
     my ($valid, $reason, $previous) = $self->_build_validity(1);
     unless (_packaging_path_key($exe_path) eq _packaging_path_key($self->_built_exe_path)
@@ -7200,6 +7233,12 @@ sub _launch_project_exe {
 
     $self->_append_io("\n=== Running EXE ===\n[exe] Built EXE=$exe_path\n\n");
     my $queue = $self->{_q};
+    unless ($capture) {
+        my $previous = delete $self->{_running_previous_exe};
+        require App::Martha::InteractiveLaunch;
+        return $self->_launch_interactive('exe',
+            App::Martha::InteractiveLaunch::exe_request($exe_path, $run_dir, $console), $previous);
+    }
     $self->_packaging_stage_started('exe', 'Running EXE...');
     $self->_start_build_worker('Run EXE', 'EXE_DONE', sub {
         my ($path, $dir, $console, $verbose, $queue) = @_;

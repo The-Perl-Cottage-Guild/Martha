@@ -279,13 +279,12 @@ $frame->_reset_project;
     my @ready;
     local *MyFrame::_quick_package_choice=sub { push @ready,$_[3]; return (0,1) };
     local *MyFrame::_run_dashboard_action=sub { $_[2]->() };
-    local *MyFrame::_test_project_source=sub { $_[0]->{_packaging_active}='source' };
+    local *MyFrame::_test_project_source=sub { 1 };
     $frame->_quick_package_tick;
-    is($state->{phase},'source','source choice awaits worker');
-    $frame->_quick_package_tick;
-    is(scalar @ready,1,'no repeated ready dialog during source test');
-    delete $frame->{_packaging_active};
-    $state->{phase}='ready';
+    is($state->{phase},'source_launched','source choice launches independently');
+    ok(!$frame->{_packaging_active},'source launch does not occupy packaging worker');
+    is(scalar @ready,1,'one initial ready dialog');
+    ok(!exists $state->{dependency_key},'dependencies rechecked after optional source run');
     {
         local *MyFrame::_quick_package_choice=sub { return (1,1) };
         local *MyFrame::_start_package_operation=sub {

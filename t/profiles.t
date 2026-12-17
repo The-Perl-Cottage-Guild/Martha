@@ -58,4 +58,27 @@ like($@, qr/Profile DLL is missing/, 'missing profile DLL is actionable');
 is_deeply(App::Martha::Profiles::decode_profiles('[]'), [], 'empty preferences start without named profiles');
 eval { App::Martha::Profiles::decode_profiles('[{"name":3}]') };
 like($@, qr/settings were preserved/, 'invalid preferences are reported');
+# Saving and reopening retains the canonical artifact identity, but moving a
+# project invalidates the build record even when its relative name is identical.
+my $base = $file->('original','app');
+my $out_exe = File::Spec->catfile($base, 'Shift-Clock.exe');
+open my $bin, '>', $out_exe or die $!;
+print {$bin} "fixture";
+close $bin;
+my $key = App::Martha::Profiles::path_key($out_exe);
+my $artifact = {version => 7, mode_artifacts => {
+    map { $_ => {build => {exe => $key, hash => 'retained'}} } qw(release console)
+}};
+App::Martha::Profiles::encode_project_paths($artifact, $project, $base);
+my $reopened = App::Martha::Profiles::decode_project_paths($artifact, $project);
+for my $mode (qw(release console)) {
+    is($reopened->{mode_artifacts}{$mode}{build}{exe}, $key, "$mode retains canonical EXE identity after reopening");
+}
+my $moved_project = App::Martha::Profiles::decode_project_paths($artifact, $file->('moved','example.wxp'));
+ok(!$moved_project->{mode_artifacts}{release}{build}, 'true relocation discards retained EXE record');
+if ($^O eq 'MSWin32') {
+    my $native = uc $out_exe;
+    $native =~ tr{/}{\\};
+    is(App::Martha::Profiles::path_key($native), $key, 'Windows native case and slashes are equivalent');
+}
 done_testing;

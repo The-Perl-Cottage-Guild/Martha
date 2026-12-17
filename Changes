@@ -1,5 +1,12 @@
 Revision history for App-Martha
 
+0.005_52  2026-12-17
+    - Normalize saved executable identities on reopen; retain verified builds
+      without confusing equivalent native Windows path spellings.
+    - Run EXE and Run Perl Source launch independently; keep explicit Run
+      with Output diagnostics and wait for packaging and installer operations.
+    - Quick Package can continue while the independently launched source runs.
+
 0.005_51  2026-12-17
     - Restore native classic Win32 relief to Martha controls and tabs.
       Use a gold lightning bolt for the existing Quick Package toolbar button.

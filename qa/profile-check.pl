@@ -149,7 +149,7 @@ sub click {
     my $env = $frame->_dependency_environment();
     die 'Martha stayed in its own Perl' unless lc($env->{perl}) ne lc($^X);
     die 'Target is missing its own packaging tools' unless $env->{tools}{gmake} && $env->{tools}{pp_autolink};
-    $frame->_test_project_source();
+    $frame->_test_project_source(1);
     my $wait_for = sub {
         my ($pattern, $expected_exit) = @_;
         $expected_exit //= 0;
@@ -181,7 +181,7 @@ sub click {
     {
         local $ENV{MARTHA_TEST_EXE_FAILURE} = 1;
         $frame->{txt_cmd_io}->ChangeValue('');
-        $frame->run_exe_file;
+        $frame->run_exe_file(undef, 1);
         my $test = $wait_for->(qr/\[exe done\] exit_code=(\d+)/, 7);
         die 'Test EXE did not capture both streams and the failing exit code'
             unless $test =~ /PROFILE SOURCE/ && $test =~ /PROFILE FIXTURE stderr/

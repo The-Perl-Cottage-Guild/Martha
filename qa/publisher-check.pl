@@ -651,7 +651,7 @@ my $source = File::Spec->catfile($dir, 'source.pl');
 ok($frame->_write_text_file($source, 'print qq(source started\\n);'), 'write source test');
 $frame->_reset_project;
 $frame->_use_perl_script($source);
-$frame->_test_project_source();
+$frame->_test_project_source(1);
 my $deadline = time + 30;
 while (time < $deadline && $frame->{package_output}->GetValue !~ /\[source done\]/) {
     $frame->_drain_worker_queue();

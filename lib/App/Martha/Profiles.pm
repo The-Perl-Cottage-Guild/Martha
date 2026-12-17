@@ -3,7 +3,7 @@ package App::Martha::Profiles;
 use strict;
 use warnings;
 use Cwd qw(abs_path);
-use File::Basename qw(dirname);
+use File::Basename qw(dirname basename);
 use File::Spec;
 use JSON::PP ();
 
@@ -74,6 +74,24 @@ sub canonical_path {
         $full =~ tr{\\}{/};
     }
     return $full;
+}
+
+# Use a single identity for existing files and future output paths.
+sub path_key {
+    my ($path) = @_;
+    return '' unless defined($path) && length($path);
+    my $key = -e $path ? canonical_path($path) : undef;
+    unless (defined $key) {
+        my $absolute = File::Spec->canonpath(File::Spec->rel2abs($path));
+        my $parent = dirname($absolute);
+        $key = $absolute eq $parent ? $absolute
+            : File::Spec->catfile(path_key($parent), basename($absolute));
+    }
+    if ($^O eq 'MSWin32') {
+        $key =~ tr{\\}{/};
+        return lc $key;
+    }
+    return $key;
 }
 
 sub relative_inside {
@@ -174,7 +192,7 @@ sub decode_project_paths {
     $project{always_include} = [map { File::Spec->rel2abs($_, $root) }
         grep { defined && !ref && length } @{ref($data->{always_include}) eq 'ARRAY' ? $data->{always_include} : []}];
     my $old = $project{build_file_root} // '';
-    my $moved = length($old) && lc(File::Spec->canonpath($old)) ne lc(File::Spec->canonpath($root));
+    my $moved = length($old) && path_key($old) ne path_key($root);
     # v7 stored nested paths as absolute. Map those under the recorded root.
     my $rebase = sub {
         my ($value, $write) = @_;
@@ -224,7 +242,7 @@ sub decode_project_paths {
             $record->{scan_failed} = 1;
             $record->{review_installer_preview} = 1 if length($record->{iss_preview} // '');
         } elsif ($record->{build} && length($record->{build}{exe} // '')) {
-            $record->{build}{exe} = $rebase->($record->{build}{exe},0);
+            $record->{build}{exe} = path_key($rebase->($record->{build}{exe},0));
         }
     }
     return \%project;

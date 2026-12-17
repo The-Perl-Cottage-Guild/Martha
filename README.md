@@ -33,6 +33,10 @@ environment, and **Start up Behavior**. **Hide console** is the default.
 **Show console** builds an EXE with a console and uses its own output folders.
 The status bar reports
 the active Perl. Named environments can carry reusable DLL selections. Use **Run Perl Source**, then **Build EXE**.
+Normal **Run Perl Source** and **Run EXE** launches return immediately; Martha does not
+monitor their exit. Use **File > Run with Output** when you need captured output and
+an exit result. Packaging, dependency installation, and installer testing still wait
+for their required results.
 Martha runs the saved Makefile or generates one and asks where to save it.
 After the EXE builds, test it, export a portable ZIP, or build the installer
 from the same screen. The portable ZIP contains the packed EXE. Use

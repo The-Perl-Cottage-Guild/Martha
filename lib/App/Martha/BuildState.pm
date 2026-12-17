@@ -1,6 +1,7 @@
 package App::Martha::BuildState;
 use strict;
 use warnings;
+use App::Martha::Profiles ();
 
 # A stamp is only an inexpensive display hint. Consumption must supply bytes.
 sub verify_build {
@@ -10,7 +11,8 @@ sub verify_build {
     return (0, 'EXE missing', 0) unless $s->{present};
     return (0, 'Wrong or unknown console mode', 0)
         unless defined($s->{subsystem}) && $s->{subsystem} == $s->{expected};
-    return (0, 'EXE path changed', 0) unless ($r->{exe} // '') eq ($s->{path} // '');
+    return (0, 'EXE path changed', 0) unless length($r->{exe} // '') && length($s->{path} // '')
+        && App::Martha::Profiles::path_key($r->{exe}) eq App::Martha::Profiles::path_key($s->{path});
     return (0, 'EXE changed', 0) unless defined($s->{hash})
         ? $s->{hash} eq $r->{hash}
         : $r->{stamp} && $r->{stamp} eq ($s->{stamp} // '');
@@ -54,6 +56,8 @@ sub evaluate {
         ($state, $label) = ('failed', defined($exit) ? "Failed (exit $exit). See Output." : 'Failed. See Output.');
     } elsif ($same_attempt && $result eq 'Needs review') {
         ($state, $label) = ('stale', 'Needs review');
+    } elsif ($same_attempt && $result eq 'Launched' && $valid{$action}) {
+        ($state, $label) = ('passed', 'Launched');
     } elsif ($valid{$action} && ($action eq 'build' || length($check) && $check eq $key)) {
         ($state, $label) = ('passed', 'Complete');
     } elsif (!$source && !$previous) {
