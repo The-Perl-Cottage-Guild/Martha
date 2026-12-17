@@ -874,6 +874,9 @@ sub new {
     $self->_init_recent_projects();
     $self->_bind_package_actions();
     $self->_add_makefile_shortcuts();
+    # Keep the native notebook, with larger, more legible tab captions.
+    _style_martha_tabs($self->{notebook_1}, qw(package recipe installer));
+    _style_martha_tabs($self->{inno_pages}, qw(installer branding));
     $self->_bind_control_state_events();
     _rose_window($self);
     my $help = $self->{frame_menubar}->GetMenu($self->{frame_menubar}->FindMenu('Help'));
@@ -1766,6 +1769,65 @@ sub _refresh_control_state {
     if (!$facts->{current_exe} && $facts->{source} && !$facts->{custom}) {
         $self->{iss_btn_compile}->SetToolTip('Build the current EXE before building its installer.');
     }
+}
+
+# Use native tab labels and an image list rather than replacing the notebook
+# or painting native tabs. The one-colour glyphs are secondary navigation cues.
+sub _style_martha_tabs {
+    my ($book, @icons) = @_;
+    # Preserve the original page fonts: GTK can inherit a notebook font
+    # into its content, whereas we only intend to emphasize the captions.
+    my @page_fonts = map { my $page = $book->GetPage($_); [$page, $page->GetFont] }
+        0 .. $book->GetPageCount - 1;
+    my $font = Wx::SystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT);
+    $font->SetPointSize($font->GetPointSize + 1);
+    $font->SetWeight(wxFONTWEIGHT_BOLD);
+    $book->SetFont($font);
+    $_->[0]->SetFont($_->[1]) for @page_fonts;
+    $book->SetPadding(Wx::Size->new(10, 5)) if $book->can('SetPadding');
+    my $scale = $book->can('GetDPIScaleFactor') ? $book->GetDPIScaleFactor : 1;
+    my $size = int(20 * $scale + 0.5);
+    my $images = Wx::ImageList->new($size, $size, 1);
+    $images->Add(_tab_bitmap($_, $size)) for @icons;
+    $book->AssignImageList($images);
+    $book->SetPageImage($_, $_) for 0 .. $#icons;
+}
+
+sub _tab_bitmap {
+    my ($kind, $size) = @_;
+    my %glyphs = (
+        package => [qw(
+            ................ ................ ..XXXXXXXXXXXX.. ..X....XX....X..
+            ..X....XX....X.. ..XXXXXXXXXXXX.. ..X..........X.. ..X..........X..
+            ..X..........X.. ..X..........X.. ..X.XXXX.....X.. ..X..........X..
+            ..XXXXXXXXXXXX.. ................ ................ ................
+        )],
+        recipe => [qw(
+            ................ ...XXXXXXXX..... ...X......XX.... ...X......X.X...
+            ...X......XXXX.. ...X.........X.. ...X.XXXXXX..X.. ...X.........X..
+            ...X.XXXXXX..X.. ...X.........X.. ...X.XXXXX...X.. ...X.........X..
+            ...XXXXXXXXXXX.. ................ ................ ................
+        )],
+        installer => [qw(
+            ................ ................ .......XX....... .......XX.......
+            .......XX....... .......XX....... ....X..XX..X.... .....XXXXXX.....
+            ......XXXX...... .......XX....... ................ ..X..........X..
+            ..X..........X.. ..XXXXXXXXXXXX.. ................ ................
+        )],
+        branding => [qw(
+            ................ ................ ..XXXXXXXXXXXX.. ..X..........X..
+            ..X..XX......X.. ..X..XX......X.. ..X..........X.. ..X......XX..X..
+            ..X.....XXXX.X.. ..X.XX.XXXXXXX.. ..XXXXXXXXXXXX.. ..X..........X..
+            ..XXXXXXXXXXXX.. ................ ................ ................
+        )],
+        libraries => [qw(
+            ................ ................ ..XXXXX..XXXXX.. ..X...X..X...X..
+            ..X...X..X...X.. ..X...X..X...X.. ..XXXXX..XXXXX.. ................
+            ..XXXXX..XXXXX.. ..X...X..X...X.. ..X...X..X...X.. ..X...X..X...X..
+            ..XXXXX..XXXXX.. ................ ................ ................
+        )],
+    );
+    return _toolbar_bitmap($size, { X => [138, 116, 69] }, @{$glyphs{$kind}});
 }
 
 sub _label_button_icon {
@@ -5498,6 +5560,7 @@ sub show_dependency_provenance {
         push @views, $text;
         $book->AddPage($page, $label);
     }
+    _style_martha_tabs($book, qw(recipe libraries));
     my $note = Wx::StaticText->new($dialog, wxID_ANY,
         'Each tab shows the last recorded scan for its listed environment. Save the project to keep these reports.');
     $note->Wrap(680);

@@ -1,5 +1,10 @@
 # Martha release notes
 
+## 0.005_46 (tab appearance test candidate)
+
+- More prominent tab captions with restrained single-color pictograms.
+- All notebook navigation remains native, including nested tabs.
+
 ## 0.005_45 (visual test candidate)
 
 - A quiet antique-gold inner border across all tabs and Martha-owned dialogs.

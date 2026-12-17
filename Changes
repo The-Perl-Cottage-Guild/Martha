@@ -1,5 +1,10 @@
 Revision history for App-Martha
 
+0.005_46  2026-12-16
+    - Make notebook tabs easier to distinguish with slightly larger,
+      heavier captions and restrained monochrome gold navigation glyphs.
+      Preserve native notebook selection, labels and availability rules.
+
 0.005_45  2026-12-16
     - Add a narrow, muted antique-gold inner frame to the main notebook
       and all Martha-owned dialogs. Preserve native control appearance

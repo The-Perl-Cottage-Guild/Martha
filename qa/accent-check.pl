@@ -45,6 +45,22 @@ sub check_border {
         ok(!$strip->IsEnabled, "$name $side is non-interactive");
     }
 }
+sub check_tabs {
+    my ($book, $name, @labels) = @_;
+    is($book->GetPageCount, scalar(@labels), "$name retains every native tab");
+    my $basefont = Wx::SystemSettings::GetFont(Wx::wxSYS_DEFAULT_GUI_FONT());
+    my $font = $book->GetFont;
+    is($font->GetWeight, Wx::wxFONTWEIGHT_BOLD(), "$name captions are bold");
+    is($font->GetPointSize, $basefont->GetPointSize+1, "$name captions are one point larger");
+    my $images = $book->GetImageList;
+    ok($images && $images->GetImageCount == @labels, "$name has one matching glyph per tab");
+    for my $i (0 .. $#labels) {
+        like($book->GetPageText($i), $labels[$i], "$name tab $i retains its label");
+        is($book->GetPageImage($i), $i, "$name tab $i has its assigned glyph");
+        cmp_ok($book->GetPage($i)->GetFont->GetPointSize, '<', $font->GetPointSize,
+            "$name tab $i content retains the ordinary font size");
+    }
+}
 sub capture {
     my ($window, $path) = @_;
     return unless $path;
@@ -63,6 +79,15 @@ sub capture {
     ok($bitmap->SaveFile($path,Wx::wxBITMAP_TYPE_PNG()), "save $path");
 }
 check_border($frame->{panel_1}, 'main notebook');
+check_tabs($frame->{notebook_1}, 'project navigation',
+    qr/^Package Application$/, qr/^Makefile(?: \(unavailable\))?$/, qr/^Inno Setup(?: \(unavailable\))?$/);
+check_tabs($frame->{inno_pages}, 'installer navigation', qr/^Installer$/, qr/^Branding$/);
+my $field_font = $frame->{perl_script_path}->GetFont;
+is($field_font->GetPointSize, $frame->{general_config_tab}->GetFont->GetPointSize,
+    'source input retains its native size');
+is($field_font->GetWeight, $frame->{general_config_tab}->GetFont->GetWeight,
+    'source input retains its native weight');
+
 for my $page (qw(general_config_tab makefile_tab inno_container inno_setup_tab branding_tab)) {
     my @accents = grep { $_->GetName =~ /^Martha accent / } $frame->{$page}->GetChildren;
     is(scalar @accents, 0, "$page inherits the outer border without adding duplicate accents");
@@ -83,6 +108,11 @@ $app->Yield;
         my $name = $dialog->GetTitle;
         $dialog->Layout;
         check_border($dialog, $name);
+        if ($name eq 'Dependency Provenance') {
+            my ($tabs) = grep { $_->isa('Wx::Notebook') } $dialog->GetChildren;
+            ok($tabs, 'dependency provenance retains native notebook');
+            check_tabs($tabs, 'provenance navigation', qr/^Perl dependencies$/, qr/^Shared libraries$/);
+        }
         if ($name eq 'About Martha' && $ENV{MARTHA_ACCENT_DIALOG_SCREENSHOT}) {
             my $timer = Wx::Timer->new($dialog);
             Wx::Event::EVT_TIMER($dialog, $timer, sub {
@@ -98,6 +128,7 @@ $app->Yield;
     };
     $frame->show_license_dialog;
     $frame->show_preferences;
+    $frame->show_dependency_provenance;
     MyFrame::_message_box('Keep native buttons and text.', 'Martha accent test', Wx::wxOK(), $frame);
 }
 $frame->Destroy;
