@@ -248,6 +248,9 @@ $frame->_reset_project;
     ok(-f File::Spec->catfile($new_root,'demo.wxp'),'quick saves new project before offering packaging');
     ok(-f File::Spec->catfile($new_root,'demo.pl'),'quick copies identified script');
     ok(-f $external,'quick retains original source');
+    ok(-f File::Spec->catfile($new_root,'resource.txt'),'quick defaults to copying containing directory resources');
+    is($frame->{makefile_exe}->GetValue,'demo.exe','new quick project already has executable filename');
+    is($frame->{iss_output_base}->GetValue,'demo-1.0.0-setup','new quick project already has installer filename');
     like($choices[0],qr/Dependencies are ready/,'ready choice after dependency check');
     ok(!$frame->{_quick_package},'cancel leaves saved project and ends quick workflow');
 }
@@ -297,6 +300,59 @@ $frame->_reset_project;
         $frame->_quick_package_tick;
     }
     ok(!$frame->{_quick_package},'completion dismisses workflow state');
+}
+
+# Reproduce _49 with a persisted project that lacks both names. The actual
+require App::Martha::WorkerQueue;
+# operation snapshot and queue completion must agree after scan preparation.
+{
+    my $root=File::Spec->catdir($base,'Fresh legacy Quick'); make_path($root);
+    my $entry=File::Spec->catfile($root,'field-notes.pl');
+    my $project=File::Spec->catfile($root,'field-notes.wxp');
+    $frame->_write_text_file($entry,'print 1;');
+    ok($frame->_persist_initial_project($project,$root,$entry,'Field Notes',undef),'persist fresh project');
+    $frame->{makefile_exe}->ChangeValue('');
+    $frame->{iss_output_base}->ChangeValue('');
+    $frame->{_iss_pending_seed}=0;
+    $frame->{_iss_seeded_from_script}=1;
+    local *MyFrame::_dependency_environment=sub {{perl=>$^X}};
+    local *MyFrame::_pcdem_build_environment=sub {{perl=>$^X}};
+    local *MyFrame::_selected_inno_compiler=sub {'fixture-ISCC.exe'};
+    local *MyFrame::_message_box=sub { die "Unexpected packaging dialog: $_[1] $_[0]" };
+    local *MyFrame::_build_project_exe=sub {
+        my $self=shift;
+        $self->_compute_project_layout_from_script($entry);
+        $self->_ensure_default_exe_name_from_script($entry);
+        $self->_normalize_exe_configuration;
+        $self->_sync_derived_fields;
+        my $state=$self->_operation_state;
+        is(App::Martha::PackagePlan::next_step($self->{_package_operation},$state),'build',
+            'actual operation key stable after scan default preparation');
+        $self->{_scan_operation}='build';
+        $self->{_scan_inputs}=$self->_makefile_inputs;
+        $self->{_worker_active_attempt}='mock-native-scan';
+        $self->{_build_in_progress}=1;
+        return 1;
+    };
+    ok($frame->_start_package_operation('installer',1),'actual forced packaging controller starts');
+    is($frame->{makefile_exe}->GetValue,'field-notes.exe','preflight repaired missing EXE name');
+    is($frame->{iss_output_base}->GetValue,'field-notes-1.0.0-setup','preflight repaired missing installer name');
+    my $began=0;
+    local *MyFrame::run_makefile_file=sub { $_[0]->{_build_in_progress}=1; ++$began; };
+    $frame->{_q}->enqueue({attempt=>'mock-native-scan',payload=>{type=>'DONE',exit_code=>0,dlls=>[],makefile=>"all:\n\tperl -e 1\n"}});
+    $frame->_drain_worker_queue;
+    is($began,1,'scan completion advances through real automatic makefile save');
+    ok(-f $frame->{_makefile_saved_path},'automatic Makefile physically saved');
+    $frame->{_build_in_progress}=0;
+    $frame->_stop_package_operation('Canceled by user.');
+    # A real mutation still prevents continuation.
+    ok($frame->_start_package_operation('installer',1),'second rebuild starts');
+    $frame->{makefile_exe}->ChangeValue('different.exe');
+    $frame->{_q}->enqueue({attempt=>'mock-native-scan',payload=>{type=>'DONE',exit_code=>0,dlls=>[],makefile=>"all:\n\tperl -e 1\n"}});
+    $frame->_drain_worker_queue;
+    is($began,1,'genuine setting change prevented build');
+    like($frame->{_last_package_operation_reason},qr/Build inputs changed/,'exact reason retained');
+    is($frame->_activity_led_mode,'failed','unexpected stop shows red');
 }
 done_testing;
 

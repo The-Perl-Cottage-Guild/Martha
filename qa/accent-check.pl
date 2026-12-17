@@ -108,6 +108,11 @@ $app->Yield;
         my $name = $dialog->GetTitle;
         $dialog->Layout;
         check_border($dialog, $name);
+        if ($name eq 'Quick Package failed') {
+            my @bitmaps=grep { $_->isa('Wx::StaticBitmap') } $dialog->GetChildren;
+            ok(@bitmaps && $bitmaps[0]->GetBitmap->IsOk,'Quick Package failure has visible severity artwork');
+            is($frame->_activity_led_mode,'failed','error dialog drives red LED');
+        }
         if ($name eq 'Dependency Provenance') {
             my ($tabs) = grep { $_->isa('Wx::Notebook') } $dialog->GetChildren;
             ok($tabs, 'dependency provenance retains native notebook');
@@ -129,6 +134,7 @@ $app->Yield;
     $frame->show_license_dialog;
     $frame->show_preferences;
     $frame->show_dependency_provenance;
+    $frame->_quick_package_choice('Quick Package failed','Fixture failure',['Done'],undef,'error');
     MyFrame::_message_box('Keep native buttons and text.', 'Martha accent test', Wx::wxOK(), $frame);
 }
 $frame->Destroy;

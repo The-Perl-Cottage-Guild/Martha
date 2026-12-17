@@ -563,7 +563,7 @@ sub new {
 
     $self->{branding_sizer} = Wx::BoxSizer->new(wxVERTICAL);
 
-    my $branding_help = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Choose one application icon to use throughout. Convert to ICO creates an icon from an image. Blank overrides inherit the application icon.");
+    my $branding_help = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Blank fields use bundled artwork or inherit the application icon. Preview shows the effective artwork.");
     $self->{branding_sizer}->Add($branding_help, 0, wxALL|wxEXPAND, 12);
 
     my $label_app_icon = Wx::StaticText->new($self->{branding_tab}, wxID_ANY, "Application EXE icon (.ico)");
@@ -673,6 +673,16 @@ sub new {
     $self->{row_header}->Add($self->{preview_header}, 0, wxLEFT, 6);
 
 
+    my $restore=$self->{restore_branding}=Wx::Button->new($self->{branding_tab},wxID_ANY,'Restore Defaults');
+    $self->{branding_sizer}->Add($restore,0,wxALL,12);
+    Wx::Event::EVT_BUTTON($self,$restore->GetId,sub {
+        return unless $self->_control_allowed('restore_branding');
+        return unless _message_box('Restore the bundled artwork and clear all custom artwork selections? Original image files will remain unchanged.',
+            'Restore branding defaults',wxYES_NO|wxNO_DEFAULT|wxICON_QUESTION,$self)==wxYES;
+        $self->{"art_$_"}->ChangeValue('') for qw(app_icon setup_icon start_icon desktop_icon welcome header);
+        $self->_invalidate_makefile;
+        $self->_refresh_packaging_dashboard;
+    });
     $self->{branding_tab}->SetSizer($self->{branding_sizer});
 
     $self->{iss_form_grid}->AddGrowableCol(1);
@@ -1040,6 +1050,17 @@ sub _rose_window {
     return $window;
 }
 
+sub _dialog_message {
+    my ($dialog,$layout,$label,$severity)=@_;
+    my %art=(error=>'wxART_ERROR',warning=>'wxART_WARNING',
+        question=>'wxART_QUESTION',information=>'wxART_INFORMATION');
+    my $row=Wx::BoxSizer->new(wxHORIZONTAL);
+    my $bitmap=Wx::ArtProvider::GetBitmap($art{$severity} || $art{information},'wxART_MESSAGE_BOX',Wx::Size->new(32,32));
+    $row->Add(Wx::StaticBitmap->new($dialog,wxID_ANY,$bitmap),0,wxRIGHT|wxALIGN_TOP,12) if $bitmap && $bitmap->IsOk;
+    $row->Add($label,1,wxEXPAND);
+    $layout->Add($row,0,wxALL|wxEXPAND,14);
+}
+
 sub _message_box {
     my ($message, $title, $style, $parent, $yes, $no, $remember, $remember_label) = @_;
     my $frame = $parent;
@@ -1054,7 +1075,9 @@ sub _message_box {
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
     my $label = Wx::StaticText->new($dialog, wxID_ANY, $message);
     $label->Wrap(560);
-    $layout->Add($label, 0, wxALL | wxEXPAND, 14);
+    _dialog_message($dialog,$layout,$label,
+        $style & wxICON_ERROR ? 'error' : $style & wxICON_WARNING ? 'warning'
+        : $style & wxICON_QUESTION ? 'question' : 'information');
     my $checkbox;
     if ($remember) {
         $checkbox = Wx::CheckBox->new($dialog, wxID_ANY, $remember_label // 'Always overwrite generated Makefiles for this project');
@@ -1474,7 +1497,8 @@ sub _stop_package_operation {
     my $op = delete $self->{_package_operation} or return;
     $self->{_last_package_operation_result} = App::Martha::PackagePlan::result($op, $completed);
     $self->{_last_package_operation_reason} = $reason;
-    $self->{_activity_result}='waiting' if !$completed && $reason =~ /stop|cancel/i && ($self->{_activity_result}//'') ne 'failed';
+    my $cancelled = !$completed && ($reason =~ /^(?:Stop requested|Canceled by user)/i);
+    $self->{_activity_result} = $cancelled ? 'waiting' : 'failed' if !$completed && $reason !~ /^Build verified/;
     $self->_diagnostic('Packaging operation ended', operation => $op->{id}, endpoint => $op->{endpoint}, completed => $completed ? 1 : 0, reason => $reason);
     $self->_append_io("[package] $reason\n");
     if (my $quick = $self->{_quick_package}) {
@@ -1482,6 +1506,7 @@ sub _stop_package_operation {
             $quick->{result} = $self->{_last_package_operation_result};
             $quick->{built_here} = $op->{built_this_operation};
             $quick->{reason} = $reason;
+            $quick->{cancelled} = $cancelled;
             $quick->{phase} = 'package_done';
         }
     }
@@ -1524,7 +1549,7 @@ sub _record_first_generated_file {
 sub _start_package_operation {
     my ($self, $endpoint, $force) = @_;
     return unless $self->_ensure_project_file;
-    delete @{$self}{qw(_last_package_operation_reason _last_package_operation_result)};
+    delete @{$self}{qw(_last_package_operation_reason _last_package_operation_result _package_cancel_reason)};
     return if $self->{_package_operation} || $self->{_build_in_progress} || $self->{_installer_build_in_progress};
     my ($env) = eval { $self->_dependency_environment };
     unless ($env) {
@@ -1537,7 +1562,7 @@ sub _start_package_operation {
         _message_box($@ || 'The selected Perl lacks packaging tools.', 'Rebuild All', wxOK | wxICON_WARNING, $self);
         return;
     }
-    $self->_sync_derived_fields;
+    $self->_prepare_packaging_defaults;
     if ($endpoint eq 'installer') {
         my ($compiler) = eval { _selected_inno_compiler() };
         if (!$compiler) {
@@ -1576,7 +1601,7 @@ sub _continue_package_operation {
     $op->{next} = $step;
     $self->_diagnostic('Packaging operation step', operation => $op->{id}, next => $step, %$state);
     if ($step eq 'done') { $self->_stop_package_operation('Requested artifacts are current.', 1); return 1 }
-    if ($step eq 'stop') { $self->_stop_package_operation('Packaging stopped. Review Output.'); return }
+    if ($step eq 'stop') { $self->_stop_package_operation(App::Martha::PackagePlan::stop_reason($op,$state)); return }
     if ($step eq 'run') {
         $self->_stop_package_operation('Build verified; running EXE as requested.');
         return $self->run_exe_file;
@@ -1585,7 +1610,7 @@ sub _continue_package_operation {
     if (!$started) {
         my $error = $@;
         $self->_append_io($error) if $error;
-        $self->_stop_package_operation('Packaging stopped before the next stage.');
+        $self->_stop_package_operation(delete($self->{_package_cancel_reason}) || ($error ? "Could not start $step: $error" : "Could not start the $step stage. Review Output."));
     }
     return $started;
 }
@@ -2974,11 +2999,12 @@ sub _init_activity_leds {
         $dc->Clear;
         my $state=$self->{_activity_led_state}//'waiting';
         my $bright=$self->{_activity_led_bright}//1;
-        my @active=([39,153,74],[201,145,33],[181,51,48]);
-        my @dim=([155,170,153],[178,167,143],[173,151,150]);
+        my @active=([26,238,70],[255,184,0],[255,45,38]);
+        my @dim=([63,75,67],[79,70,54],[80,60,59]);
         my @state=('green','amber','red');
         my $selected=$state eq 'working'||$state eq 'ready' ? 0 : $state eq 'failed' ? 2 : 1;
-        my $radius=int($h*0.24); $radius=4 if $radius<4;
+        my $radius=int($h*0.32); $radius=5 if $radius<5;
+        $radius=int($h/2)-2 if $radius+2>int($h/2);
         for my $index (0..2) {
             my $on=$index==$selected && ($state ne 'working' || $bright);
             my $x=int(($index+0.5)*$w/3);
@@ -2990,8 +3016,12 @@ sub _init_activity_leds {
             $dc->SetBrush(Wx::Brush->new(Wx::Colour->new(@{($on?\@active:\@dim)->[$index]}),wxBRUSHSTYLE_SOLID));
             $dc->DrawCircle($x,$y,$radius);
             if ($on) {
-                $dc->SetPen(Wx::Pen->new(Wx::Colour->new(238,233,212),1,wxPENSTYLE_SOLID));
-                $dc->DrawPoint($x-2,$y-2);
+                my @shine=([202,255,210],[255,246,188],[255,211,208]);
+                my $highlight=Wx::Colour->new(@{$shine[$index]});
+                $dc->SetPen(Wx::Pen->new($highlight,1,wxPENSTYLE_SOLID));
+                $dc->SetBrush(Wx::Brush->new($highlight,wxBRUSHSTYLE_SOLID));
+                my $glint=int($radius/2);
+                $dc->DrawEllipse($x-$glint-1,$y-$glint-1,$glint+2,$glint);
             }
         }
     });
@@ -3131,12 +3161,15 @@ sub _drain_worker_queue {
                 delete @{$self}{qw(_packaging_active _packaging_started _packaging_phase _packaging_start_key)};
                 $self->_set_build_activity;
                 my $inputs = delete $self->{_scan_inputs};
+                my $stop_reason;
                 if ($inputs ne (eval { $self->_makefile_inputs() } // '')) {
                     $self->_invalidate_makefile unless $operation eq 'find';
-                    $self->SetStatusText('Build settings changed during the scan. Scan again.');
+                    $stop_reason='Build inputs changed during DLL discovery. Regenerate the Makefile.';
+                    $self->SetStatusText($stop_reason);
                 } elsif ($msg->{exit_code}) {
                     delete $self->{_dll_report};
-                    $self->SetStatusText($msg->{error} || "DLL scan failed (exit $msg->{exit_code}). See build output.");
+                    $stop_reason=$msg->{error} || "DLL scan failed (exit $msg->{exit_code}). See build output.";
+                    $self->SetStatusText($stop_reason);
                 } else {
                     $self->{_dll_report} = $msg->{dlls};
                     $self->_save_provenance_snapshot('dll', $msg->{provenance}, $msg->{environment})
@@ -3150,15 +3183,30 @@ sub _drain_worker_queue {
                         $self->{_pending_recipe_key} = $inputs;
                         $self->_append_io($msg->{makefile});
                         $self->SetStatusText('Makefile generated. Choose Save to write it to disk.');
-                        my $op_ok = !$self->{_package_operation}
-                            || App::Martha::PackagePlan::next_step($self->{_package_operation}, $self->_operation_state) ne 'stop';
-                        if ($operation eq 'build' && $op_ok && !$self->{_stopped_step} && $self->_save_generated_makefile()) {
-                            $self->run_makefile_file();
+                        if ($operation eq 'build') {
+                            my $op=$self->{_package_operation};
+                            my $state=$op ? $self->_operation_state : {};
+                            $stop_reason=App::Martha::PackagePlan::stop_reason($op,$state) if $op;
+                            if ($self->{_stopped_step}) {
+                                $stop_reason='Canceled by user after DLL discovery.';
+                            } elsif (!$stop_reason) {
+                                if ($self->_save_generated_makefile()) {
+                                    $self->run_makefile_file();
+                                    $stop_reason='Makefile saved, but EXE build did not start.' unless $self->{_build_in_progress};
+                                } else {
+                                    $stop_reason=delete($self->{_package_cancel_reason}) || 'Generated Makefile was not saved. Review Save Makefile and Output.';
+                                }
+                            }
                         }
                     }
                 }
                 if (!$self->{_build_in_progress}) {
-                    $self->_stop_package_operation('Packaging stopped before building.');
+                    if ($operation eq 'build' && $stop_reason) {
+                        $self->_append_io("[build] $stop_reason\n");
+                        $self->SetStatusText($stop_reason);
+                        $self->{_activity_result}=($self->{_stopped_step} || $stop_reason =~ /^Canceled by user/ ? 'waiting' : 'failed');
+                    }
+                    $self->_stop_package_operation($stop_reason || 'Packaging stopped before building.');
                     if ($msg->{exit_code}) {
                         $self->{_packaging_results}{build} = 'Failed';
                         $self->{_packaging_result_keys}{build} = $scan_key;
@@ -4086,6 +4134,21 @@ sub _compute_project_layout_from_script {
     $self->_sync_derived_fields();
 }
 
+# Complete deterministic defaults before dependency and operation keys are frozen.
+sub _prepare_packaging_defaults {
+    my ($self) = @_;
+    my $entry = _trim($self->{perl_script_path}->GetValue);
+    return unless length($entry) && -f $entry;
+    $self->_compute_project_layout_from_script($entry);
+    $self->_ensure_default_exe_name_from_script($entry);
+    $self->_normalize_exe_configuration;
+    if (!length(_trim($self->{iss_output_base}->GetValue)) || $self->{_iss_pending_seed}) {
+        $self->{_iss_seeded_from_script}=0 unless length(_trim($self->{iss_output_base}->GetValue));
+        $self->_seed_iss_fields_from_script;
+    }
+    $self->_sync_derived_fields;
+}
+
 sub _seed_iss_fields_from_script {
     my ($self) = @_;
 
@@ -4196,6 +4259,7 @@ sub _iss_preview_is_custom {
 
 sub _save_reviewed_iss {
     my ($self, $text, $managed, $replace_preview) = @_;
+    delete $self->{_package_cancel_reason};
     return unless $self->_ensure_project_file;
     my $path = $self->_default_iss_path;
     return unless length($path // '');
@@ -4229,13 +4293,13 @@ sub _save_reviewed_iss {
             'Overwrite', $lose_preview ? 'Cancel' : 'Save As',
             $managed && !$lose_preview ? \$remember : undef,
             'Always overwrite generated installer scripts for this project');
-        return unless $choice == wxYES || $choice == wxNO;
+        unless ($choice == wxYES || $choice == wxNO) { $self->{_package_cancel_reason}='Canceled by user during installer script review.'; return }
         if ($choice == wxNO) {
             # Save As preserves the old disk file. An unsaved custom preview
             # is not discarded without a separate explicit confirmation.
-            return if $lose_preview;
+            if ($lose_preview) { $self->{_package_cancel_reason}='Canceled by user to preserve edited installer preview.'; return }
             my $chosen = $self->_choose_iss_save_as($path);
-            return unless length($chosen);
+            unless (length($chosen)) { $self->{_package_cancel_reason}='Canceled by user choosing installer script destination.'; return }
             return if _packaging_path_key($chosen) eq _packaging_path_key($path);
             $path = $chosen;
             $expected = $self->_review_write_destination($path, 'Save .iss', $text);
@@ -4444,10 +4508,26 @@ sub _branding_asset {
     return $self->_resolve_project_file(App::Martha::InstallerPolicy::artwork_path(_trim($self->{"art_$key"}->GetValue)));
 }
 
+sub _default_branding_asset {
+    my ($key)=@_;
+    my %names=(app_icon=>'application.ico',welcome=>'welcome.bmp',header=>'header.bmp');
+    my $file=$names{$key} or return '';
+    require App::Martha;
+    my $module=$INC{'App/Martha.pm'};
+    my $checkout=Cwd::abs_path(File::Spec->catdir(File::Basename::dirname($module),'..','..','share'));
+    my $dist=eval { require File::ShareDir; File::ShareDir::dist_dir('App-Martha') };
+    for my $dir (grep {defined && length} ($checkout,$dist)) {
+        my $path=File::Spec->catfile($dir,'default-artwork',$file);
+        return $path if -f $path;
+    }
+    # Missing bundled asset must be reported as invalid, not silently ignored.
+    return File::Spec->catfile($dist || $checkout || '.', 'default-artwork',$file);
+}
+
 sub _branding_effective_asset {
     my ($self, $key) = @_;
     return $self->_branding_asset($key) ||
-        ($key =~ /^(?:setup|start|desktop)_icon$/ ? $self->_branding_asset('app_icon') : '');
+        ($key =~ /^(?:setup|start|desktop)_icon$/ ? $self->_branding_effective_asset('app_icon') : _default_branding_asset($key));
 }
 
 sub choose_branding {
@@ -4988,6 +5068,7 @@ sub _apply_project_state {
     $self->{package_output}->ChangeValue(App::Martha::Diagnostics::redact($self->{txt_cmd_io}->GetValue)) if $self->{package_output};
     $self->_append_io("[installer] The older project enabled force close. Review the existing preview or regenerate it.\n")
         if $iss->{kill_running};
+    $self->_prepare_packaging_defaults;
     $self->_sync_derived_fields();
 
     $self->{_iss_has_compiled}        = 0;
@@ -6256,12 +6337,12 @@ sub _quick_package_start {
 }
 
 sub _quick_package_choice {
-    my ($self, $title, $message, $labels, $zip) = @_;
+    my ($self, $title, $message, $labels, $zip, $severity) = @_;
     my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, $title));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
     my $text = Wx::StaticText->new($dialog, wxID_ANY, $message);
     $text->Wrap(550);
-    $layout->Add($text, 0, wxALL | wxEXPAND, 14);
+    _dialog_message($dialog,$layout,$text,$severity || "question");
     my $check;
     if (defined $zip) {
         $check = Wx::CheckBox->new($dialog, wxID_ANY, 'Also create portable ZIP');
@@ -6276,12 +6357,19 @@ sub _quick_package_choice {
         $row->Add($button, 0, wxALL, 4);
         $button->SetDefault if $i == $#$labels;
         Wx::Event::EVT_BUTTON($dialog, $button->GetId, sub {
+            if ($labels->[$index] eq 'Copy Diagnostics') {
+                $self->_copy_text($self->{txt_cmd_io}->GetValue);
+                return;
+            }
             $choice = $index;
             $dialog->EndModal(wxID_OK);
         });
     }
     $layout->Add($row, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 8);
     $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
+    local $self->{_activity_dialog_error}=1 if ($severity//"") eq "error";
+    local $self->{_activity_waiting}=1 if !defined($severity) || $severity =~ /^(?:warning|question)$/;
+    $self->_update_activity_leds;
     $dialog->ShowModal;
     my $checked = $check ? $check->GetValue : 0;
     $dialog->Destroy;
@@ -6297,6 +6385,7 @@ sub _quick_package_tick {
     local $self->{_quick_dialog_active} = 1;
     my $phase = $q->{phase};
     if ($phase eq 'dependencies') {
+        $self->_prepare_packaging_defaults;
         unless ($self->_check_project_dependencies(0)) {
             delete $self->{_quick_package};
             _message_box('Dependencies are not ready. Your project is saved; resolve them using Review Dependencies, then Rebuild All.',
@@ -6310,7 +6399,7 @@ sub _quick_package_tick {
         my $message = $phase eq 'source_failed' ? "Source test failed. Review Output before packaging."
             : "Project saved. Dependencies are ready.\n\nRun the Perl source first, or package the application now?";
         my ($choice, $zip) = $self->_quick_package_choice('Quick Package', $message,
-            ['Run Perl Source', 'Package Now', 'Cancel'], $q->{zip});
+            ['Run Perl Source', 'Package Now', 'Cancel'], $q->{zip}, ($phase eq 'source_failed' ? 'error' : 'question'));
         $q->{zip} = $zip;
         if ($choice == 0) {
             $q->{phase} = 'source';
@@ -6330,7 +6419,7 @@ sub _quick_package_tick {
         my $snapshot = $self->_packaging_snapshot(1);
         $q->{exe_ok} = $q->{result} && ($q->{result}{completed} || $q->{built_here}) && $snapshot->{build}[0];
         $q->{installer_ok} = $q->{exe_ok} && $q->{result}{completed} && $q->{result}{endpoint} eq 'installer' && $snapshot->{compiled};
-        if ($q->{exe_ok} && $q->{zip}) {
+        if ($q->{exe_ok} && $q->{zip} && !$q->{cancelled}) {
             $q->{phase} = 'zip';
             $self->_run_dashboard_action(undef, sub { $self->_export_portable_zip(1, 1) });
             $q->{phase} = 'complete' unless $self->{_packaging_active};
@@ -6345,7 +6434,12 @@ sub _quick_package_tick {
         my $zip = $q->{zip_ok} && $snapshot->{zipped} ? $self->{_zip_path} : '';
         my $saved = $self->_record_first_generated_file;
         my $complete = $exe && $installer && (!$q->{zip} || $zip) && $saved;
-        my $message = ($complete ? 'Packaging complete.' : 'Packaging incomplete. Review Output.') .
+        my $severity=$complete || $q->{cancelled} ? 'information' : $exe ? 'warning' : 'error';
+        $self->{_activity_result}=$complete ? '' : $q->{cancelled} || $exe ? 'waiting' : 'failed';
+        my $reason=$q->{reason}//'';
+        $reason='Portable ZIP could not be verified.' if $q->{zip} && $exe && $installer && !$zip;
+        my $message = ($complete ? 'Packaging complete.' : $q->{cancelled} ? 'Packaging canceled.' : 'Packaging incomplete. Review Output.') .
+            (!$complete && length($reason) ? "\n\n$reason" : '') .
             "\n\nProject: $q->{project}\nEXE: ".($exe || 'Not verified in this operation').
             "\nInstaller: ".($installer || 'Not verified in this operation').
             "\nPortable ZIP: ".($zip || ($q->{zip} ? 'Not verified in this operation' : 'Not requested')).
@@ -6362,9 +6456,20 @@ sub _quick_package_tick {
                 });
             };
         }
+        unless ($complete) {
+            push @labels,'Copy Diagnostics','View Output','Retry';
+            push @actions, sub { $self->_copy_text($self->{txt_cmd_io}->GetValue) }, sub {
+                $self->{notebook_1}->ChangeSelection(TAB_GENERAL);
+                $self->{package_output}->SetFocus;
+                $self->{package_output}->ShowPosition($self->{package_output}->GetLastPosition);
+            }, sub {
+                $self->{_quick_package}={phase=>'dependencies',project=>$q->{project},zip=>$q->{zip}};
+            };
+        }
         push @labels, 'Package Another', 'Done';
         push @actions, sub { $self->_quick_package_start }, sub {};
-        my ($choice) = $self->_quick_package_choice('Quick Package', $message, \@labels);
+        my $title=$complete ? 'Quick Package complete' : $q->{cancelled} ? 'Quick Package canceled' : $exe ? 'Quick Package incomplete' : 'Quick Package failed';
+        my ($choice) = $self->_quick_package_choice($title, $message, \@labels, undef, $severity);
         delete $self->{_quick_package};
         $actions[$choice]->() if $choice >= 0 && $choice <= $#actions;
     }
@@ -6384,7 +6489,7 @@ sub import_project_source {
     my $update_destination;
     my @fields;
     for my $field (
-        ['Perl script (file only), source folder, archive, or HTTPS URL', $initial_source // ''],
+        [$quick ? 'Perl script, source folder, archive, or HTTPS URL' : 'Perl script (file only), source folder, archive, or HTTPS URL', $initial_source // ''],
         ['Projects folder', $initial_parent],
         ['Project folder name', ''],
         ['Project file name (.wxp)', ''],
@@ -6426,6 +6531,7 @@ sub import_project_source {
     if ($quick) {
         $existing = Wx::CheckBox->new($dialog, wxID_ANY, 'Use existing source directory instead of a new copy');
         $include_folder = Wx::CheckBox->new($dialog, wxID_ANY, 'For a script, also copy its containing folder (modules and resources)');
+        $include_folder->SetValue(1);
         $layout->Add($_, 0, wxALL, 8) for ($existing, $include_folder);
     }
     my $destination = Wx::TextCtrl->new($dialog, wxID_ANY, '', wxDefaultPosition, [420, -1], wxTE_READONLY);
@@ -7227,6 +7333,7 @@ sub save_project_makefile {
 
 sub _save_generated_makefile {
     my ($self) = @_;
+    delete $self->{_package_cancel_reason};
     my $makefile = $self->{_pending_makefile} or return;
     return unless $self->_ensure_project_file;
     if (($self->{_pending_recipe_key} // '') ne (eval { $self->_makefile_inputs } // '')) {
@@ -7276,7 +7383,7 @@ sub _save_generated_makefile {
             "The generated Makefile differs from the saved file.\n$suggested\n\n$difference",
             'Review Makefile Changes', wxYES_NO | wxCANCEL | wxNO_DEFAULT | wxICON_QUESTION,
             $self, 'Overwrite', 'Save As', \$remember);
-        return unless $choice == wxYES || $choice == wxNO;
+        unless ($choice == wxYES || $choice == wxNO) { $self->{_package_cancel_reason}='Canceled by user during Makefile review.'; return }
         if ($choice == wxYES) {
             my $saved = $self->_accept_generated_makefile($suggested, $expected);
             if ($saved && $remember) {
@@ -7303,7 +7410,7 @@ sub _save_generated_makefile {
     my $path = $dlg->GetPath if $accepted;
     $dlg->Destroy;
     $self->_diagnostic('Save generated Makefile', accepted => $accepted ? 1 : 0, path => $path);
-    return unless $accepted;
+    unless ($accepted) { $self->{_package_cancel_reason}='Canceled by user choosing the Makefile destination.'; return }
     my $expected = $self->_review_write_destination($path, 'Save Makefile', $makefile);
     return unless defined $expected;
     return $self->_accept_generated_makefile($path, $expected);
@@ -8260,9 +8367,7 @@ sub _generated_iss_text {
         return;
     }
 
-    if ($self->{_iss_pending_seed}) {
-        $self->_seed_iss_fields_from_script();
-    }
+    $self->_prepare_packaging_defaults;
 
     my (
         $app_name,
@@ -8321,6 +8426,7 @@ sub _generated_iss_text {
             return;
         }
         next if $key eq 'app_icon'; # validated for the EXE, not installed as a separate asset
+        next if $key =~ /^(?:start|desktop)_icon$/ && !$self->_branding_asset($key);
         my %directive = (setup_icon => 'SetupIconFile', welcome => 'WizardImageFile', header => 'WizardSmallImageFile');
         if ($directive{$key}) {
             push @setup_art, "$directive{$key}=$path";
@@ -8412,7 +8518,7 @@ $tasks_block
 ISS2
 
     my $icon_param = '';
-    if ($branding{start_icon}) {
+    if ($self->_branding_asset('start_icon')) {
         $icon_param = qq{; IconFilename: "{app}\\branding\\start_icon.ico"};
     }
 
@@ -8429,7 +8535,7 @@ ISS3
 
     if ($desktop_icon) {
         my $icon_param = '';
-        if ($branding{desktop_icon}) {
+        if ($self->_branding_asset('desktop_icon')) {
             $icon_param = qq{; IconFilename: "{app}\\branding\\desktop_icon.ico"};
         }
 
@@ -8973,6 +9079,8 @@ sub start_new_project {
 sub _persist_initial_project {
     my ($self,$path,$root,$script,$name,$origin)=@_;
     require App::Martha::ProjectFormat;
+    my $base = $script ? File::Basename::basename($script) : '';
+    $base =~ s/\.(?:pl|pm)\z//i;
     my $state={
         format=>'wxperl-helper-project', version=>9, source_root=>'.',
         build_file_root=>$root, perl_script_path=>$script ? File::Spec->abs2rel($script,$root) : '',
@@ -8980,8 +9088,8 @@ sub _persist_initial_project {
         local_environment_id=>$self->{_local_environment_id}//'',
         pcdem_environment_id=>$self->{_pcdem_environment_id}//'',
         environment_name=>$self->{_environment_name}//'',
-        makefile_fields=>{dist=>'dist',release=>'release',cbin=>$self->{makefile_cbin}->GetValue},
-        iss_fields=>{app_name=>$name,app_version=>'1.0.0',desktop_icon=>1,launch_after=>1,launch_checked=>1},
+        makefile_fields=>{dist=>'dist',release=>'release',exe=>($base ? "$base.exe" : ''),cbin=>$self->{makefile_cbin}->GetValue},
+        iss_fields=>{app_name=>$name,app_version=>'1.0.0',output_base=>($base ? "$base-1.0.0-setup" : ''),desktop_icon=>1,launch_after=>1,launch_checked=>1},
         environment_requirements=>$self->{_environment_requirements}//{},
     };
     my $json=eval { my $enc=JSON::PP->new->ascii->canonical->pretty;

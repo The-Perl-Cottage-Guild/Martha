@@ -1,5 +1,12 @@
 Revision history for App-Martha
 
+0.005_50  2026-12-17
+    - Initialize executable and installer filenames before capturing build inputs.
+    - Report the stage and reason for stopped packaging; improve Quick Package
+      recovery and activity LED contrast. Copy the containing folder by default.
+    - Include neutral default application and installer artwork; inherit icons
+      and allow restoring the bundled defaults without touching source files.
+
 0.005_49  2026-12-17
     - Quick Package imports a script, folder or archive, checks dependencies,
       offers source testing or Rebuild All, optionally creates a verified

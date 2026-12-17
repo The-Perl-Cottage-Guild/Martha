@@ -68,6 +68,18 @@ $set_check->('iss_chk_desktop_icon',0);
 ok(!$frame->{convert_desktop_icon}->IsEnabled && !$frame->{art_desktop_icon}->IsEnabled,'desktop artwork disabled with task off');
 $set_check->('iss_chk_desktop_icon',1);
 ok($frame->{convert_desktop_icon}->IsEnabled,'desktop artwork enabled with task on');
+
+for my $key (qw(app_icon setup_icon start_icon desktop_icon welcome header)) {
+    my $asset=$frame->_branding_effective_asset($key);
+    ok(-f $asset,"default $key exists");
+    ok(Wx::Image->new($asset,Wx::wxBITMAP_TYPE_ANY())->IsOk,"default $key decodes");
+}
+is($frame->_branding_effective_asset('setup_icon'),$frame->_branding_effective_asset('app_icon'),'default setup inherits default application');
+my $default_iss=$frame->_generated_iss_text;
+like($default_iss,qr/^SetupIconFile=.*application[.]ico$/m,'default setup icon in generated script');
+like($default_iss,qr/^WizardImageFile=.*welcome[.]bmp$/m,'default welcome in script');
+like($default_iss,qr/^WizardSmallImageFile=.*header[.]bmp$/m,'default header in script');
+unlike($default_iss,qr/IconFilename:/,'inherited shortcuts use executable icon');
 my @called;
 {
     no warnings 'redefine';

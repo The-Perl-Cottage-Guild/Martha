@@ -30,7 +30,7 @@ sub evaluate {
     $set->($editing && ($saved || $f->{pending}),'button_1');
     $set->($editing && $perl && $saved && !$f->{scan_stale},'button_2');
     $set->($branding,qw(iss_app_name iss_app_publisher iss_appid iss_output_base iss_app_version
-        iss_install_scope iss_chk_desktop_icon iss_chk_launch iss_btn_gen_guid button_6 iss_preview));
+        iss_install_scope iss_chk_desktop_icon iss_chk_launch iss_btn_gen_guid button_6 iss_preview restore_branding));
     $set->($branding && $f->{launch},'iss_chk_launch_checked');
     $set->($branding && $f->{form_ready} && $f->{branding_valid},'iss_btn_generate');
     $set->($branding && $source && ($f->{preview} || $f->{form_ready} && $f->{branding_valid}),'iss_btn_save');

@@ -1,14 +1,22 @@
 package App::Martha::PackagePlan;
 use strict;
 use warnings;
+sub stop_reason {
+    my ($op,$state)=@_;
+    return 'No packaging operation is active.' unless $op;
+    return 'Canceled by user.' if $state->{cancelled};
+    return 'A packaging stage failed. See Output.' if $state->{failed};
+    my %labels=(mode=>'Startup behavior',environment=>'Perl environment',source=>'Project source or resources',configuration=>'Build configuration',installer_form=>'Installer settings or artwork');
+    for my $key (qw(mode environment source configuration installer_form)) {
+        next if $key eq 'installer_form' && $op->{endpoint} ne 'installer';
+        return "$labels{$key} changed during packaging. Retry after reviewing the settings."
+            if ($op->{$key}//'') ne ($state->{$key}//'');
+    }
+    return '';
+}
 sub next_step {
     my ($op, $state) = @_;
-    return 'stop' if !$op || $state->{failed} || $state->{cancelled}
-        || ($op->{mode} // '') ne ($state->{mode} // '')
-        || ($op->{environment} // '') ne ($state->{environment} // '')
-        || ($op->{source} // '') ne ($state->{source} // '')
-        || ($op->{configuration} // '') ne ($state->{configuration} // '')
-        || ($op->{endpoint} eq 'installer' && ($op->{installer_form} // '') ne ($state->{installer_form} // ''));
+    return 'stop' if stop_reason($op,$state);
     return 'build' unless $state->{build} && (!$op->{force} || $op->{built_this_operation});
     return 'run' if $op->{endpoint} eq 'run';
     return 'done' if $op->{endpoint} eq 'exe';

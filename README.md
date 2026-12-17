@@ -157,8 +157,12 @@ Martha reports a missing packaging tool. Older projects with a saved PGDEM
 selection can still use it. **Perl environment** on Package Application switches
 back to the Perl running Martha.
 
-Set your artwork in **Branding**. Choose one application icon to reuse it
-for Setup and both shortcuts. Clear an override field to inherit the default.
+Bundled neutral artwork is used when the application icon and wizard images
+are blank. Set your artwork in **Branding**. Choose one application icon to
+reuse it for Setup and both shortcuts. Clear an override field to inherit the
+application icon. Preview shows effective artwork, and Restore Defaults clears
+all artwork selections after confirmation. The running window icon remains
+under the control of the source program.
 The older project's **Application Icon** was used for Setup and the shortcuts.
 It now loads into those three override fields. The application EXE icon
 is a separate choice. The welcome and header previews show the artwork
@@ -174,8 +178,8 @@ updates a temporary PE launcher and preserves the packed archive.
 
 **Quick Package** (toolbar or File menu) starts a fresh project from a script,
 folder, or archive. It defaults to a new copy; choose the existing directory
-only if you want to build in place. When selecting a script, optionally copy
-its containing folder to retain resources and local modules. Name the project,
+only if you want to build in place. When selecting a script, the containing folder is copied by default to retain
+resources and local modules. Uncheck the folder option to copy only the script. Name the project,
 select the entry if needed, and resolve dependencies. Then choose **Run Perl
 Source** (returns to the choice after the test exits) or **Package Now**.
 The latter drives Rebuild All and, by default, creates a versioned portable ZIP.

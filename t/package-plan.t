@@ -35,4 +35,6 @@ ok(!App::Martha::PackagePlan::completed_for(App::Martha::PackagePlan::result($op
 ok(!App::Martha::PackagePlan::completed_for(App::Martha::PackagePlan::result({%$op_result,force=>0},1),'installer',1),
     'incremental success cannot stand in for forced completion');
 ok(!App::Martha::PackagePlan::completed_for(undef,'installer',0),'missing operation is never success');
+like(App::Martha::PackagePlan::stop_reason($op,{%$state,configuration=>'changed'}),qr/Build configuration changed/,'input mismatch explains stop');
+like(App::Martha::PackagePlan::stop_reason($op,{%$state,cancelled=>1}),qr/Canceled by user/,'explicit cancellation explained');
 done_testing;
