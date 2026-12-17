@@ -172,6 +172,17 @@ both GUI and CLI builds. To use your own trusted copy, select its executable pat
 Config > Preferences (or set the legacy MARTHA_RCEDIT override). Martha
 updates a temporary PE launcher and preserves the packed archive.
 
+**Quick Package** (toolbar or File menu) starts a fresh project from a script,
+folder, or archive. It defaults to a new copy; choose the existing directory
+only if you want to build in place. When selecting a script, optionally copy
+its containing folder to retain resources and local modules. Name the project,
+select the entry if needed, and resolve dependencies. Then choose **Run Perl
+Source** (returns to the choice after the test exits) or **Package Now**.
+The latter drives Rebuild All and, by default, creates a versioned portable ZIP.
+The completion dialog reports verified results and offers to run the EXE,
+open the output folder, package another application, or finish. If dependency
+installation, build, or ZIP creation fails, the saved project remains available.
+
 **Rebuild All** takes current settings all the way through the installer. It
 always checks dependencies, scans DLLs, regenerates both recipes and builds
 fresh EXE and installer candidates. Identical recipes need no overwrite.

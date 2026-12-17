@@ -16,7 +16,7 @@ sub evaluate {
     my $set = sub { my ($value,@keys)=@_; $on{$_}=$value?1:0 for @keys };
     $set->($make,'makefile_tab');
     $set->($root,'inno_container');
-    $set->($idle,qw(project_new project_open project_import menu_new_project menu_open_project
+    $set->($idle,qw(project_new project_open project_import project_quick menu_quick_script menu_quick_folder menu_quick_archive menu_new_project menu_open_project
         menu_import_source project_environment_choice menu_environment menu_optional_tools
         menu_preferences));
     $set->($config,qw(perl_script_path button_browse_pl project_save menu_save_project menu_save_project_as project_mode_choice

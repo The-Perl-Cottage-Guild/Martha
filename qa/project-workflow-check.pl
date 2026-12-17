@@ -224,5 +224,79 @@ $frame->_write_text_file(File::Spec->catfile($bundle,'share','data.txt'),'data')
     ok(-f File::Spec->catfile($dest,'share','data.txt'),'confirmed folder import preserves adjacent resource layout');
     ok(-f $bundle_entry,'folder import leaves original source');
 }
+
+# Quick Package: shared import dialog, explicit entry, safe cancellation
+# and controller transitions using simulated native worker outcomes.
+$frame->_reset_project;
+{
+    my $dest=File::Spec->catdir($base,'Quick projects');
+    my @choices;
+    local *MyFrame::_default_projects_folder=sub { $dest };
+    local *MyFrame::_check_project_dependencies=sub { is($_[1],0,'quick checks dependencies without redundant review'); 1 };
+    local *MyFrame::_message_box=sub { die "Unexpected quick dialog: $_[1]: $_[0]" };
+    local *MyFrame::_quick_package_choice=sub { push @choices,$_[2]; return (2,1) };
+    local *Wx::Dialog::ShowModal=sub {
+        my ($dlg)=@_;
+        die "Unexpected quick dialog: ".$dlg->GetTitle unless $dlg->GetTitle eq 'Quick Package';
+        my @fields=grep { $_->isa('Wx::TextCtrl') } $dlg->GetChildren;
+        $fields[0]->SetValue($external);
+        return Wx::wxID_OK();
+    };
+    ok($frame->{project_quick}->IsEnabled,'Quick Package available before project creation');
+    $frame->_quick_package_start;
+    my $new_root=File::Spec->catdir($dest,'demo');
+    ok(-f File::Spec->catfile($new_root,'demo.wxp'),'quick saves new project before offering packaging');
+    ok(-f File::Spec->catfile($new_root,'demo.pl'),'quick copies identified script');
+    ok(-f $external,'quick retains original source');
+    like($choices[0],qr/Dependencies are ready/,'ready choice after dependency check');
+    ok(!$frame->{_quick_package},'cancel leaves saved project and ends quick workflow');
+}
+{
+    my $state = {phase=>'ready',project=>$frame->{_project_saved_path},zip=>1};
+    $frame->{_quick_package}=$state;
+    my @ready;
+    local *MyFrame::_quick_package_choice=sub { push @ready,$_[3]; return (0,1) };
+    local *MyFrame::_run_dashboard_action=sub { $_[2]->() };
+    local *MyFrame::_test_project_source=sub { $_[0]->{_packaging_active}='source' };
+    $frame->_quick_package_tick;
+    is($state->{phase},'source','source choice awaits worker');
+    $frame->_quick_package_tick;
+    is(scalar @ready,1,'no repeated ready dialog during source test');
+    delete $frame->{_packaging_active};
+    $state->{phase}='ready';
+    {
+        local *MyFrame::_quick_package_choice=sub { return (1,1) };
+        local *MyFrame::_start_package_operation=sub {
+            my ($self,$endpoint,$force)=@_;
+            is($endpoint,'installer','Quick Package uses the installer endpoint');
+            is($force,1,'Quick Package uses forced Rebuild All');
+            $self->{_package_operation}={id=>'test',endpoint=>$endpoint,force=>$force,built_this_operation=>1};
+        };
+        $frame->_quick_package_tick;
+    }
+    is($state->{phase},'packaging','package awaits verified operation');
+    $frame->_stop_package_operation('Requested installer built.',1);
+    is($state->{phase},'package_done','actual operation result advances quick controller');
+    {
+        local *MyFrame::_packaging_snapshot=sub {{build=>[1],compiled=>1,zipped=>0}};
+        local *MyFrame::_export_portable_zip=sub { is_deeply([@_[1,2]],[1,1],'portable ZIP uses automatic background export'); $_[0]->{_packaging_active}='zip' };
+        $frame->_quick_package_tick;
+    }
+    is($state->{phase},'zip','ZIP runs as a separate worker stage');
+    delete $frame->{_packaging_active};
+    $state->{phase}='complete';
+    $state->{zip_ok}=0;
+    {
+        local *MyFrame::_packaging_snapshot=sub {{build=>[1],compiled=>1,zipped=>0}};
+        local *MyFrame::_built_exe_path=sub {'fixture.exe'};
+        local *MyFrame::_record_first_generated_file=sub {1};
+        local *MyFrame::_quick_package_choice=sub {
+            like($_[2],qr/Packaging incomplete/,'failed ZIP cannot report complete');
+            return (-1,0);
+        };
+        $frame->_quick_package_tick;
+    }
+    ok(!$frame->{_quick_package},'completion dismisses workflow state');
+}
 done_testing;
 

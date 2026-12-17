@@ -152,6 +152,11 @@ sub new {
     $self->{menu_save_project_as} = $wxglade_tmp_menu->Append(wxID_ANY, "Save Project As ...", "");
     $wxglade_tmp_menu->AppendSeparator();
     $self->{menu_import_source} = $wxglade_tmp_menu->Append(wxID_ANY, "Import Project Source...", "");
+    my $quick_menu = Wx::Menu->new();
+    for my $kind (qw(script folder archive)) {
+        $self->{"menu_quick_$kind"} = $quick_menu->Append(wxID_ANY, 'From '.ucfirst($kind).'...', '');
+    }
+    $wxglade_tmp_menu->AppendSubMenu($quick_menu, 'Quick Package');
     $self->{Exit} = $wxglade_tmp_menu->Append(wxID_ANY, "Exit", "");
     $self->{frame_menubar}->Append($wxglade_tmp_menu, "File");
     $wxglade_tmp_menu = Wx::Menu->new();
@@ -694,6 +699,11 @@ sub new {
     Wx::Event::EVT_MENU($self, $self->{menu_save_project}->GetId, $self->can('guarded_project_action'));
     Wx::Event::EVT_MENU($self, $self->{menu_save_project_as}->GetId, $self->can('guarded_project_action'));
     Wx::Event::EVT_MENU($self, $self->{menu_import_source}->GetId, $self->can('guarded_project_action'));
+    for my $kind (qw(script folder archive)) {
+        Wx::Event::EVT_MENU($self, $self->{"menu_quick_$kind"}->GetId, sub {
+            $self->_quick_package_start($kind) if $self->_control_allowed("menu_quick_$kind");
+        });
+    }
     Wx::Event::EVT_MENU($self, $self->{Exit}->GetId, $self->can('DoQuit'));
     Wx::Event::EVT_MENU($self, $self->{menu_optional_tools}->GetId, $self->can('guarded_project_action'));
     Wx::Event::EVT_BUTTON($self, $self->{edit_source}->GetId, $self->can('guarded_project_action'));
@@ -793,6 +803,7 @@ sub new {
         $self->_drain_worker_queue;
         $activity->Pulse if $activity->IsShown;
         $self->_update_activity_leds;
+        $self->_quick_package_tick;
     });
 
     $self->_apply_safe_default_paths();
@@ -1096,6 +1107,9 @@ sub _bind_package_actions {
         ['project_import', 'Import Project Source', \&_import_bitmap,
             'Import Project Source: Copy a folder or unpack an archive into a new Martha project.',
             sub { $self->import_project_source() }],
+        ['project_quick', 'Quick Package', 'wxART_EXECUTABLE_FILE',
+            'Quick Package: Import source, check dependencies and build the EXE, ZIP and installer.',
+            sub { $self->_quick_package_start() }],
         ['project_save', 'Save Project', \&_floppy_bitmap,
             'Save Project: Save the current packaging settings to a Martha project (.wxp).',
             sub { $self->save_project_file() }],
@@ -1463,6 +1477,14 @@ sub _stop_package_operation {
     $self->{_activity_result}='waiting' if !$completed && $reason =~ /stop|cancel/i && ($self->{_activity_result}//'') ne 'failed';
     $self->_diagnostic('Packaging operation ended', operation => $op->{id}, endpoint => $op->{endpoint}, completed => $completed ? 1 : 0, reason => $reason);
     $self->_append_io("[package] $reason\n");
+    if (my $quick = $self->{_quick_package}) {
+        if ($quick->{phase} eq 'packaging') {
+            $quick->{result} = $self->{_last_package_operation_result};
+            $quick->{built_here} = $op->{built_this_operation};
+            $quick->{reason} = $reason;
+            $quick->{phase} = 'package_done';
+        }
+    }
 }
 
 sub _operation_state {
@@ -1537,6 +1559,10 @@ sub _start_package_operation {
         mode => $state->{mode}, environment => $state->{environment}, source => $state->{source},
         configuration => $state->{configuration}, installer_form => $state->{installer_form},
     };
+    if (my $quick = $self->{_quick_package}) {
+        $self->{_package_operation}{dependency_key} = $quick->{dependency_key}
+            if $quick->{phase} eq 'packaging' && length($quick->{dependency_key}//'');
+    }
     $self->_diagnostic('Packaging operation started', %{$self->{_package_operation}});
     return $self->_continue_package_operation;
 }
@@ -2393,21 +2419,21 @@ sub _record_portable_zip {
 }
 
 sub _export_portable_zip {
-    my ($self, $background) = @_;
+    my ($self, $background, $automatic) = @_;
     $self->_diagnostic('Export ZIP requested', environment => $self->_active_environment_key);
     my $exe = $self->_built_exe_path();
     die "Build the current EXE before exporting the ZIP.\n" unless $exe && $self->_has_current_build();
     my $version = _trim($self->{iss_app_version}->GetValue);
     die "Enter a version such as 1.0.0.\n" unless $version =~ /\A[0-9]+(?:\.[0-9]+)*\z/;
     my $release = $self->_configured_release_path();
-    my $folder = $background && -d ($self->{_zip_folder} // '') ? $self->{_zip_folder} : $release;
+    my $folder = $background && !$automatic && -d ($self->{_zip_folder} // '') ? $self->{_zip_folder} : $release;
     die "Choose an output folder.\n" unless $folder;
     my $filename = File::Basename::basename($exe);
     (my $name = $filename) =~ s/\.exe\z//i;
     my $stem = "$name-$version-portable";
     require File::Path;
     File::Path::make_path($folder);
-    my $path = $background ? $self->_choose_portable_zip_path($folder, $stem)
+    my $path = $background && !$automatic ? $self->_choose_portable_zip_path($folder, $stem)
         : File::Spec->catfile($folder, $self->_next_portable_zip_name($folder, $stem));
     return unless defined $path;
     $self->_append_io("[zip] Archive will contain only $filename (packed executable). External sidecars, if required, are not included. Destination: $path\n");
@@ -3249,6 +3275,12 @@ sub _drain_worker_queue {
                 }
                 $self->_packaging_stage_finished('zip', $msg->{exit_code},
                     $msg->{exit_code} ? 'Portable ZIP failed. See Output.' : 'Portable ZIP created.');
+                if (my $quick = $self->{_quick_package}) {
+                    if ($quick->{phase} eq 'zip') {
+                        $quick->{zip_ok} = !$msg->{exit_code};
+                        $quick->{phase} = 'complete';
+                    }
+                }
                 next;
             }
             if (($msg->{type} // '') eq 'EXE_DONE') {
@@ -3272,6 +3304,12 @@ sub _drain_worker_queue {
                     : App::Martha::InstallerPolicy::setup_result($msg->{exit_code});
                 $self->_append_io("$message\n");
                 $self->_packaging_stage_finished($stage eq 'source' ? 'source' : 'install', $msg->{exit_code}, $message);
+                if (my $quick = $self->{_quick_package}) {
+                    if ($stage eq 'source' && $quick->{phase} eq 'source') {
+                        delete $quick->{dependency_key};
+                        $quick->{phase} = !$msg->{exit_code} && ($self->{_packaging_results}{source}//'') eq 'Complete' ? 'ready' : 'source_failed';
+                    }
+                }
                 next;
             }
             if (($msg->{type} // '') eq 'ISS_COMPILE_BEGIN') {
@@ -6197,20 +6235,156 @@ sub _prepare_projects_folder {
     return -d $folder ? $folder : Wx::StandardPaths::Get()->GetDocumentsDir;
 }
 
+sub _quick_package_start {
+    my ($self, $kind) = @_;
+    return if $self->{_quick_package} || !$self->_control_allowed('project_quick');
+    my $initial = '';
+    if ($kind) {
+        my $picker = $kind eq 'folder'
+            ? Wx::DirDialog->new($self, 'Choose Source Folder', _default_projects_folder(), wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST)
+            : Wx::FileDialog->new($self, 'Choose '.ucfirst($kind), '', '',
+                $kind eq 'script' ? 'Perl scripts (*.pl;*.pm)|*.pl;*.pm|All files|*'
+                    : 'Archives (*.zip;*.tar.gz;*.tgz;*.gz)|*.zip;*.tar.gz;*.tgz;*.gz', wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+        _rose_window($picker);
+        $initial = $picker->GetPath if $picker->ShowModal == wxID_OK;
+        $picker->Destroy;
+        return unless length $initial;
+    }
+    return unless $self->import_project_source(undef, 1, $initial);
+    $self->{_quick_package} = { phase => 'dependencies', project => $self->{_project_saved_path}, zip => 1 };
+    $self->_quick_package_tick;
+}
+
+sub _quick_package_choice {
+    my ($self, $title, $message, $labels, $zip) = @_;
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, $title));
+    my $layout = Wx::BoxSizer->new(wxVERTICAL);
+    my $text = Wx::StaticText->new($dialog, wxID_ANY, $message);
+    $text->Wrap(550);
+    $layout->Add($text, 0, wxALL | wxEXPAND, 14);
+    my $check;
+    if (defined $zip) {
+        $check = Wx::CheckBox->new($dialog, wxID_ANY, 'Also create portable ZIP');
+        $check->SetValue($zip);
+        $layout->Add($check, 0, wxLEFT | wxRIGHT | wxBOTTOM, 14);
+    }
+    my $row = Wx::BoxSizer->new(wxHORIZONTAL);
+    my $choice = -1;
+    for my $i (0 .. $#$labels) {
+        my $index = $i;
+        my $button = Wx::Button->new($dialog, wxID_ANY, $labels->[$i]);
+        $row->Add($button, 0, wxALL, 4);
+        $button->SetDefault if $i == $#$labels;
+        Wx::Event::EVT_BUTTON($dialog, $button->GetId, sub {
+            $choice = $index;
+            $dialog->EndModal(wxID_OK);
+        });
+    }
+    $layout->Add($row, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 8);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
+    $dialog->ShowModal;
+    my $checked = $check ? $check->GetValue : 0;
+    $dialog->Destroy;
+    return ($choice, $checked);
+}
+
+# Follow the actual worker outcomes rather than treating an old artifact as success.
+sub _quick_package_tick {
+    my ($self) = @_;
+    my $q = $self->{_quick_package} or return;
+    return if $self->{_quick_dialog_active} || $self->{_packaging_active} || $self->{_build_in_progress} || $self->{_installer_build_in_progress};
+    return delete $self->{_quick_package} unless ($q->{project}//'') eq ($self->{_project_saved_path}//'');
+    local $self->{_quick_dialog_active} = 1;
+    my $phase = $q->{phase};
+    if ($phase eq 'dependencies') {
+        unless ($self->_check_project_dependencies(0)) {
+            delete $self->{_quick_package};
+            _message_box('Dependencies are not ready. Your project is saved; resolve them using Review Dependencies, then Rebuild All.',
+                'Quick Package', wxOK | wxICON_WARNING, $self);
+            return;
+        }
+        $q->{dependency_key} = eval { $self->_makefile_inputs } // '';
+        $phase = $q->{phase} = 'ready';
+    }
+    if ($phase eq 'ready' || $phase eq 'source_failed') {
+        my $message = $phase eq 'source_failed' ? "Source test failed. Review Output before packaging."
+            : "Project saved. Dependencies are ready.\n\nRun the Perl source first, or package the application now?";
+        my ($choice, $zip) = $self->_quick_package_choice('Quick Package', $message,
+            ['Run Perl Source', 'Package Now', 'Cancel'], $q->{zip});
+        $q->{zip} = $zip;
+        if ($choice == 0) {
+            $q->{phase} = 'source';
+            $self->_run_dashboard_action('source', sub { $self->_test_project_source });
+            $q->{phase} = 'source_failed' unless $self->{_packaging_active};
+        } elsif ($choice == 1) {
+            $q->{phase} = 'packaging';
+            $self->_run_dashboard_action(undef, sub { $self->_start_package_operation('installer', 1) });
+            if ($q->{phase} eq 'packaging' && !$self->{_package_operation}) {
+                $q->{phase} = 'package_done';
+                $q->{reason} = 'Packaging did not start.';
+            }
+        } else { delete $self->{_quick_package}; }
+        return;
+    }
+    if ($phase eq 'package_done') {
+        my $snapshot = $self->_packaging_snapshot(1);
+        $q->{exe_ok} = $q->{result} && ($q->{result}{completed} || $q->{built_here}) && $snapshot->{build}[0];
+        $q->{installer_ok} = $q->{exe_ok} && $q->{result}{completed} && $q->{result}{endpoint} eq 'installer' && $snapshot->{compiled};
+        if ($q->{exe_ok} && $q->{zip}) {
+            $q->{phase} = 'zip';
+            $self->_run_dashboard_action(undef, sub { $self->_export_portable_zip(1, 1) });
+            $q->{phase} = 'complete' unless $self->{_packaging_active};
+            return;
+        }
+        $phase = $q->{phase} = 'complete';
+    }
+    if ($phase eq 'complete') {
+        my $snapshot = $self->_packaging_snapshot(1);
+        my $exe = $q->{exe_ok} && $snapshot->{build}[0] ? $self->_built_exe_path : '';
+        my $installer = $q->{installer_ok} && $snapshot->{compiled} ? $self->{_iss_last_installer_path} : '';
+        my $zip = $q->{zip_ok} && $snapshot->{zipped} ? $self->{_zip_path} : '';
+        my $saved = $self->_record_first_generated_file;
+        my $complete = $exe && $installer && (!$q->{zip} || $zip) && $saved;
+        my $message = ($complete ? 'Packaging complete.' : 'Packaging incomplete. Review Output.') .
+            "\n\nProject: $q->{project}\nEXE: ".($exe || 'Not verified in this operation').
+            "\nInstaller: ".($installer || 'Not verified in this operation').
+            "\nPortable ZIP: ".($zip || ($q->{zip} ? 'Not verified in this operation' : 'Not requested')).
+            (!$saved ? "\nProject save could not be verified." : '');
+        my (@labels, @actions);
+        if ($exe) { push @labels, 'Run EXE'; push @actions, sub { $self->run_exe_file }; }
+        if ($exe || $installer || $zip) {
+            push @labels, 'Open Output Folder';
+            push @actions, sub {
+                $self->_run_dashboard_action(undef, sub {
+                    my $path = $zip || $installer || $exe;
+                    my $explorer = File::Spec->catfile($ENV{SystemRoot}, 'explorer.exe');
+                    system(1, $explorer, '/select,'.$path) > 0 or die "Could not open output folder.\n";
+                });
+            };
+        }
+        push @labels, 'Package Another', 'Done';
+        push @actions, sub { $self->_quick_package_start }, sub {};
+        my ($choice) = $self->_quick_package_choice('Quick Package', $message, \@labels);
+        delete $self->{_quick_package};
+        $actions[$choice]->() if $choice >= 0 && $choice <= $#actions;
+    }
+}
+
 sub import_project_source {
-    my ($self, $event) = @_;
+    my ($self, $event, $quick, $initial_source) = @_;
+    my $imported = 0;
     # wxGlade: MyFrame::import_project_source <event_handler>
     # end wxGlade
 
     require App::Martha::SourceImport;
 
-    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, 'Import Project Source'));
+    my $dialog = _rose_window(Wx::Dialog->new($self, wxID_ANY, $quick ? 'Quick Package' : 'Import Project Source'));
     my $layout = Wx::BoxSizer->new(wxVERTICAL);
     my $initial_parent = _default_projects_folder();
     my $update_destination;
     my @fields;
     for my $field (
-        ['Perl script (file only), source folder, archive, or HTTPS URL', ''],
+        ['Perl script (file only), source folder, archive, or HTTPS URL', $initial_source // ''],
         ['Projects folder', $initial_parent],
         ['Project folder name', ''],
         ['Project file name (.wxp)', ''],
@@ -6248,6 +6422,12 @@ sub import_project_source {
         }
         $layout->Add($row, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
     }
+    my ($existing, $include_folder);
+    if ($quick) {
+        $existing = Wx::CheckBox->new($dialog, wxID_ANY, 'Use existing source directory instead of a new copy');
+        $include_folder = Wx::CheckBox->new($dialog, wxID_ANY, 'For a script, also copy its containing folder (modules and resources)');
+        $layout->Add($_, 0, wxALL, 8) for ($existing, $include_folder);
+    }
     my $destination = Wx::TextCtrl->new($dialog, wxID_ANY, '', wxDefaultPosition, [420, -1], wxTE_READONLY);
     $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Import into'), 0, wxALL, 8);
     $layout->Add($destination, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
@@ -6260,7 +6440,7 @@ sub import_project_source {
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
     $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
     my $import = $dialog->FindWindow(wxID_OK);
-    $import->SetLabel('Import');
+    $import->SetLabel($quick ? 'Create Project' : 'Import');
     $import->SetDefault;
     my $custom_name = 0;
     my $custom_project_file = 0;
@@ -6273,6 +6453,15 @@ sub import_project_source {
             $fields[2]->ChangeValue($name);
         }
         $fields[3]->ChangeValue(length($name) ? "$name.wxp" : '') unless $custom_project_file;
+        if ($quick) {
+            my $script = App::Martha::SourceImport::is_perl_script($source);
+            $existing->Enable(-d $source || $script);
+            $include_folder->Enable($script && !$existing->GetValue);
+            if ($existing->IsEnabled && $existing->GetValue) {
+                $destination->ChangeValue(-d $source ? $source : File::Basename::dirname($source));
+                return;
+            }
+        }
         $destination->ChangeValue(length($parent) && length($name)
             ? File::Spec->catdir($parent, $name) : '');
     };
@@ -6285,6 +6474,7 @@ sub import_project_source {
         $custom_project_file = length(_trim($fields[3]->GetValue)) > 0;
         $update_destination->();
     });
+    Wx::Event::EVT_CHECKBOX($dialog, $existing->GetId, $update_destination) if $quick;
     $update_destination->();
     $fields[0]->SetFocus;
     IMPORT: while ($dialog->ShowModal == wxID_OK) {
@@ -6296,17 +6486,23 @@ sub import_project_source {
                 'Import Project Source', wxOK | wxICON_ERROR, $dialog);
             next IMPORT;
         }
+        my $explicit_entry = $quick && $single_script ? Cwd::abs_path($input) : '';
+        if ($quick && $single_script && (($existing->IsEnabled && $existing->GetValue) || ($include_folder->IsEnabled && $include_folder->GetValue))) {
+            $input = File::Basename::dirname($explicit_entry);
+            $source_folder = 1;
+            $single_script = 0;
+        }
         if ($source_folder) {
-            my $choice = _message_box("Use the existing source folder directly, or copy it into a new project folder?\n\n$input",
+            my $choice = $quick ? ($existing->IsEnabled && $existing->GetValue ? wxYES : wxNO) : _message_box("Use the existing source folder directly, or copy it into a new project folder?\n\n$input",
                 'Working copy',wxYES_NO|wxCANCEL|wxNO_DEFAULT|wxICON_QUESTION,$dialog,'Use Existing Folder','Copy Into New Folder');
             next IMPORT if $choice != wxYES && $choice != wxNO;
             if ($choice == wxYES) {
                 my $root=Cwd::abs_path($input);
-                my $entry_choice=_message_box('Choose the Perl entry script now, or create the project without an entry and choose one later?',
+                my $entry_choice=$quick ? wxYES : _message_box('Choose the Perl entry script now, or create the project without an entry and choose one later?',
                     'Working copy',wxYES_NO|wxCANCEL|wxICON_QUESTION,$dialog,'Choose Now','Choose Later');
                 next IMPORT if $entry_choice != wxYES && $entry_choice != wxNO;
                 my $script='';
-                if ($entry_choice == wxYES) { $script=$self->_choose_perl_script($root) or next IMPORT; }
+                if ($entry_choice == wxYES) { $script=$explicit_entry || $self->_choose_perl_script($root) or next IMPORT; }
                 unless ($root && (!$script || _pcdem_inside($root,$script)) && eval { _pcdem_arg($root); _pcdem_arg($script) if $script; 1 }) {
                     _message_box('Choose a source inside the existing folder with supported Windows command characters.',
                         'Working copy',wxOK|wxICON_WARNING,$dialog); next IMPORT;
@@ -6321,7 +6517,8 @@ sub import_project_source {
                 my $number=2;
                 $project=File::Spec->catfile($root,"$stem-".$number++.'.wxp') while -e $project || -l $project;
                 next IMPORT unless $self->_persist_initial_project($project,$root,$script,
-                    File::Basename::basename($root),{location=>$root,working_copy=>'existing'});
+                    ($quick && length($name) ? $name : File::Basename::basename($root)),{location=>$root,working_copy=>'existing'});
+                $imported = 1;
                 $self->_append_io("[project] Using existing working copy: $root\n");
                 $self->SetStatusText($script ? "Working copy: $root" : "Choose a Perl source for this project.");
                 last IMPORT;
@@ -6444,10 +6641,10 @@ sub import_project_source {
         }
 
         my @programs = @{$result->{programs}};
-        my $entry = @programs == 1 ? $programs[0] : '';
-        if (@programs > 1) {
+        my $entry = $explicit_entry ? File::Basename::basename($explicit_entry) : @programs == 1 ? $programs[0] : '';
+        if (!$explicit_entry && @programs > 1) {
             $self->SetStatusText('Choose which Perl program to package.');
-            my @choices = (@programs, 'Choose a different file later');
+            my @choices = (@programs, $quick ? 'Choose another file...' : 'Choose a different file later');
             my $program = _rose_window(Wx::SingleChoiceDialog->new($self, 'Choose the program to package',
                 'Import Project Source', \@choices));
             $program->SetSelection(0);
@@ -6461,6 +6658,16 @@ sub import_project_source {
             $entry = $choices[$selection] if $selection >= 0 && $selection < $#choices;
         }
 
+        if ($quick && !length($entry)) {
+            my $selected = $self->_choose_perl_script($result->{root});
+            next IMPORT unless $selected && _pcdem_inside($result->{root}, $selected);
+            $entry = File::Spec->abs2rel($selected, $result->{root});
+            $entry =~ s{\\}{/}g;
+        }
+        if ($quick && !-f File::Spec->catfile($result->{root}, split m{/}, $entry)) {
+            _message_box('The selected entry was not copied. Choose another source.', 'Quick Package', wxOK|wxICON_WARNING, $dialog);
+            next IMPORT;
+        }
         unless ($self->_allow_project_change()) {
             $self->SetStatusText('Project import canceled.');
             next IMPORT;
@@ -6488,16 +6695,18 @@ sub import_project_source {
         }
         $self->_append_io("[project] Imported source into $target\n[project] Saved: $project\n");
         my $status = "Imported $name.";
-        if (length $entry) {
+        $imported = 1;
+        if (length $entry && !$quick) {
             $self->SetStatusText("$status Checking dependencies...");
             $status .= ' See Review Dependencies.' unless $self->_check_project_dependencies(-1);
-        } else {
+        } elsif (!length $entry) {
             $status .= ' Choose a Perl source to continue.';
         }
         $self->SetStatusText($status);
         last IMPORT;
     }
     $dialog->Destroy;
+    return $imported;
 }
 
 sub select_perl_script {
@@ -8787,7 +8996,7 @@ sub _persist_initial_project {
 
 sub _reset_project {
     my ($self) = @_;
-    delete $self->{_activity_result};
+    delete @{$self}{qw(_activity_result _quick_package)};
     $self->{_overwrite_makefile} = $self->{_overwrite_installer} = 0;
     my %environment = map { $_ => $self->{$_} } qw(_local_environment_id _pcdem_environment_id _environment_name _environment_requirements);
     delete @{$self}{qw(_provenance _mode_artifacts _zip_exports _zip_folder)};

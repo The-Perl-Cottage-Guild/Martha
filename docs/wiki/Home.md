@@ -256,3 +256,7 @@ and checks that choice by default. Existing explicit choices are retained.
 Branding changes invalidate the relevant artifact; ordinary images can be
 converted to project-local multi-size ICO files. Native wizard appearance and
 actual executable icon extraction still require Windows qualification.
+
+### Quick Package
+
+Use the Quick Package toolbar button or File > Quick Package to import into a named project, check dependencies, optionally run the source, and build the EXE, installer and optional portable ZIP. A new copy is the default; the original source is preserved. The completion dialog reports verified results and offers Package Another for testing additional applications.

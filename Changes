@@ -1,5 +1,10 @@
 Revision history for App-Martha
 
+0.005_49  2026-12-17
+    - Quick Package imports a script, folder or archive, checks dependencies,
+      offers source testing or Rebuild All, optionally creates a verified
+      portable ZIP, and reports the resulting artifacts.
+
 0.005_48  2026-12-16
     - Import a selected Perl script or its containing folder into an
       active project with confirmation. Stage copies, refuse collisions,
