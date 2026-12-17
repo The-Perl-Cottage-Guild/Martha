@@ -66,6 +66,7 @@ use App::Martha::InputKeys ();
 use App::Martha::PackagePlan ();
 use App::Martha::InstallerPolicy ();
 use App::Martha::IconAssets ();
+use App::Martha::ActivityIndicator ();
 use App::Martha::Diagnostics ();
 use App::Martha::NativeGraph ();
 use threads;
@@ -1130,7 +1131,7 @@ sub _bind_package_actions {
         ['project_import', 'Import Project Source', \&_import_bitmap,
             'Import Project Source: Copy a folder or unpack an archive into a new Martha project.',
             sub { $self->import_project_source() }],
-        ['project_quick', 'Quick Package', 'wxART_EXECUTABLE_FILE',
+        ['project_quick', 'Quick Package', \&_lightning_bitmap,
             'Quick Package: Import source, check dependencies and build the EXE, ZIP and installer.',
             sub { $self->_quick_package_start() }],
         ['project_save', 'Save Project', \&_floppy_bitmap,
@@ -1474,10 +1475,17 @@ sub _run_dashboard_action {
     }
     return unless $self->_ensure_project_file;
     $self->{_activity_result}='';
-    my $ok = eval { $run->(); 1 };
+    my ($ok,$action_error);
+    {
+        local $self->{_activity_thinking}=1;
+        $self->_update_activity_leds;
+        $ok = eval { $run->(); 1 };
+        $action_error=$@;
+    }
+    $self->_update_activity_leds;
     if (!$ok) {
         $self->{_activity_result}='failed';
-        my $error = $@;
+        my $error = $action_error;
         $self->_append_io($error);
         if (defined($stage) && ($self->{_packaging_active} // '') eq $stage) {
             $self->_packaging_stage_finished($stage, 1, 'Action failed. See Output.');
@@ -2160,6 +2168,30 @@ sub _play_bitmap {
     }
     $image->SetAlpha(pack('C*', @alpha));
     return Wx::Bitmap->new($image);
+}
+
+# A compact gold lightning bolt, in the same original pixel-art language
+# as the other chunky toolbar icons. The dark outline survives light faces.
+sub _lightning_bitmap {
+    my ($size) = @_;
+    return _toolbar_bitmap($size, { D => [111,76,16], G => [244,183,43], L => [255,229,128] }, qw(
+        ................
+        ........DDDDD...
+        .......DGGGD....
+        ......DGLGD.....
+        .....DGLGD......
+        ....DGLGDDDDD...
+        ...DGLGGGGGD....
+        ..DGGGGGGGD.....
+        ...DDDDGLD......
+        ......DGLD......
+        .....DGLD.......
+        .....DGD........
+        ....DGD.........
+        ....DD..........
+        ...D............
+        ................
+    ));
 }
 
 sub _import_bitmap {
@@ -2991,7 +3023,8 @@ sub _init_activity_leds {
     my $pane=$self->{activity_leds}=Wx::Panel->new($self->{panel_1},wxID_ANY);
     $pane->SetName('Martha activity indicators');
     $pane->SetBackgroundColour(Wx::SystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
-    $pane->SetToolTip('Green: ready or working; amber: waiting; red: action failed.');
+    $pane->SetCanFocus(0) if $pane->can('SetCanFocus');
+    $pane->SetToolTip('Green: ready or progressing; amber: waiting or checking; red: action failed.');
     Wx::Event::EVT_PAINT($pane,sub {
         my $dc=Wx::PaintDC->new($pane);
         my ($w,$h)=$pane->GetClientSizeWH;
@@ -2999,19 +3032,18 @@ sub _init_activity_leds {
         $dc->Clear;
         my $state=$self->{_activity_led_state}//'waiting';
         my $bright=$self->{_activity_led_bright}//1;
-        my @active=([26,238,70],[255,184,0],[255,45,38]);
-        my @dim=([63,75,67],[79,70,54],[80,60,59]);
-        my @state=('green','amber','red');
-        my $selected=$state eq 'working'||$state eq 'ready' ? 0 : $state eq 'failed' ? 2 : 1;
-        my $radius=int($h*0.32); $radius=5 if $radius<5;
-        $radius=int($h/2)-2 if $radius+2>int($h/2);
+        my @active=([0,236,54],[255,183,0],[255,38,32]);
+        my @dim=([104,113,106],[115,109,95],[115,101,100]);
+        my $selected=App::Martha::ActivityIndicator::lamp_index($state,$bright);
+        # One fine outline only, with the largest possible illuminated face
+        # inside the existing DPI-scaled cluster.
+        my $radius=int($h*0.38);
+        $radius=1 if $radius<1;
+        $radius=int($h/2)-1 if $radius>=int($h/2) && $h>=4;
         for my $index (0..2) {
-            my $on=$index==$selected && ($state ne 'working' || $bright);
+            my $on=$index==$selected;
             my $x=int(($index+0.5)*$w/3);
             my $y=int($h/2);
-            $dc->SetPen(Wx::Pen->new(Wx::Colour->new(115,111,101),1,wxPENSTYLE_SOLID));
-            $dc->SetBrush(Wx::Brush->new(Wx::Colour->new(187,180,162),wxBRUSHSTYLE_SOLID));
-            $dc->DrawCircle($x,$y,$radius+2);
             $dc->SetPen(Wx::Pen->new(Wx::Colour->new(100,98,89),1,wxPENSTYLE_SOLID));
             $dc->SetBrush(Wx::Brush->new(Wx::Colour->new(@{($on?\@active:\@dim)->[$index]}),wxBRUSHSTYLE_SOLID));
             $dc->DrawCircle($x,$y,$radius);
@@ -3075,9 +3107,12 @@ sub _activity_led_mode {
     my ($self)=@_;
     return 'failed' if $self->{_activity_dialog_error};
     return 'waiting' if $self->{_activity_waiting} || $self->{_stop_after_step};
-    return 'working' if $self->{_activity_import} || $self->{_packaging_active}
+    return 'working' if $self->{_activity_import} || $self->{_activity_installing}
+        || $self->{_worker_active_attempt};
+    return 'waiting' if $self->{_activity_thinking};
+    return 'working' if $self->{_packaging_active}
         || $self->{_build_in_progress} || $self->{_installer_build_in_progress}
-        || $self->{_worker_active_attempt} || ($self->{build_activity} && $self->{build_activity}->IsShown);
+        || ($self->{build_activity} && $self->{build_activity}->IsShown);
     return 'failed' if ($self->{_activity_result}//'') eq 'failed';
     return 'waiting' if ($self->{_activity_result}//'') eq 'waiting' || !$self->_entry_available;
     return 'ready';
@@ -3094,6 +3129,21 @@ sub _update_activity_leds {
     $self->{_activity_led_state}=$state;
     $self->{_activity_led_bright}=$bright;
     $pane->Refresh(0);
+    $pane->Update; # repaint immediately even before a synchronous preflight
+}
+
+# User decisions are waiting, not a build. Nested modal loops keep the
+# global LED cluster current without changing the dialog's result contract.
+sub _activity_waiting_modal {
+    my ($self,$dialog)=@_;
+    my $result;
+    {
+        local $self->{_activity_waiting}=1;
+        $self->_update_activity_leds;
+        $result=$dialog->ShowModal;
+    }
+    $self->_update_activity_leds;
+    return $result;
 }
 
 sub _position_build_activity {
@@ -5789,6 +5839,9 @@ sub _dependency_environment {
 
 sub _run_dependency_task {
     my ($self, $label, $task, @args) = @_;
+    # This is an indeterminate probe, even when it precedes a rebuild.
+    local $self->{_activity_waiting}=1;
+    $self->_update_activity_leds;
     my $started = time;
     $self->_diagnostic('Perl task started', task => $label);
     my $progress = _rose_window(Wx::ProgressDialog->new($label, 'Working in the selected Perl environment...',
@@ -6074,7 +6127,7 @@ sub _check_project_dependencies {
         } else {
             $update_build->();
         }
-        while ($dialog->ShowModal == wxID_OK) {
+        while ($self->_activity_waiting_modal($dialog) == wxID_OK) {
             my @selected = $selected->();
             next unless @selected;
             my %options = (notest => $notest->GetValue);
@@ -6280,7 +6333,12 @@ sub _install_project_dependencies {
         $close->Enable;
     });
     $timer->Start(80);
-    $dialog->ShowModal;
+    {
+        local $self->{_activity_installing}=1;
+        $self->_update_activity_leds;
+        $dialog->ShowModal;
+    }
+    $self->_update_activity_leds;
     if ($options->{verbose}) {
         my $log = $output->GetValue;
         my $version = App::Martha::release_label();
@@ -6327,7 +6385,7 @@ sub _quick_package_start {
                 $kind eq 'script' ? 'Perl scripts (*.pl;*.pm)|*.pl;*.pm|All files|*'
                     : 'Archives (*.zip;*.tar.gz;*.tgz;*.gz)|*.zip;*.tar.gz;*.tgz;*.gz', wxFD_OPEN | wxFD_FILE_MUST_EXIST);
         _rose_window($picker);
-        $initial = $picker->GetPath if $picker->ShowModal == wxID_OK;
+        $initial = $picker->GetPath if $self->_activity_waiting_modal($picker) == wxID_OK;
         $picker->Destroy;
         return unless length $initial;
     }
@@ -6385,6 +6443,8 @@ sub _quick_package_tick {
     local $self->{_quick_dialog_active} = 1;
     my $phase = $q->{phase};
     if ($phase eq 'dependencies') {
+        local $self->{_activity_thinking}=1;
+        $self->_update_activity_leds;
         $self->_prepare_packaging_defaults;
         unless ($self->_check_project_dependencies(0)) {
             delete $self->{_quick_package};
@@ -6583,7 +6643,7 @@ sub import_project_source {
     Wx::Event::EVT_CHECKBOX($dialog, $existing->GetId, $update_destination) if $quick;
     $update_destination->();
     $fields[0]->SetFocus;
-    IMPORT: while ($dialog->ShowModal == wxID_OK) {
+    IMPORT: while ($self->_activity_waiting_modal($dialog) == wxID_OK) {
         my ($input, $parent, $name, $filename) = map { _trim($_->GetValue) } @fields;
         my $source_folder = -d $input;
         my $single_script = App::Martha::SourceImport::is_perl_script($input);
@@ -9608,6 +9668,10 @@ use strict;
 sub OnInit {
     my( $self ) = shift;
 
+    # Only this Martha process opts out of Windows visual styles. This also
+    # covers controls created later in dialogs; no system-wide theme change.
+    require App::Martha::ClassicControls;
+    App::Martha::ClassicControls::enable();
     Wx::InitAllImageHandlers();
 
     my $frame = MyFrame->new();

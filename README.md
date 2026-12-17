@@ -176,7 +176,7 @@ both GUI and CLI builds. To use your own trusted copy, select its executable pat
 Config > Preferences (or set the legacy MARTHA_RCEDIT override). Martha
 updates a temporary PE launcher and preserves the packed archive.
 
-**Quick Package** (toolbar or File menu) starts a fresh project from a script,
+**Quick Package** (gold lightning-bolt toolbar button or File menu) starts a fresh project from a script,
 folder, or archive. It defaults to a new copy; choose the existing directory
 only if you want to build in place. When selecting a script, the containing folder is copied by default to retain
 resources and local modules. Uncheck the folder option to copy only the script. Name the project,

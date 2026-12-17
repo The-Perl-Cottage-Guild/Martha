@@ -1,0 +1,7 @@
+# Candidate 0.005_51
+
+- Native Win32 visual styles are disabled in the Martha process before the first frame; keep native accessible widgets, system colours, DPI handling and event dispatch. No global theme or generated-source changes.
+- Gold lightning-bolt Quick Package chunky button, same handler and control-state decisions. Package Another unchanged.
+- Shared status cluster uses one fine outline and a larger lit face. Progress alternates green/amber; waiting/checking is amber, red is error, ready is green. No deliberately blank blink phase.
+- Native Windows visual qualification: inspect raised and pressed bitmap/text buttons, sunken text and choices, check boxes, radio controls where present, tabs (including disabled tab warning), workflow group, progress and custom dialogs at 100% and 150% DPI; inspect native picker behavior, focus/default keys, no clipping. GTK QA checks layout and behavior but is not native proof.
+- Future sequential HandBrake-style queue: retain one saved project path and explicit options per job; use existing Quick Package state machine and BatchBuild/Rebuild All operations for dependencies, EXE/installer/ZIP and artifact verification, not simulated button events. Collect project naming, overwrite/dependency decisions before starting an unattended queue; require explicit per-job outcomes, cancellation, retry and no project-state interleaving. Queue UI and persistence are intentionally deferred.

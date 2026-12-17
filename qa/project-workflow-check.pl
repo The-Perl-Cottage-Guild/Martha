@@ -116,6 +116,25 @@ ok($frame->{activity_leds}->IsShown,'shared indicators visible');
     local $frame->{_activity_result}='failed';
     is($frame->_activity_led_mode,'failed','failed operation is red');
 }
+{
+    local $frame->{_activity_thinking}=1;
+    is($frame->_activity_led_mode,'waiting','indeterminate preflight is amber');
+    local $frame->{_activity_installing}=1;
+    is($frame->_activity_led_mode,'working','active dependency installation signals work');
+    local $frame->{_activity_waiting}=1;
+    is($frame->_activity_led_mode,'waiting','user decision takes priority over work');
+    local $frame->{_activity_dialog_error}=1;
+    is($frame->_activity_led_mode,'failed','error takes priority over waiting');
+}
+{
+    my $dialog=Wx::Dialog->new($frame,Wx::wxID_ANY(),'Waiting fixture');
+    local *Wx::Dialog::ShowModal=sub {
+        is($frame->_activity_led_mode,'waiting','decision modal is steady amber');
+        return Wx::wxID_CANCEL();
+    };
+    is($frame->_activity_waiting_modal($dialog),Wx::wxID_CANCEL(),'modal return code preserved');
+    $dialog->Destroy;
+}
 my $active_root=$frame->{_source_root};
 my $active_wxp=$frame->{_project_saved_path};
 my $external_dir=File::Spec->catdir($base,'External source');

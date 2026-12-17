@@ -78,6 +78,25 @@ sub capture {
     }
     ok($bitmap->SaveFile($path,Wx::wxBITMAP_TYPE_PNG()), "save $path");
 }
+if ($^O eq 'MSWin32') {
+    is(App::Martha::ClassicControls::theme_flags(), 0,
+        'native process has classic controls enabled');
+}
+ok($frame->{project_quick}->isa('Wx::Button'), 'Quick Package retains native button');
+is($frame->{project_quick}->GetName, 'Quick Package', 'Quick Package retains accessible name');
+ok($frame->{project_quick}->GetBitmap->IsOk, 'Quick Package has an icon');
+my $lightning=$frame->{project_quick}->GetBitmap->ConvertToImage;
+my $gold=0;
+for my $x (0..$lightning->GetWidth-1) {
+    for my $y (0..$lightning->GetHeight-1) {
+        ++$gold if $lightning->GetRed($x,$y)==244 && $lightning->GetGreen($x,$y)==183
+            && $lightning->GetBlue($x,$y)==43;
+    }
+}
+ok($gold>0, 'Quick Package icon has original gold lightning fill');
+ok($frame->{perl_script_path}->isa('Wx::TextCtrl'), 'source field retains native edit control');
+ok($frame->{project_environment_choice}->isa('Wx::Choice'), 'environment retains native choice');
+ok($frame->{iss_chk_desktop_icon}->isa('Wx::CheckBox'), 'installer retains native checkbox');
 check_border($frame->{panel_1}, 'main notebook');
 check_tabs($frame->{notebook_1}, 'project navigation',
     qr/^Package Application$/, qr/^Makefile(?: \(unavailable\))?$/, qr/^Inno Setup(?: \(unavailable\))?$/);
@@ -118,10 +137,12 @@ $app->Yield;
             ok($tabs, 'dependency provenance retains native notebook');
             check_tabs($tabs, 'provenance navigation', qr/^Perl dependencies$/, qr/^Shared libraries$/);
         }
-        if ($name eq 'About Martha' && $ENV{MARTHA_ACCENT_DIALOG_SCREENSHOT}) {
+        if (($name eq 'About Martha' && $ENV{MARTHA_ACCENT_DIALOG_SCREENSHOT})
+            || ($name eq 'Preferences' && $ENV{MARTHA_CLASSIC_DIALOG_SCREENSHOT})) {
             my $timer = Wx::Timer->new($dialog);
             Wx::Event::EVT_TIMER($dialog, $timer, sub {
-                capture($dialog, $ENV{MARTHA_ACCENT_DIALOG_SCREENSHOT});
+                capture($dialog, $name eq 'Preferences' ? $ENV{MARTHA_CLASSIC_DIALOG_SCREENSHOT}
+                    : $ENV{MARTHA_ACCENT_DIALOG_SCREENSHOT});
                 $dialog->EndModal(Wx::wxID_CANCEL());
             });
             $timer->Start(300, 1);
