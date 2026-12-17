@@ -1,0 +1,67 @@
+name: Publish Martha 0.005_52 developer prerelease
+on:
+  push:
+    branches: [publish/release-052]
+    paths: [.github/workflows/publish-release-052.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: martha-release-0.005_52
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: The-Perl-Cottage-Guild/Martha
+    steps:
+      - name: Retrieve and validate the immutable candidate artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          run=50007944786
+          test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq .head_sha)" = a0a3c0f5f635e22cf96986060f512c76969c2d2f
+          test "$(gh api "repos/$GH_REPO/actions/runs/$run/jobs" --jq '.jobs[] | select(.name=="source") | .conclusion')" = success
+          test "$(gh api "repos/$GH_REPO/actions/runs/$run/jobs" --jq '.jobs[] | select(.name=="windows") | .steps[] | select(.name=="Compile the standalone installer") | .conclusion')" = success
+          mkdir -p release ci-source ci-setup
+          curl --fail --location --silent --show-error --retry 5 https://raw.githubusercontent.com/The-Perl-Cottage-Guild/Martha/ba78a29daf9c56c1e0867722290ee3b690dada11/releases/App-Martha-0.005_52.tar.gz -o release/App-Martha-0.005_52.tar.gz
+          echo '3802452579ab027ce58cbcd2e15c3e158ffbd5153133dba84bb2f984371e4d04  release/App-Martha-0.005_52.tar.gz' | sha256sum -c -
+          gh run download "$run" --name martha-windows-setup --dir ci-setup
+          gh run download "$run" --name martha-source --dir ci-source
+          test -s ci-setup/Martha-Setup-0.005_52-x64.exe
+          test -s ci-source/App-Martha-0.005_52.tar.gz
+          mkdir local-tree ci-tree
+          tar -xzf release/App-Martha-0.005_52.tar.gz -C local-tree
+          tar -xzf ci-source/App-Martha-0.005_52.tar.gz -C ci-tree
+          for dir in bin lib share t wxglade-files; do diff -r "local-tree/App-Martha-0.005_52/$dir" "ci-tree/App-Martha-0.005_52/$dir"; done
+          for file in Changes README.md DESIGN_PHILOSOPHY.md; do cmp "local-tree/App-Martha-0.005_52/$file" "ci-tree/App-Martha-0.005_52/$file"; done
+          cp ci-setup/Martha-Setup-0.005_52-x64.exe release/
+          file release/Martha-Setup-0.005_52-x64.exe
+          (cd release && sha256sum App-Martha-0.005_52.tar.gz Martha-Setup-0.005_52-x64.exe > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Publish developer prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.005_52 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace immutable assets."
+            exit 1
+          fi
+          status="$(gh api repos/$GH_REPO/actions/runs/50007944786/jobs --jq '.jobs[] | select(.name=="windows") | if .conclusion then .conclusion else .status end')"
+          cat > notes.md <<'EOF'
+          Conference developer prerelease of Martha, a Windows wxPerl application packaging helper.
+
+          Highlights since 0.005_43:
+          - Explicit persistent projects, individual script imports, default automatic saves.
+          - Quick Package from a script, folder, or archive; dependency review, EXE, optional portable ZIP, and installer; Package Another.
+          - Classic Win32-style controls, emphasized tabs, subtle gold accents, and prominent green/amber/red activity LEDs.
+          - Neutral default application and installer branding; configurable artwork.
+          - Retain canonical EXE identity when reopening projects; launch source and EXE independently, with explicit Run with Output diagnostics.
+
+          Source and distribution regressions passed 498/498; GUI project workflow 109/109, branding 70/70, accents 155/155 on the development host. Eight generated application model/CLI checks passed. The source qualification workflow passed and the standalone Windows installer was compiled successfully. The user reported successful packaging of all generated example applications. Upstream Wx::Demo compiles and produces an installer, but its example widgets remain outstanding at runtime.
+
+          This is a developer prerelease, not a claim of complete Windows native qualification. Code signing is deferred.
+          EOF
+          printf '\nWindows qualification status at publication: **%s**. [CI evidence](https://github.com/The-Perl-Cottage-Guild/Martha/actions/runs/50007944786).\n' "$status" >> notes.md
+          gh release create v0.005_52 --verify-tag --prerelease --title 'Martha 0.005_52 developer prerelease' --notes-file notes.md release/App-Martha-0.005_52.tar.gz release/Martha-Setup-0.005_52-x64.exe release/SHA256SUMS
+          gh release view v0.005_52 --json url,isPrerelease,assets
