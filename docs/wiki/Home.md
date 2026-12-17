@@ -43,7 +43,7 @@ test the EXE, and then build and test the installer. The text beside each
 button explains its state. The status bar shows the current operation across
 tabs. Save the project to keep the verified workflow.
 
-In the 0.005_44 candidate, the packaging workflow is placed directly below the
+The packaging workflow is placed directly below the
 project icon toolbar and above the project settings. **Rebuild All** is available with a selected source and guides you through any
 missing configuration. It checks dependencies, finds DLLs, prepares the Makefile,
 builds a fresh EXE, and compiles a fresh reviewed installer even if the artifacts were current. Martha reuses an unchanged

@@ -1,5 +1,10 @@
 # Martha release notes
 
+## 0.005_45 (visual test candidate)
+
+- A quiet antique-gold inner border across all tabs and Martha-owned dialogs.
+- The native Windows control palette, system dialogs and packaging actions are unchanged.
+
 ## 0.005_44 (qualification candidate)
 
 - Recognize same-file base classes without attempting to install fictitious modules.

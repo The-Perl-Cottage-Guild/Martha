@@ -1,5 +1,10 @@
 Revision history for App-Martha
 
+0.005_45  2026-12-16
+    - Add a narrow, muted antique-gold inner frame to the main notebook
+      and all Martha-owned dialogs. Preserve native control appearance
+      and operating-system dialogs.
+
 0.005_44  2026-12-16
     - Put Rebuild All and the packaging workflow controls at the top of
       Package Application, directly beneath the project toolbar.

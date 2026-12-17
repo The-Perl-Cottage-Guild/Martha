@@ -677,7 +677,7 @@ sub new {
 
     $self->{general_config_tab}->SetSizer($self->{general_config_sizer});
 
-    $self->{panel_1}->SetSizer($self->{sizer_1});
+    $self->{panel_1}->SetSizer(_martha_border_sizer($self->{panel_1}, $self->{sizer_1}));
 
     $self->Layout();
     Wx::Event::EVT_MENU($self, $self->{menu_new_project}->GetId, $self->can('guarded_project_action'));
@@ -920,6 +920,42 @@ sub _rose_icon {
     return $icon;
 }
 
+# A quiet inner frame, not a custom theme. All controls retain their native
+# colours, focus behaviour and existing sizer hierarchy. One border around
+# the outer notebook covers every page, including the nested Installer tabs.
+sub _martha_border_sizer {
+    my ($owner, $content) = @_;
+    my $thickness = 2;
+    if ($owner->can('FromDIP')) {
+        my $scaled = eval { $owner->FromDIP(2) };
+        $thickness = $scaled if defined($scaled) && !ref($scaled) && $scaled =~ /^\d+$/ && $scaled >= 2;
+    } elsif ($owner->can('GetDPIScaleFactor')) {
+        my $scale = eval { $owner->GetDPIScaleFactor };
+        $thickness = int(2 * $scale + 0.5) if $scale && $scale > 1;
+    }
+    my $accent = Wx::Colour->new(183, 164, 116); # muted gold, from Martha's yellow rose
+    my %edge;
+    for my $side (qw(top left right bottom)) {
+        my $strip = Wx::Panel->new($owner, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
+        $strip->SetName("Martha accent $side");
+        $strip->SetBackgroundColour($accent);
+        $strip->SetMinSize(Wx::Size->new($thickness, $thickness));
+        # Decorative only; never add a keyboard stop.
+        $strip->SetCanFocus(0) if $strip->can('SetCanFocus');
+        $strip->Disable; # also prevents native mouse/keyboard focus on older builds
+        $edge{$side} = $strip;
+    }
+    my $middle = Wx::BoxSizer->new(wxHORIZONTAL);
+    $middle->Add($edge{left}, 0, wxEXPAND);
+    $middle->Add($content, 1, wxEXPAND);
+    $middle->Add($edge{right}, 0, wxEXPAND);
+    my $outer = Wx::BoxSizer->new(wxVERTICAL);
+    $outer->Add($edge{top}, 0, wxEXPAND);
+    $outer->Add($middle, 1, wxEXPAND);
+    $outer->Add($edge{bottom}, 0, wxEXPAND);
+    return $outer;
+}
+
 sub _rose_window {
     my ($window) = @_;
     if ($window->isa('Wx::Frame') && $window->can('SetIcons')) {
@@ -959,7 +995,7 @@ sub _message_box {
     }
     my $buttons = $style & (wxOK | wxYES_NO | wxCANCEL);
     $layout->Add($dialog->CreateButtonSizer($buttons || wxOK), 0, wxALL | wxEXPAND, 8);
-    $dialog->SetSizerAndFit($layout);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
     $dialog->FindWindow(wxID_YES)->SetLabel($yes) if defined $yes;
     $dialog->FindWindow(wxID_NO)->SetLabel($no) if defined $no;
     $dialog->Fit;
@@ -3203,7 +3239,7 @@ sub select_pcdem_environment {
     $dialog->FindWindow(wxID_OK)->SetLabel('Save and Use');
     Wx::Event::EVT_LISTBOX($dialog, $list, $select);
     $refresh->($self->_active_environment_key());
-    $dialog->SetSizerAndFit($layout);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
     my $selected;
     while ($dialog->ShowModal == wxID_OK) {
         my $choice = $current->() or next;
@@ -3472,7 +3508,7 @@ sub _show_inno_license {
         wxTE_MULTILINE | wxTE_READONLY);
     $layout->Add($license, 1, wxALL | wxEXPAND, 10);
     $layout->Add($dialog->CreateButtonSizer(wxOK), 0, wxALL | wxEXPAND, 10);
-    $dialog->SetSizerAndFit($layout);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
     $dialog->ShowModal;
     $dialog->Destroy;
 }
@@ -4195,7 +4231,7 @@ sub _convert_branding_icon {
     my $outer=Wx::BoxSizer->new(wxVERTICAL);
     $outer->Add($sizer,0,wxALL,8);
     $outer->Add($dialog->CreateButtonSizer(wxOK|wxCANCEL),0,wxALL|wxEXPAND,8);
-    $dialog->SetSizerAndFit($outer);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $outer));
     my $accept=$dialog->ShowModal==wxID_OK;
     $dialog->Destroy;
     return unless $accept;
@@ -4231,7 +4267,7 @@ sub preview_branding {
     $sizer->Add(Wx::StaticText->new($dialog, wxID_ANY, "Source: $dimensions. Preview: $sw \N{U+00D7} $sh."), 0, wxALL, 10);
     $sizer->Add(Wx::StaticBitmap->new($dialog, wxID_ANY, Wx::Bitmap->new($scaled)), 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 10);
     $sizer->Add($dialog->CreateButtonSizer(wxOK), 0, wxALL | wxEXPAND, 10);
-    $dialog->SetSizerAndFit($sizer);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $sizer));
     $dialog->ShowModal;
     $dialog->Destroy;
 }
@@ -4745,7 +4781,7 @@ sub _allow_exit {
         $button->SetDefault if $id == wxID_SAVEAS;
     }
     $layout->Add($buttons, 0, wxALL | wxALIGN_RIGHT, 8);
-    $dialog->SetSizerAndFit($layout);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
     my $choice = $dialog->ShowModal;
     $dialog->Destroy;
     return $self->save_project_file_as() if $choice == wxID_SAVEAS;
@@ -5076,7 +5112,7 @@ PASSAGE
     my $buttons = $dialog->CreateButtonSizer(wxOK);
     $dialog->FindWindow(wxID_OK)->SetLabel('Close');
     $layout->Add($buttons, 0, wxALL | wxEXPAND, 12);
-    $dialog->SetSizerAndFit($layout);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
     $dialog->ShowModal;
     $dialog->Destroy;
 }
@@ -5152,7 +5188,7 @@ sub edit_force_modules {
         wxDefaultPosition, [400, 120], wxTE_MULTILINE);
     $layout->Add($names, 1, wxALL | wxEXPAND, 8);
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
-    $dialog->SetSizerAndFit($layout);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
     $refresh->();
 
     while ($dialog->ShowModal == wxID_OK) {
@@ -5312,7 +5348,7 @@ sub _edit_packaging_paths {
             wxLEFT | wxRIGHT | wxBOTTOM, 8);
     }
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
-    $dialog->SetSizerAndFit($layout);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
 
     if ($dialog->ShowModal == wxID_OK) {
         my @paths = map { $list->GetString($_) } 0 .. $list->GetCount - 1;
@@ -5474,7 +5510,7 @@ sub show_dependency_provenance {
     $buttons->Add($copy, 0, wxRIGHT, 8);
     $buttons->Add($dialog->CreateButtonSizer(wxOK), 0);
     $layout->Add($buttons, 0, wxALL, 8);
-    $dialog->SetSizerAndFit($layout);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
     $dialog->ShowModal;
     $dialog->Destroy;
 }
@@ -5613,7 +5649,7 @@ sub _check_project_dependencies {
         $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 10);
         my $build = $dialog->FindWindow(wxID_OK);
         $build->SetLabel('Build Dependencies');
-        $dialog->SetSizerAndFit($layout);
+        $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
         my $selected = sub {
             return grep { $checks_to_build[$_]->IsEnabled && $checks_to_build[$_]->GetValue } 0 .. $#packages;
         };
@@ -5759,7 +5795,7 @@ sub _install_project_dependencies {
     $buttons->Add($close);
     $layout->Add($output, 1, wxALL | wxEXPAND, 8);
     $layout->Add($buttons, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
-    $dialog->SetSizerAndFit($layout);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
     my $write = sub { $output->AppendText($_[0]); };
     my $heading = $optional ? 'Installing Optional Tools' : 'Installing Project Dependencies';
     $write->("\n=== $heading ===\n$env->{name}\n$env->{perl}\n"
@@ -5937,7 +5973,7 @@ sub import_project_source {
         Wx::LaunchDefaultBrowser($url) if $url;
     });
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
-    $dialog->SetSizerAndFit($layout);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
     my $import = $dialog->FindWindow(wxID_OK);
     $import->SetLabel('Import');
     $import->SetDefault;
@@ -8541,7 +8577,7 @@ sub show_optional_tools {
     my $close = Wx::Button->new($dialog, wxID_CANCEL, 'Close');
     $buttons->Add($_, 0, wxRIGHT, 6) for ($install, $updates, $refresh, $close);
     $layout->Add($buttons, 0, wxALL, 8);
-    $dialog->SetSizer($layout);
+    $dialog->SetSizer(_martha_border_sizer($dialog, $layout));
 
     my $refresh_tools = sub {
         $inventory = $self->_run_dependency_task('Checking Optional Tools', \&_editor_inventory);
@@ -8677,7 +8713,7 @@ sub show_preferences {
     $layout->Add(Wx::StaticText->new($dialog, wxID_ANY, 'Overwrite choices are saved in this project (.wxp), not globally.'), 0, wxLEFT | wxRIGHT, 8);
     $layout->Add($overwrite_iss, 0, wxALL, 8);
     $layout->Add($dialog->CreateButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 8);
-    $dialog->SetSizerAndFit($layout);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
     while ($dialog->ShowModal == wxID_OK) {
         my ($projects, $compiler, $publisher, $rcedit) = map { _trim($_->GetValue) } @controls;
         if (!File::Spec->file_name_is_absolute($projects)) {
@@ -8754,7 +8790,7 @@ sub show_environment_details {
     $buttons->Add($_, 0, wxRIGHT, 8) for ($refresh, $copy, $close);
     $layout->Add($field, 1, wxALL | wxEXPAND, 8);
     $layout->Add($buttons, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
-    $dialog->SetSizerAndFit($layout);
+    $dialog->SetSizerAndFit(_martha_border_sizer($dialog, $layout));
     Wx::Event::EVT_BUTTON($dialog, $copy, sub { $self->_copy_text($field->GetValue); });
     Wx::Event::EVT_BUTTON($dialog, $refresh, sub {
         $refresh->Disable;
