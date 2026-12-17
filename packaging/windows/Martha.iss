@@ -1,4 +1,4 @@
-#define MarthaVersion "0.005_46"
+#define MarthaVersion "0.005_47"
 #define MarthaArchive "App-Martha-" + MarthaVersion + ".tar.gz"
 #define RepoRoot "..\..\"
 
@@ -20,7 +20,7 @@ SetupIconFile={#RepoRoot}share\martha-rose.ico
 UninstallDisplayIcon={app}\martha-rose.ico
 OutputDir={#RepoRoot}dist
 OutputBaseFilename=Martha-Setup-{#MarthaVersion}-x64
-VersionInfoVersion=0.0.5.46
+VersionInfoVersion=0.0.5.47
 Compression=lzma2
 SolidCompression=yes
 

@@ -1,5 +1,16 @@
 Revision history for App-Martha
 
+0.005_47  2026-12-16
+    - Create and persist an empty project before selecting its source.
+    - Save imported projects before activating them; preserve source and
+      previous project on persistence failure.
+    - Keep entry selection within the project root; use Browse to select
+      or paste a path and Import to adopt an external source folder.
+    - Show the active project and unsaved changes in the title.
+    - Veto unavailable notebook navigation and explain the prerequisite.
+    - Enclose the packaging workflow in a compact native group.
+    - Reject empty saved-project entries in unattended batch builds.
+
 0.005_46  2026-12-16
     - Make notebook tabs easier to distinguish with slightly larger,
       heavier captions and restrained monochrome gold navigation glyphs.

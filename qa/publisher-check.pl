@@ -25,6 +25,7 @@ sub check_package_layout {
     my ($width, $height) = $tab->GetClientSizeWH;
     my @bad;
     my @boxes;
+    my (undef,$group_y)=$frame->{workflow_box}->GetPositionXY;
     my %names = map { $frame->{$_}->GetId => $_ } qw(
         package_version package_test_source package_build package_test_exe verbose_output
         package_zip package_installer package_output_folder package_output
@@ -48,7 +49,7 @@ sub check_package_layout {
     is($frame->{notebook_1}->GetSelection, 0, "$stage shows Package Application");
     my (undef, $toolbar_y) = $frame->{project_new}->GetPositionXY;
     my (undef, $toolbar_h) = $frame->{project_new}->GetSizeWH;
-    my (undef, $rebuild_y) = $frame->{package_build_through}->GetPositionXY;
+    my (undef, $rebuild_y) = $frame->{package_build_through}->GetPositionXY; $rebuild_y += $group_y;
     my (undef, $rebuild_h) = $frame->{package_build_through}->GetSizeWH;
     my (undef, $env_y) = $frame->{project_environment_choice}->GetPositionXY;
     my (undef, $source_y) = $frame->{perl_script_path}->GetPositionXY;
@@ -56,17 +57,29 @@ sub check_package_layout {
         "$stage shows Rebuild All beneath project toolbar");
     for my $name (qw(package_test_source package_build package_test_exe package_zip
                      package_installer package_test_installer)) {
-        my (undef, $y) = $frame->{$name}->GetPositionXY;
+        my (undef, $y) = $frame->{$name}->GetPositionXY; $y += $group_y;
         my (undef, $h) = $frame->{$name}->GetSizeWH;
         ok($y >= $rebuild_y + $rebuild_h && $y + $h <= $env_y
             && $y + $h <= $source_y,
             "$stage shows $name between Rebuild All and project settings");
     }
     for my $name (qw(package_output_folder package_stop packaging_summary)) {
-        my (undef, $y) = $frame->{$name}->GetPositionXY;
+        my (undef, $y) = $frame->{$name}->GetPositionXY; $y += $group_y;
         my (undef, $h) = $frame->{$name}->GetSizeWH;
         ok($y < $rebuild_y + $rebuild_h && $y + $h > $rebuild_y,
             "$stage shows $name on the Rebuild All row");
+    }
+    my $group=$frame->{workflow_box};
+    my ($gw,$gh)=$group->GetClientSizeWH;
+    my @inside;
+    for my $child ($group->GetChildren) {
+        my ($x,$y)=$child->GetPositionXY;
+        my ($w,$h)=$child->GetSizeWH;
+        push @bad, "Workflow child outside enclosure" unless $child->IsShown && $x>=0 && $y>=0 && $x+$w <= $gw && $y+$h <= $gh;
+        for my $b (@inside) {
+            push @bad, "Workflow controls overlap" if $x<$b->[2] && $b->[0]<$x+$w && $y<$b->[3] && $b->[1]<$y+$h;
+        }
+        push @inside,[$x,$y,$x+$w,$y+$h];
     }
     is_deeply(\@bad, [], "$stage shows each control inside the page without overlap");
     my (undef, $log_height) = $frame->{package_output}->GetClientSizeWH;
@@ -285,7 +298,8 @@ if ($^O eq 'MSWin32') {
 }
 
 my (undef, $notebook_top) = $frame->{notebook_1}->GetPositionXY;
-is($notebook_top, 0, 'Notebook starts at the top of the content panel');
+my ($accent_top)=grep { $_->GetName eq 'Martha accent top' } $frame->{panel_1}->GetChildren;
+is($notebook_top, $accent_top->GetSize->GetHeight, 'Notebook starts immediately below the top accent');
 my $status = $frame->GetStatusBar;
 my $environment = $status->GetStatusText(1);
 like($environment, qr/\ACurrent Strawberry Perl \| /, 'The active environment name appears in the bottom status bar');
@@ -329,6 +343,12 @@ for my $name (qw(panel_1 general_config_tab makefile_tab inno_container inno_set
     my $ended;
     local *Wx::Dialog::ShowModal = sub {
         my ($dialog) = @_;
+        if ($dialog->GetTitle eq 'New Project') {
+            my @fields=grep { $_->isa('Wx::TextCtrl') } $dialog->GetChildren;
+            $fields[0]->SetValue('New Project Test');
+            $fields[1]->SetValue($dir);
+            return Wx::wxID_OK();
+        }
         return Wx::wxID_OK() if $dialog->GetTitle ne 'Unsaved Project';
         my $timer = Wx::Timer->new($dialog);
         my $timeout = Wx::Timer->new($dialog);
@@ -353,14 +373,15 @@ for my $name (qw(panel_1 general_config_tab makefile_tab inno_container inno_set
     $choice = Wx::wxID_NO();
     $frame->start_new_project;
     ok($ended, 'Discard dismisses the unsaved-project dialog');
-    is($frame->{perl_script_path}->GetValue, $new, 'Discard starts the requested new project');
+    is($frame->{perl_script_path}->GetValue, '', 'Discard starts the requested empty project');
+    ok(-f $frame->{_project_saved_path}, 'New project is saved immediately');
     is($frame->_read_text_file($saved_project), $before, 'Discard leaves the old project file unchanged');
     $frame->_reset_project;
 }
 
 my $startup_log_height = check_package_layout('First paint');
 ok(!$frame->{package_build_through}->IsEnabled, 'An unverified project cannot build through installer');
-is($frame->{packaging_summary}->GetLabel, 'Open, import or select a Perl source to start.', 'Dashboard offers all three ways to start');
+is($frame->{packaging_summary}->GetLabel, 'Create, open or import a project to begin.', 'Dashboard offers all three ways to start');
 for my $name (qw(package_test_source package_build package_test_exe package_zip package_installer
                  package_test_installer package_output_folder package_build_through)) {
     ok($frame->{$name}->GetToolTip->GetTip, "$name describes its action");
@@ -628,6 +649,7 @@ like($frame->_iss_preview_text, qr/^OutputBaseFilename=app-1\.1\.0-setup$/m, 've
 
 my $source = File::Spec->catfile($dir, 'source.pl');
 ok($frame->_write_text_file($source, 'print qq(source started\\n);'), 'write source test');
+$frame->_reset_project;
 $frame->_use_perl_script($source);
 $frame->_test_project_source();
 my $deadline = time + 30;

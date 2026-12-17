@@ -33,7 +33,7 @@ sub run {
             die "Project changed while opening.\n" unless App::Martha::InputKeys::bytes_hash($bytes) eq $existing;
             $data=App::Martha::ProjectFormat::parse($bytes);
             my $decoded=App::Martha::Profiles::decode_project_paths($data,$project);
-            my $entry=abs_path($decoded->{perl_script_path}//'') // die "Saved project entry missing.\n";
+            my $entry=(-f ($decoded->{perl_script_path}//'') ? abs_path($decoded->{perl_script_path}) : undef) // die "Saved project entry missing.\n";
             die "Existing project has a different entry. Open its .wxp explicitly.\n"
                 if $r->{entry} && lc(abs_path($r->{entry})//'') ne lc($entry);
             # Decode may modify nested references, so pass a fresh parse to the GUI loader.
@@ -47,7 +47,7 @@ sub run {
         my $perlroot=dirname(dirname(abs_path($^X)//$^X));
         my $decoded=App::Martha::Profiles::decode_project_paths(
             JSON::PP->new->decode(JSON::PP->new->encode($data)),$project);
-        my $source=abs_path($decoded->{perl_script_path}//'') // die "Perl script missing.\n";
+        my $source=(-f ($decoded->{perl_script_path}//'') ? abs_path($decoded->{perl_script_path}) : undef) // die "Perl script missing.\n";
         die "Copy installed scripts into a writable project directory before building.\n"
             if App::Martha::CommandRequest::inside($perlroot,$source);
         # Release the short file-write lock before using the GUI's own CAS writer.

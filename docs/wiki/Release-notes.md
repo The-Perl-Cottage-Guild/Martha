@@ -1,5 +1,14 @@
 # Martha release notes
 
+## 0.005_47 (project workflow test candidate)
+
+- New Project creates a named directory and a saved .wxp immediately, even without a Perl entry.
+- Use Browse to choose or paste the path to a script within the active project. Import an external folder or archive as a separate project.
+- Import activates the new project only after successful persistence. Copied source is retained for recovery if saving fails.
+- The active project is named in the title bar, with an asterisk for unsaved edits.
+- Packaging Workflow is framed with a native group box; unavailable tabs explain their prerequisite.
+- Windows qualification is required before promotion.
+
 ## 0.005_46 (tab appearance test candidate)
 
 - More prominent tab captions with restrained single-color pictograms.

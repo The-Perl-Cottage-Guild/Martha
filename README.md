@@ -42,6 +42,13 @@ For a new release, reopen the saved project, change the version, and rebuild.
 Keep the existing installer AppId and scope. Check the version and output
 filename on the Inno Setup tab before compiling a previously saved script.
 
+A Martha project may start without a Perl script. **New Project** immediately
+creates a named project folder and .wxp file; **Browse** can then select or
+accept a pasted entry path within that folder. To work with source elsewhere,
+use **Import Project Source** to create a project from the existing folder,
+a copy, or a supported archive. The active project is shown in the window
+title; an asterisk indicates unsaved settings.
+
 The large **New Project**, **Open Project**, **Import Project Source**, and **Save Project** buttons use
 the same actions as the File menu. **Play** runs a current build or offers to run the source. When reopening a
 project with an existing EXE, you can choose which one to run.

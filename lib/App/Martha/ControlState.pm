@@ -18,8 +18,8 @@ sub evaluate {
     $set->($root,'inno_container');
     $set->($idle,qw(project_new project_open project_import menu_new_project menu_open_project
         menu_import_source project_environment_choice menu_environment menu_optional_tools
-        menu_preferences perl_script_path button_browse_pl));
-    $set->($config,qw(project_save menu_save_project menu_save_project_as project_mode_choice
+        menu_preferences));
+    $set->($config,qw(perl_script_path button_browse_pl project_save menu_save_project menu_save_project_as project_mode_choice
         package_version package_version_increment makefile_cbin makefile_dist makefile_exe makefile_release
         makefile_btn_browse_cbin makefile_btn_browse_dist makefile_btn_browse_exe makefile_btn_browse_release));
     $set->($idle && $source,'edit_source');
@@ -44,9 +44,9 @@ sub evaluate {
         $set->($active && $f->{artwork}{$key},"preview_$key");
         $set->($active && $f->{art_writable},"convert_$key") if $key =~ /_icon$/;
     }
-    my $reason = !$known ? 'Open, import or select a Perl source to start.'
+    my $reason = !$known ? 'Create, open or import a project to begin.'
         : !$root ? 'The project folder is unavailable. Locate the Perl source to continue.'
-        : !$source ? 'Select a Perl source to enable build actions.'
+        : !$source ? 'Choose a Perl source for this project.'
         : !$perl ? 'Choose an available Perl environment to build.'
         : !$f->{compiler} ? 'Choose ISCC.exe in Config > Preferences to build an installer.'
         : !$f->{branding_valid} ? 'Correct missing or invalid artwork on Branding.'

@@ -4,7 +4,7 @@ use Test::More;
 use App::Martha::ControlState;
 sub state { App::Martha::ControlState::evaluate($_[0])->{enabled} }
 my $blank=state({});
-ok($blank->{project_new} && $blank->{project_open} && $blank->{project_import} && $blank->{perl_script_path},'start and recovery controls available');
+ok($blank->{project_new} && $blank->{project_open} && $blank->{project_import} && !$blank->{perl_script_path} && !$blank->{button_browse_pl},'start and recovery controls available');
 ok(!$blank->{makefile_tab} && !$blank->{inno_container} && !$blank->{project_save} && !$blank->{menu_save_project_as},'empty project cannot select tabs or save');
 ok(!$blank->{art_app_icon} && !$blank->{iss_btn_generate} && !$blank->{button_3},'empty project cannot configure build/install');
 my %folder=(known=>1,root=>1,art_writable=>1,desktop=>1,launch=>1);
