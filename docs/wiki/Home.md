@@ -17,6 +17,35 @@ separately if you want to build installers. Martha can use the installed
 compiler automatically, or you can choose its ISCC.exe under **Config →
 Preferences**.
 
+## Using wxGlade on Windows
+
+Use wxGlade to design a window and generate Perl, then use Martha to package
+the application. If you already have a Perl program, you can skip the designer.
+
+- **[Install wxGlade 1.1.1 for Windows x64](https://github.com/oodler577/wxGlade/releases/download/v1.1.1-win.1/wxGlade-1.1.1-win64-setup.exe)** for the current user. Open **wxGlade** from the Start menu or choose the optional desktop shortcut during setup.
+- **[Download the portable ZIP](https://github.com/oodler577/wxGlade/releases/download/v1.1.1-win.1/wxGlade-1.1.1-win64-portable.zip)** to run without installing. Extract the whole folder and open `wxgladew.exe`. Use `wxglade.exe` for command-line generation.
+
+The [community Windows build](https://github.com/oodler577/wxGlade/releases/tag/v1.1.1-win.1) bundles Python 3.10.11 and wxPython 4.2.1.
+You don't need to install Python separately. Your generated application still
+uses Strawberry Perl with Wx. The downloads are unsigned and Python 3.10 has
+reached end of life. Use trusted projects and check the [SHA-256 sums](https://github.com/oodler577/wxGlade/releases/download/v1.1.1-win.1/SHA256SUMS.txt).
+
+### From a design to a Windows executable
+
+1. In wxGlade, save the design as a `.wxg` file, select **Perl** for the
+   output language and choose **Generate Code**.
+2. In Martha, choose **File → Import Project Source**. For a single script,
+   select its `.pl` file. If the program uses separate modules or resources,
+   import the folder and select the Perl script that starts the application.
+3. Choose **Run Perl Source**, check the window and then choose **Build EXE**.
+   Reopen the saved `.wxp` project for later builds. If you imported a copy,
+   make sure wxGlade regenerates the Perl files in the copy Martha builds.
+
+Try the [wxGlade round-trip example](../../README.md#try-a-wxglade-round-trip)
+with `martha --example roundtrip`. Edit `demo.wxg` in the designer, regenerate
+`DemoFrame.pm` and run `app.pl`. The button handler lives in `app.pl`, so
+regenerating the frame leaves your handler intact.
+
 ## Set up Perl and package an application
 
 1. Open **Config → Perl Environments**. Choose **Add**, browse to

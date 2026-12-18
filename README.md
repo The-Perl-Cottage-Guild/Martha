@@ -100,6 +100,8 @@ The examples archive is separate from the CPAN distribution.
 
 ## Try a wxGlade round trip
 
+To edit the sample on Windows, see [wxGlade 1.1.1 installer and portable ZIP](docs/wiki/Home.md#using-wxglade-on-windows). Both include the designer's Python runtime.
+
 After installing Martha, create a working copy in a new directory:
 
 ```bat
@@ -117,13 +119,19 @@ Click **Click me**. The status changes from **Ready** to **Button clicked**. Dra
 | `DemoFrame.pm` | wxGlade writes the widgets and event bindings here each time you generate Perl. |
 | `app.pl` | Run this file and edit its `RoundTrip::Frame` subclass for behavior. Its `on_click` overrides the generated stub. |
 
-In wxGlade, select the button in the tree. Change its label to **Try it again** and its sizer border from **8** to **20**. Keep the event name `on_click`. Save the design and choose **Generate Code**. You can also generate from the saved design with `wxglade -g perl demo.wxg`. Run `perl app.pl` again. The button moves and takes its new caption. Clicking it still updates the status.
+In wxGlade, select the button in the tree. Change its label to **Try it again** and its sizer border from **8** to **20**. Keep the event name `on_click`. Save the design and choose **Generate Code**. Run `perl app.pl` again from the example folder. The button moves and takes its new caption. Clicking it still updates the status.
+
+For command-line generation with the Windows package, open Command Prompt in the folder containing `wxglade.exe`. Replace `C:\Projects\roundtrip` with your example folder.
+
+```bat
+wxglade.exe -g perl -o "C:\Projects\roundtrip\DemoFrame.pm" "C:\Projects\roundtrip\demo.wxg"
+```
 
 For a new event, name the handler in wxGlade and implement that method in the subclass in `app.pl`. The checked-in example includes the initial generated frame, so the first run only needs the selected Perl and Wx.
 
 ## Edit Martha's own interface
 
-Open `wxglade-files/martha.wxg` from the source checkout in wxGlade 1.1.1.
+Open `wxglade-files/martha.wxg` from the source checkout in [wxGlade 1.1.1](docs/wiki/Home.md#using-wxglade-on-windows).
 Keep **Overwrite existing sources** off and **Mark generated blocks** on.
 Martha installs as `bin/martha`, and wxGlade writes the application as
 `bin/martha.pl`. From the source checkout root, seed that output with the
