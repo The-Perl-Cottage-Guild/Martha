@@ -209,13 +209,13 @@ my $ok = eval {
         $click->SetEventObject($button);
         $button->GetEventHandler->ProcessEvent($click);
         my $deadline = time + 60;
-        while (time < $deadline && $frame->{txt_cmd_io}->GetValue !~ /\[exe done\]/) {
+        while (time < $deadline && !-f $marker) {
             $app->Yield;
             $frame->_drain_worker_queue;
             sleep(0.1);
         }
         die 'Test EXE did not launch NHC Explorer through Martha'
-            unless -f $marker && $frame->{txt_cmd_io}->GetValue =~ /\[exe done\] exit_code=0\b/;
+            unless -f $marker && ($frame->{_packaging_results}{exe}//'') eq 'Launched';
         print "Martha Test EXE opened NHC Explorer\n";
         unlink $marker or die "Could not reset launch marker: $!";
         $frame->_replace_output('');
@@ -225,12 +225,22 @@ my $ok = eval {
         $play_click->SetEventObject($play);
         $play->GetEventHandler->ProcessEvent($play_click);
         my $play_deadline=time+60;
-        while (time<$play_deadline && $frame->{txt_cmd_io}->GetValue !~ /\[exe done\]/) {
+        while (time<$play_deadline && !-f $marker) {
             $app->Yield; $frame->_drain_worker_queue; sleep(0.1);
         }
         die 'Play did not open the verified NHC EXE' unless -f $marker
-            && $frame->{txt_cmd_io}->GetValue =~ /\[exe done\] exit_code=0\b/;
+            && ($frame->{_packaging_results}{exe}//'') eq 'Launched';
         print "Martha Play opened the verified NHC Explorer EXE\n";
+        unlink $marker or die "Could not reset launch marker: $!";
+        $frame->_replace_output('');
+        $frame->run_exe_file(undef,1);
+        my $capture_deadline=time+60;
+        while (time<$capture_deadline && $frame->{txt_cmd_io}->GetValue !~ /\[exe done\]/) {
+            $app->Yield; $frame->_drain_worker_queue; sleep(0.1);
+        }
+        die 'Captured NHC launch failed' unless -f $marker
+            && $frame->{txt_cmd_io}->GetValue =~ /\[exe done\] exit_code=0\b/;
+        print "NHC captured run also completed successfully\n";
     }
     require App::Martha::Provenance;
     my $provenance = $frame->_project_state_hash->{dependency_provenance};

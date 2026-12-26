@@ -193,10 +193,11 @@ folder, or archive. It defaults to a new copy; choose the existing directory
 only if you want to build in place. When selecting a script, the containing folder is copied by default to retain
 resources and local modules. Uncheck the folder option to copy only the script. Name the project,
 select the entry if needed, and resolve dependencies. Then choose **Run Perl
-Source** (returns to the choice after the test exits) or **Package Now**.
+Source** (launches independently and immediately returns to the packaging choice) or **Package Now**.
 The latter drives Rebuild All and, by default, creates a versioned portable ZIP.
-The completion dialog reports verified results and offers to run the EXE,
-open the output folder, package another application, or finish. If dependency
+Successful packaging returns to the existing dashboard without a modal dialog.
+Use Run EXE, Open Output Folder, or Quick Package to continue. Open Output Folder
+shows the exact available files; earlier outputs are labeled separately. If dependency
 installation, build, or ZIP creation fails, the saved project remains available.
 
 **Rebuild All** takes current settings all the way through the installer. It

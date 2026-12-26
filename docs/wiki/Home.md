@@ -288,7 +288,7 @@ actual executable icon extraction still require Windows qualification.
 
 ### Quick Package
 
-Use the gold lightning-bolt Quick Package toolbar button or File > Quick Package to import into a named project, check dependencies, optionally run the source, and build the EXE, installer and optional portable ZIP. A new copy is the default; the original source is preserved. The completion dialog reports verified results and offers Package Another for testing additional applications.
+Use the gold lightning-bolt Quick Package toolbar button or File > Quick Package to import into a named project, check dependencies, optionally run the source, and build the EXE, installer and optional portable ZIP. A new copy is the default; the original source is preserved. Successful packaging returns to the dashboard without a completion dialog. Open Output Folder offers exact available EXE, ZIP and installer paths, identifying earlier outputs. Use Quick Package again to package another application.
 
 Quick Package copies a selected script’s containing folder by default. Default application icons and BMP installer artwork are bundled; use Branding to preview, override or restore them. Quick Package failures show the stage and reason with retry and copy-diagnostics actions.
 

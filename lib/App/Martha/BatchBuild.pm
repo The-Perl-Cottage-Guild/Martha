@@ -92,8 +92,8 @@ sub run {
         die "Requested artifact is not current. Open $project in Martha for details.\n"
             unless $state->{build} && ($r->{target} eq 'exe' || $state->{installer});
         if ($r->{zip}) {
-            $frame->_export_portable_zip(0);
-            die "ZIP export did not produce a file.\n" unless -s ($frame->{_zip_path}//'');
+            my $zip = $frame->_export_portable_zip(0);
+            die "ZIP export did not produce a verified new file.\n" unless $zip && $frame->_packaging_snapshot(1)->{zipped};
         }
         $ok=1;
         1;

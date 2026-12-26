@@ -54,7 +54,7 @@ for my $fixture (['Field-Notes','field-notes'],['Artwork-Proof','artwork-proof']
         $frame->_quick_package_tick;
         select undef,undef,undef,.1;
     }
-    if ($frame->{_quick_package} || !@completed || $completed[-1][0] ne 'Quick Package complete') {
+    if ($frame->{_quick_package} || $frame->{txt_cmd_io}->GetValue !~ /\[quick\] Packaging complete\./) {
         diag $frame->{txt_cmd_io}->GetValue;
         BAIL_OUT("$name did not finish Quick Package");
     }

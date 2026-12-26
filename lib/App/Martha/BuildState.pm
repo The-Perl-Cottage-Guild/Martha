@@ -38,7 +38,7 @@ sub evaluate {
     my %available = (
         source => $source && $env, build => $source && $env,
         exe => $current || $previous || ($source && $env),
-        zip => $current, installer => $current && (!exists($s->{installer_ready}) || $s->{installer_ready}), install => $s->{compiled},
+        zip => $current && (!exists($s->{zip_ready}) || $s->{zip_ready}), installer => $current && (!exists($s->{installer_ready}) || $s->{installer_ready}), install => $s->{compiled},
         package => $source,
     );
     my %valid = (source => $source && $env, build => $current, exe => $current,
@@ -59,11 +59,13 @@ sub evaluate {
     } elsif ($same_attempt && $result eq 'Launched' && $valid{$action}) {
         ($state, $label) = ('passed', 'Launched');
     } elsif ($valid{$action} && ($action eq 'build' || length($check) && $check eq $key)) {
-        ($state, $label) = ('passed', 'Complete');
+        ($state, $label) = ('passed', $action eq 'build' || $action eq 'installer' || $action eq 'zip' ? 'Current' : 'Exited successfully');
     } elsif (!$source && !$previous) {
         ($state, $label) = ('waiting', 'Select Perl source');
     } elsif (!$env && ($action eq 'source' || $action eq 'build' || $action eq 'exe' && !$current)) {
         ($state, $label) = ('stale', 'Perl unavailable');
+    } elsif ($action eq 'zip' && $current && exists($s->{zip_ready}) && !$s->{zip_ready}) {
+        ($state, $label) = ('waiting', 'Review version or output folder');
     } elsif ($action eq 'installer' && $current && exists($s->{installer_ready}) && !$s->{installer_ready}) {
         ($state, $label) = ('waiting', $s->{installer_reason} || 'Review installer settings');
     } elsif (($action eq 'build' || $action eq 'exe') && !$current) {

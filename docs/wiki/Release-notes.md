@@ -1,5 +1,12 @@
 # Martha release notes
 
+## 0.005_53 (workflow candidate)
+
+- ZIP candidates stay private until the verified executable and project inputs are rechecked.
+- Successful Quick Package and project reopen return directly to the dashboard.
+- Output folder selection distinguishes current and earlier builds, ZIPs and installers.
+- Artifact results persist for clean saved projects; inactive desktop artwork is not an installer input.
+
 ## 0.005_48 (import and activity test candidate)
 
 - Browse to an external entry and choose Import Script, Import Folder or Cancel.

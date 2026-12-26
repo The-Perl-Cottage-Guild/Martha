@@ -141,8 +141,6 @@ if ($p.A -lt 250 -or [Math]::Abs($p.R-203) -gt 2 -or [Math]::Abs($p.G-41) -gt 2 
 Write-Output "Verified application EXE icon: $p"
 PS
     my $powershell = File::Spec->catfile($ENV{SystemRoot},'System32','WindowsPowerShell','v1.0','powershell.exe');
-    die 'Windows did not extract the prescribed EXE icon' if
-        run_process($project_dir,60,$powershell,'-NoProfile','-ExecutionPolicy','Bypass','-File',$check,$exe);
     my $copy = File::Spec->catfile($clean,'universal-runtime.exe');
     copy($exe,$copy) or die $!;
     {
@@ -154,5 +152,7 @@ PS
     die 'Packaged app did not reach the runtime marker' unless
         App::Martha::FileOps::read_bytes(File::Spec->catfile($clean,'universal-verified.txt')) =~ /UNIVERSAL loaded/;
     print "Observed UNIVERSAL inclusion: native CLI build and standalone runtime passed.\n";
+    die 'Windows did not extract the prescribed EXE icon' if
+        run_process($project_dir,60,$powershell,'-NoProfile','-ExecutionPolicy','Bypass','-File',$check,$exe);
 }
 qualify_universal();

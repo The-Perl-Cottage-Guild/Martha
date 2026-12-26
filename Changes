@@ -1,5 +1,14 @@
 Revision history for App-Martha
 
+0.005_53  2026-12-25
+    - Stage and verify ZIP archives before publishing; reject changed inputs
+      and preserve earlier artifacts. Use the same check in GUI and CLI.
+    - Persist verified results for unchanged saved projects.
+    - Ignore inactive desktop artwork when building installers.
+    - Remove routine success interruptions; show available output files
+      and distinguish current artifacts from earlier files.
+    - Improve stage eligibility, startup-mode paths and native qualification.
+
 0.005_52  2026-12-17
     - Normalize saved executable identities on reopen; retain verified builds
       without confusing equivalent native Windows path spellings.

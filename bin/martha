@@ -199,7 +199,7 @@ sub new {
     $caption->SetWeight(wxFONTWEIGHT_BOLD);
     $self->{workflow_box}->SetFont($caption);
     $self->{package_actions} = Wx::BoxSizer->new(wxVERTICAL);
-    $group->Add($self->{package_actions}, 1, wxEXPAND|wxALL, 5);
+    $group->Add($self->{package_actions}, 1, wxEXPAND|wxALL, 3);
     $self->{general_config_sizer}->Add($group, 0, wxBOTTOM|wxEXPAND|wxLEFT|wxRIGHT, 8);
 
     my $general_source_title = Wx::StaticText->new($self->{general_config_tab}, wxID_ANY, "Project Source");
@@ -1239,16 +1239,16 @@ sub _bind_package_actions {
 sub _add_packaging_dashboard {
     my ($self) = @_;
     my $tab = $self->{general_config_tab};
-    my $grid = Wx::FlexGridSizer->new(0, 4, 5, 10);
+    my $grid = Wx::FlexGridSizer->new(0, 4, 3, 10);
     $grid->AddGrowableCol(1);
     $grid->AddGrowableCol(3);
     my $old = $self->{package_actions};
     my @actions = (
-        [source => 'package_test_source', 'Run the Perl source in the active environment and capture its output.',
+        [source => 'package_test_source', 'Launch the Perl source independently. File > Run with Output captures diagnostics.',
             sub { $self->_test_project_source }],
         [build => 'package_build', 'Check dependencies, find DLLs, prepare the Makefile, and build the EXE.',
             sub { $self->_build_project_exe }],
-        [exe => 'package_test_exe', 'Run the current EXE and capture its output and exit code.',
+        [exe => 'package_test_exe', 'Launch the current EXE independently. File > Run with Output captures diagnostics.',
             sub { $self->run_exe_file }],
         [zip => 'package_zip', 'Choose where to save a versioned portable ZIP of the current EXE.',
             sub { $self->_export_portable_zip(1) }],
@@ -1284,16 +1284,25 @@ sub _add_packaging_dashboard {
     }
     my $folder = $self->{package_output_folder};
     $old->Detach($folder);
-    $folder->SetToolTip('Reveal the most recent successful ZIP, installer or EXE in this startup mode.');
+    $folder->SetToolTip('Choose an available EXE, ZIP or installer to reveal in Explorer.');
     _label_button_icon($folder, 'wxART_FOLDER_OPEN');
     Wx::Event::EVT_BUTTON($self, $folder, sub {
         $self->_run_dashboard_action(undef, sub {
-            my $path=$self->{_last_output_path}//'';
-            my $dir=length($path)?File::Basename::dirname($path):$self->_configured_release_path;
-            die "The recorded output no longer exists: $path\n" if length($path) && !-f $path;
-            die "Build an EXE, ZIP or installer first.\n" unless $dir && -d $dir;
+            my @outputs = $self->_available_output_files($self->_packaging_snapshot(1));
+            die "No recorded output files remain. Build an EXE, ZIP or installer first.\n" unless @outputs;
+            my $choice = 0;
+            if (@outputs > 1) {
+                my @labels = map { "$_->[0]: $_->[1]" } @outputs;
+                my $dialog = _rose_window(Wx::SingleChoiceDialog->new($self,
+                    'Choose the file to reveal in Explorer.', 'Show Output File', \@labels));
+                $choice = $dialog->ShowModal == wxID_OK ? $dialog->GetSelection : -1;
+                $dialog->Destroy;
+                return if $choice < 0;
+            }
+            my $path = $outputs[$choice][1];
+            die "Output no longer exists: $path\n" unless -f $path;
             my $explorer = File::Spec->catfile($ENV{SystemRoot}, 'explorer.exe');
-            system(1, $explorer, length($path)?('/select,'.$path):$dir) > 0 or die "Could not open $dir.\n";
+            system(1, $explorer, '/select,'.$path) > 0 or die "Could not reveal $path.\n";
         });
     });
     $self->{package_test_source}->SetLabel('Run Perl Source');
@@ -1326,7 +1335,7 @@ sub _add_packaging_dashboard {
         $self->_refresh_packaging_dashboard;
     });
     $workflow_row->Add($stop, 0, wxLEFT, 6);
-    $old->Add($workflow_row, 0, wxEXPAND | wxBOTTOM, 6);
+    $old->Add($workflow_row, 0, wxEXPAND | wxBOTTOM, 4);
     $old->Add($grid, 0, wxEXPAND);
     # StaticBox fonts can cascade to child controls on some wx ports.
     my $normal = Wx::SystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT);
@@ -1656,6 +1665,8 @@ sub _packaging_snapshot {
         attempts => $self->{_packaging_attempts} // {},
     };
     my $facts = $snapshot->{controls} = $self->_control_facts($snapshot);
+    $snapshot->{zip_ready} = _trim($self->{iss_app_version}->GetValue) =~ /\A[0-9]+(?:\.[0-9]+)*\z/
+        && length($self->_configured_release_path // '');
     $snapshot->{installer_ready} = $facts->{compiler} && $facts->{form_ready} && $facts->{branding_valid};
     $snapshot->{installer_reason} = !$facts->{compiler} ? 'Choose Inno Setup compiler'
         : !$facts->{branding_valid} ? 'Review branding'
@@ -1666,6 +1677,15 @@ sub _packaging_snapshot {
 sub _packaging_decision {
     my ($self, $stage, $bytes) = @_;
     return App::Martha::BuildState::evaluate($self->_packaging_snapshot($bytes), $stage);
+}
+
+sub _available_output_files {
+    my ($self, $snapshot) = @_;
+    return grep { defined($_->[1]) && length($_->[1]) && -f $_->[1] } (
+        [$snapshot->{build}[0] ? 'Current EXE' : 'Earlier EXE (not current)', $self->_built_exe_path],
+        [$snapshot->{zipped} ? 'Current ZIP' : 'Earlier ZIP (not current)', $self->{_zip_path}],
+        [$snapshot->{compiled} ? 'Current installer' : 'Earlier installer (not current)', $self->{_iss_last_installer_path}],
+    );
 }
 
 sub _refresh_packaging_dashboard {
@@ -1704,13 +1724,18 @@ sub _refresh_packaging_dashboard {
     }
 
     $self->{package_build_through}->Enable(App::Martha::BuildState::evaluate($snapshot, 'package')->{enabled});
-    $self->{package_output_folder}->Enable(!$busy && (-d ($self->{_zip_folder} // '') || -d ($self->_configured_release_path // '')) ? 1 : 0);
+    my @outputs = $self->_available_output_files($snapshot);
+    $self->{package_output_folder}->Enable(!$busy && @outputs ? 1 : 0);
+    $self->{package_output_folder}->SetToolTip(@outputs
+        ? join("\n", map { "$_->[0]: $_->[1]" } @outputs)
+        : 'No recorded output files. Build the application to create one.');
     my $summary = $active ? "$self->{_packaging_phase} (" . (time - $self->{_packaging_started}) . " s)"
         : !$snapshot->{controls}{known} ? 'Create, open or import a project to begin.'
         : !$source ? 'Choose a Perl source for this project.'
         : !$built ? 'Build the EXE or choose Rebuild All.'
-        : !$compiled ? 'Run the EXE, build the installer or choose Rebuild All.'
-        : 'Installer available. Test it when ready.';
+        : !$snapshot->{zipped} ? 'EXE ready. Run it or create a ZIP.'
+        : !$compiled ? 'ZIP ready. Build an installer if needed.'
+        : 'EXE, ZIP and installer available.';
     $summary = 'Stopping after the active step completes.' if $self->{_stop_after_step};
     $summary .= " $self->{_disk_warning}" if $self->{_disk_warning};
     $self->{packaging_summary}->SetLabel($summary) if $self->{packaging_summary}->GetLabel ne $summary;
@@ -1896,9 +1921,6 @@ sub _refresh_control_state {
     for my $page ([TAB_MAKEFILE, 'makefile_tab', 'Makefile'],
                   [TAB_INNO, 'inno_container', 'Inno Setup']) {
         my ($index,$key,$label) = @$page;
-        if (!$states->{$key} && $self->{notebook_1}->GetSelection == $index) {
-            $self->{notebook_1}->ChangeSelection(TAB_GENERAL);
-        }
         my $title = $states->{$key} ? $label : "$label (unavailable)";
         $self->{notebook_1}->SetPageText($index,$title)
             if $self->{notebook_1}->GetPageText($index) ne $title;
@@ -1908,7 +1930,7 @@ sub _refresh_control_state {
     $self->{_recent_projects_item}->Enable(!$facts->{busy} && scalar(@{$self->{_recent_projects} // []}))
         if $self->{_recent_projects_item};
     if ($facts->{busy}) { return }
-    if (!$facts->{root} || !$facts->{source} || !$facts->{perl} || !$facts->{compiler} || !$facts->{branding_valid}) {
+    if (!$facts->{root} || !$facts->{source} || !$facts->{perl}) {
         # Keep the corrective action visible including when focus is elsewhere.
         $self->{packaging_summary}->SetLabel($decision->{reason});
     }
@@ -2492,7 +2514,7 @@ sub _choose_portable_zip_path {
 }
 
 sub _record_portable_zip {
-    my ($self, $path, $stem) = @_;
+    my ($self, $path, $stem, $key) = @_;
     if (File::Basename::basename($path) =~ /\A\Q$stem\E(?:-([1-9][0-9]{0,8}))?\.zip\z/i) {
         my $number = $1 // 1;
         $self->{_zip_exports}{lc $stem} = $number if $number > ($self->{_zip_exports}{lc $stem} // 0);
@@ -2502,7 +2524,7 @@ sub _record_portable_zip {
     $self->{_last_output_path} = $path;
     $self->{_zip_stamp} = _output_stamp($path);
     $self->{_zip_hash} = _output_digest($path);
-    $self->{_zip_input_key} = $self->_packaging_stage_keys->{zip};
+    $self->{_zip_input_key} = $key;
     $self->_append_io("[zip] $path\n");
 }
 
@@ -2511,6 +2533,9 @@ sub _export_portable_zip {
     $self->_diagnostic('Export ZIP requested', environment => $self->_active_environment_key);
     my $exe = $self->_built_exe_path();
     die "Build the current EXE before exporting the ZIP.\n" unless $exe && $self->_has_current_build();
+    my $key = $self->_packaging_stage_keys->{zip};
+    my $mode = $self->{_build_mode} // 'release';
+    my $expected = $self->{_mode_artifacts}{$mode}{build}{hash};
     my $version = _trim($self->{iss_app_version}->GetValue);
     die "Enter a version such as 1.0.0.\n" unless $version =~ /\A[0-9]+(?:\.[0-9]+)*\z/;
     my $release = $self->_configured_release_path();
@@ -2528,44 +2553,33 @@ sub _export_portable_zip {
     my $zip_space = (-s $exe) + 16 * 1024 ** 2;
     $self->_warn_about_disk_space('Create Portable ZIP',
         ['ZIP destination', File::Basename::dirname($path), $zip_space]);
+    die "Project changed while choosing ZIP destination. Retry.\n"
+        unless $self->_has_current_build && $self->_packaging_stage_keys->{zip} eq $key;
+    require App::Martha::PortableZip;
     if ($background) {
         my $queue = $self->{_q};
         $self->_packaging_stage_started('zip', 'Creating portable ZIP...');
         return $self->_start_build_worker('Create Portable ZIP', 'ZIP_DONE', sub {
             my ($qref, @zip_args) = @_;
-            _write_portable_zip(@zip_args);
-            $qref->enqueue({ type => 'ZIP_DONE', exit_code => 0, path => $path, stem => $stem });
-        }, $queue, $exe, $filename, $path);
+            my $candidate = App::Martha::PortableZip::stage(@zip_args);
+            $qref->enqueue({ type => 'ZIP_DONE', exit_code => 0, candidate => $candidate, key => $key, stem => $stem });
+        }, $queue, $exe, $filename, $path, $expected);
     }
-    _write_portable_zip($exe, $filename, $path);
-    $self->_record_portable_zip($path, $stem);
-    $self->{_packaging_checks}{zip} = $self->_packaging_stage_keys->{zip};
+    my $candidate = App::Martha::PortableZip::stage($exe, $filename, $path, $expected);
+    $self->_publish_portable_zip($candidate, $key, $stem);
+    $self->{_packaging_checks}{zip} = $key;
+    $self->_persist_verified_results;
+    return $path;
 }
 
-sub _write_portable_zip {
-    my ($exe, $filename, $path) = @_;
-    require Archive::Zip;
-    require File::Temp;
-    require App::Martha::FileOps;
-    my $source_hash=App::Martha::FileOps::fingerprint($exe);
-    die "EXE missing: $exe\n" unless length $source_hash;
-    die "ZIP destination already exists: $path\n" if length App::Martha::FileOps::fingerprint($path);
-    my $dir=File::Temp->newdir('.martha-zip-XXXXXX',DIR=>File::Basename::dirname($path),CLEANUP=>1);
-    my $candidate=File::Spec->catfile("$dir",'candidate.zip');
-    my $payload=File::Spec->catfile("$dir",'verified.exe');
-    my $zip=Archive::Zip->new;
-    $zip->addFile($exe,$filename) or die "Could not add $exe to ZIP.\n";
-    die "Could not write staged ZIP.\n" unless $zip->writeToFileNamed($candidate)==Archive::Zip::AZ_OK();
-    my $check=Archive::Zip->new;
-    die "Cannot read staged ZIP.\n" unless $check->read($candidate)==Archive::Zip::AZ_OK();
-    my @names=$check->memberNames;
-    die "ZIP contains unexpected members.\n" unless @names==1 && $names[0] eq $filename;
-    die "Could not extract staged ZIP for verification.\n" unless $check->extractMember($filename,$payload)==Archive::Zip::AZ_OK();
-    die "ZIP payload or source changed.\n" unless App::Martha::FileOps::fingerprint($payload) eq $source_hash
-        && App::Martha::FileOps::fingerprint($exe) eq $source_hash;
-    undef $check; undef $zip;
-    App::Martha::FileOps::promote($candidate,$path,'');
-
+sub _publish_portable_zip {
+    my ($self, $candidate, $key, $stem) = @_;
+    require App::Martha::PortableZip;
+    my $path = App::Martha::PortableZip::publish($candidate, sub {
+        $self->_has_current_build && $self->_packaging_stage_keys->{zip} eq $key
+    });
+    $self->_record_portable_zip($path, $stem, $key);
+    return $path;
 }
 
 sub _append_io {
@@ -3385,7 +3399,7 @@ sub _drain_worker_queue {
                     $exit ? 'Build failed. See build output.' : 'EXE built. Run EXE is ready.');
                 unless ($exit) {
                     $self->_append_io("[makefile] EXE: $msg->{exe}\n");
-                    $self->_remember_mode_artifacts;
+                    $self->_persist_verified_results;
                 }
                 $self->_refresh_run_makefile_button_state();
                 $self->{_package_operation}{built_this_operation} = 1 if !$exit && $self->{_package_operation};
@@ -3394,16 +3408,14 @@ sub _drain_worker_queue {
             }
             if (($msg->{type} // '') eq 'ZIP_DONE') {
                 if (!$msg->{exit_code}) {
-                    if (($self->{_packaging_start_key} // '') ne $self->_packaging_stage_keys->{zip}
-                            || !$self->_has_current_build) {
+                    unless (eval { $self->_publish_portable_zip($msg->{candidate}, $msg->{key}, $msg->{stem}); 1 }) {
                         $msg->{exit_code} = 1;
-                        $self->_append_io("[zip] Inputs changed. Unverified archive retained: $msg->{path}\n");
-                    } else {
-                        $self->_record_portable_zip($msg->{path}, $msg->{stem});
+                        $self->_append_io("[zip] $@");
                     }
                 }
                 $self->_packaging_stage_finished('zip', $msg->{exit_code},
                     $msg->{exit_code} ? 'Portable ZIP failed. See Output.' : 'Portable ZIP created.');
+                $self->_persist_verified_results unless $msg->{exit_code};
                 if (my $quick = $self->{_quick_package}) {
                     if ($quick->{phase} eq 'zip') {
                         $quick->{zip_ok} = !$msg->{exit_code};
@@ -3502,6 +3514,7 @@ sub _drain_worker_queue {
                 }
                 $self->_packaging_stage_finished('installer', $exit,
                     $exit ? 'Installer build failed. See Output.' : 'Installer built. Run Installer is ready.');
+                $self->_persist_verified_results unless $exit;
                 $self->_stop_package_operation($exit ? 'Installer failed; verified EXE retained.' : 'Requested installer built.', !$exit);
                 next;
             }
@@ -5212,6 +5225,20 @@ sub _apply_project_state {
     }
 }
 
+# Persist verified outcomes without silently saving unrelated project edits.
+sub _persist_verified_results {
+    my ($self) = @_;
+    $self->_remember_mode_artifacts;
+    my $path = $self->{_project_saved_path};
+    return if $self->{_batch_build} || !$path || !$self->{_project_file_hash};
+    unless (($self->{_saved_project_settings} // '') eq $self->_project_settings_signature) {
+        $self->_append_io("[project] Save project to retain updated results and settings.\n");
+        return;
+    }
+    $self->_append_io("[project] Results could not be saved; existing project preserved.\n")
+        unless $self->_save_project_to_path($path);
+}
+
 sub _project_settings_signature {
     my ($self) = @_;
     my $state = $self->_project_state_hash();
@@ -6526,7 +6553,8 @@ sub _quick_package_tick {
         my $installer = $q->{installer_ok} && $snapshot->{compiled} ? $self->{_iss_last_installer_path} : '';
         my $zip = $q->{zip_ok} && $snapshot->{zipped} ? $self->{_zip_path} : '';
         my $saved = $self->_record_first_generated_file;
-        my $complete = $exe && $installer && (!$q->{zip} || $zip) && $saved;
+        my $exe_only = $q->{result} && $q->{result}{completed} && ($q->{result}{endpoint} // '') eq 'exe';
+        my $complete = $exe && ($installer || $exe_only) && (!$q->{zip} || $zip) && $saved;
         my $severity=$complete || $q->{cancelled} ? 'information' : $exe ? 'warning' : 'error';
         $self->{_activity_result}=$complete ? '' : $q->{cancelled} || $exe ? 'waiting' : 'failed';
         my $reason=$q->{reason}//'';
@@ -6534,9 +6562,16 @@ sub _quick_package_tick {
         my $message = ($complete ? 'Packaging complete.' : $q->{cancelled} ? 'Packaging canceled.' : 'Packaging incomplete. Review Output.') .
             (!$complete && length($reason) ? "\n\n$reason" : '') .
             "\n\nProject: $q->{project}\nEXE: ".($exe || 'Not verified in this operation').
-            "\nInstaller: ".($installer || 'Not verified in this operation').
+            "\nInstaller: ".($installer || ($exe_only ? 'Skipped (EXE only selected)' : 'Not verified in this operation')).
             "\nPortable ZIP: ".($zip || ($q->{zip} ? 'Not verified in this operation' : 'Not requested')).
             (!$saved ? "\nProject save could not be verified." : '');
+        if ($complete) {
+            $self->_append_io("[quick] $message\n");
+            $self->SetStatusText($exe_only ? 'Packaging complete (EXE only; installer skipped).' : 'Packaging complete.');
+            delete $self->{_quick_package};
+            $self->_refresh_packaging_dashboard;
+            return;
+        }
         my (@labels, @actions);
         if ($exe) { push @labels, 'Run EXE'; push @actions, sub { $self->run_exe_file }; }
         if ($exe || $installer || $zip) {
@@ -8420,6 +8455,7 @@ sub _installer_art_keys {
     my ($self) = @_;
     return [map { my $path = $self->_branding_effective_asset($_);
         [$_, _packaging_path_key($path), $self->_input_digest($path)] }
+        grep { $_ ne 'desktop_icon' || $self->{iss_chk_desktop_icon}->GetValue }
         qw(app_icon setup_icon start_icon desktop_icon welcome header)];
 }
 
@@ -8775,7 +8811,9 @@ sub compile_iss_file {
         $record->{compiler_hash} = App::Martha::FileOps::fingerprint($iscc);
         die "Missing installer input.\n" unless $record->{script_hash} && (!$managed || $record->{payload_hash}) && $record->{compiler_hash};
         if ($managed) {
-            my @art = grep { length } map { $self->_branding_effective_asset($_) // '' } qw(setup_icon start_icon desktop_icon welcome header);
+            my @art = grep { length } map { $self->_branding_effective_asset($_) // '' }
+                grep { $_ ne 'desktop_icon' || $self->{iss_chk_desktop_icon}->GetValue }
+                qw(setup_icon start_icon desktop_icon welcome header);
             $record->{frozen_script} = App::Martha::Artifacts::freeze_script($iss_path, $current_script);
             $record->{inputs} = App::Martha::Artifacts::capture_inputs($iss_path, $record->{frozen_script}, $record->{payload}, $iscc, @art);
             die "Script changed during staging.\n" unless $record->{inputs}{$iss_path} eq $record->{script_hash}
@@ -9025,7 +9063,7 @@ sub _open_project_from_path {
     $self->_append_io("[project] Loaded: $path\n");
     $self->_check_project_dependencies(-1) if !$already_approved && -f $self->{perl_script_path}->GetValue;
     return 1 if $already_approved;
-    _message_box("Loaded:\n$path", 'Open Project', wxOK | wxICON_INFORMATION, $self);
+    $self->SetStatusText("Loaded $path");
     return 1;
 }
 
