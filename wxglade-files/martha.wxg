@@ -413,7 +413,7 @@
                                             <border>6</border>
                                             <flag>wxLEFT</flag>
                                             <object class="wxButton" name="package_test_exe" base="EditButton">
-                                                <label>Test EXE</label>
+                                                <label>Run EXE</label>
                                             </object>
                                         </object>
                                         <object class="sizeritem">
@@ -438,6 +438,7 @@
                                             <flag>wxLEFT</flag>
                                             <object class="wxButton" name="package_output_folder" base="EditButton">
                                                 <label>Open Output Folder</label>
+                                                <tooltip>Choose an available EXE, ZIP or installer to reveal in Explorer.</tooltip>
                                             </object>
                                         </object>
                                     </object>
@@ -658,7 +659,7 @@
                                                     <border>6</border>
                                                     <flag>wxLEFT</flag>
                                                     <object class="wxButton" name="button_5" base="EditButton">
-                                                        <label>Test EXE</label>
+                                                        <label>Run EXE</label>
                                                         <tooltip>Run the built application.</tooltip>
                                                         <events>
                                                             <handler event="EVT_BUTTON">guarded_project_action</handler>

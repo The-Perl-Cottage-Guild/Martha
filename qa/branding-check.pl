@@ -141,6 +141,12 @@ like($iss,qr/^WizardImageFile=.*input[.]png$/m,'welcome artwork is in the genera
 like($iss,qr/^WizardSmallImageFile=.*input[.]png$/m,'header artwork is in the generated script');
 like($iss,qr/^DisableWelcomePage=no$/m,'welcome page enabled with selected artwork');
 like($iss,qr/^Filename: .*Flags: nowait postinstall skipifsilent$/m,'Finish launch is checked in generated script');
+$frame->{iss_chk_desktop_icon}->SetValue(0);
+my $inactive_key=$frame->_packaging_stage_keys->{installer};
+$frame->{art_desktop_icon}->SetValue("$root/missing.ico");
+is($frame->_packaging_stage_keys->{installer},$inactive_key,'inactive desktop artwork does not invalidate installer');
+$frame->{art_desktop_icon}->SetValue('');
+$frame->{iss_chk_desktop_icon}->SetValue(1);
 my $prior_key=$frame->_packaging_stage_keys->{installer};
 $frame->{art_header}->SetValue('');
 isnt($frame->_packaging_stage_keys->{installer},$prior_key,'branding change invalidates installer fingerprint');

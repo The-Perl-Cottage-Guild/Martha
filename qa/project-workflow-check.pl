@@ -318,6 +318,26 @@ $frame->_reset_project;
         $frame->_quick_package_tick;
     }
     ok(!$frame->{_quick_package},'completion dismisses workflow state');
+    {
+        local *MyFrame::_packaging_snapshot=sub {{build=>[1],compiled=>1,zipped=>1}};
+        local *MyFrame::_built_exe_path=sub {'fixture.exe'};
+        local *MyFrame::_record_first_generated_file=sub {1};
+        local *MyFrame::_refresh_packaging_dashboard=sub {};
+        local *MyFrame::_quick_package_choice=sub { die 'Unexpected success modal' };
+        local $frame->{_iss_last_installer_path}='fixture-setup.exe';
+        local $frame->{_zip_path}='fixture.zip';
+        $frame->{_quick_package}={phase=>'complete',project=>$frame->{_project_saved_path},
+            result=>{completed=>1,endpoint=>'installer'},exe_ok=>1,installer_ok=>1,zip=>1,zip_ok=>1};
+        $frame->_quick_package_tick;
+        ok(!$frame->{_quick_package},'verified success returns without success modal');
+        like($frame->{package_output}->GetValue,qr/\[quick\] Packaging complete/,'success reported in Output');
+        $frame->{_quick_package}={phase=>'complete',project=>$frame->{_project_saved_path},
+            result=>{completed=>1,endpoint=>'exe'},exe_ok=>1,installer_ok=>0,zip=>1,zip_ok=>1};
+        $frame->_quick_package_tick;
+        ok(!$frame->{_quick_package},'agreed EXE-only fallback finishes without modal');
+        like($frame->{package_output}->GetValue,qr/Skipped \(EXE only selected\)/,'skipped installer is explicit');
+    }
+
 }
 
 # Reproduce _49 with a persisted project that lacks both names. The actual
