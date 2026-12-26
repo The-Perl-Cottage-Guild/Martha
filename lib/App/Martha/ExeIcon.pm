@@ -83,6 +83,63 @@ sub _pe_image_end {
     return $end;
 }
 
+# PAR's launcher declares the icon group as the string resource WINEXE.
+# rcedit v2 treats group names as integer IDs, so on this launcher it can
+# add a second group without replacing the one Windows actually extracts.
+# Canonicalize the sole named launcher icon in our private PE copy.
+# Change only the name/ID counts and the entry name, not resource data.
+sub _canonical_launcher_icon_group {
+    my ($bytes) = @_;
+    _pe_image_end($bytes);
+    my $pe = unpack('V', substr($bytes, 60, 4));
+    my ($count, $optional_size) = unpack('vx12v', substr($bytes, $pe + 6, 16));
+    my $opt = $pe + 24;
+    my $magic = unpack('v', substr($bytes, $opt, 2));
+    my $dirs = $magic == 0x10b ? 96 : $magic == 0x20b ? 112 : 0;
+    die "Unsupported PE optional header\n" unless $dirs && $optional_size >= $dirs + 24;
+    my ($rva, $size) = unpack('VV', substr($bytes, $opt + $dirs + 16, 8));
+    return $bytes unless $rva && $size;
+    my $base;
+    for my $i (0 .. $count - 1) {
+        my $section = $opt + $optional_size + 40 * $i;
+        my ($va, $raw_size, $raw) = unpack('VVV', substr($bytes, $section + 12, 12));
+        next unless $rva >= $va && $rva - $va < $raw_size;
+        die "Truncated PE resource section\n" if $size > $raw_size - ($rva - $va);
+        $base = $raw + $rva - $va;
+        last;
+    }
+    die "Invalid PE resource range\n" unless defined($base) && $size >= 16 && $base + $size <= length($bytes);
+    my $entries = sub {
+        my ($offset) = @_;
+        die "Invalid PE resource directory\n" if $offset > $size - 16;
+        my ($named,$ids) = unpack('vv', substr($bytes,$base+$offset+12,4));
+        die "Truncated PE resource entries\n" if ($named+$ids)*8 > $size-$offset-16;
+        return ($named,$ids);
+    };
+    my ($root_named,$root_ids) = $entries->(0);
+    for my $i (0 .. $root_named+$root_ids-1) {
+        my ($type,$child) = unpack('VV',substr($bytes,$base+16+8*$i,8));
+        next unless $type == 14; # RT_GROUP_ICON
+        die "Invalid PE icon group directory\n" unless $child & 0x80000000;
+        my $offset = $child & 0x7fffffff;
+        my ($named,$ids) = $entries->($offset);
+        return $bytes unless $named;
+        die "Cannot safely edit multiple named launcher icon groups\n" unless $named == 1 && !$ids;
+        my $name = unpack('V',substr($bytes,$base+$offset+16,4));
+        die "Invalid named PE icon group\n" unless $name & 0x80000000;
+        my $name_offset = $name & 0x7fffffff;
+        die "Truncated PE icon group name\n" if $name_offset > $size-2;
+        my $length = unpack('v',substr($bytes,$base+$name_offset,2));
+        die "Truncated PE icon group name\n" if 2*$length > $size-$name_offset-2;
+        my @name = unpack('v*',substr($bytes,$base+$name_offset+2,2*$length));
+        die "Unrecognized named launcher icon group\n" unless join('',map {chr} @name) eq 'WINEXE';
+        substr($bytes,$base+$offset+12,4) = pack('vv',0,1);
+        substr($bytes,$base+$offset+16,4) = pack('V',1);
+        return $bytes;
+    }
+    return $bytes;
+}
+
 # PAR::Packer writes ZIP central-directory and local-header offsets from
 # the start of the EXE. If the PE grows, rebase those offsets. The member
 # bytes, CRCs, cache identity and relative PAR trailer are untouched.
@@ -141,7 +198,7 @@ sub apply {
     my $work = tempdir('martha-icon-XXXXXX', DIR => dirname($exe), CLEANUP => 1);
     my $image = "$work/loader.exe";
     open my $shell, '>:raw', $image or die "Write $image: $!\n";
-    print {$shell} substr($packed, 0, $end) or die "Write $image: $!\n";
+    print {$shell} _canonical_launcher_icon_group(substr($packed, 0, $end)) or die "Write $image: $!\n";
     close $shell or die "Close $image: $!\n";
     system { $rcedit } $rcedit, $image, '--set-icon', $ico;
     die "rcedit could not update the application icon (status $?)\n" if $? != 0;

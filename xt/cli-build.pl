@@ -91,6 +91,7 @@ sub qualify_application {
 }
 qualify_application('Hello-Desktop','hello-desktop');
 qualify_application('Field-Notes','field-notes');
+qualify_application('Shift-Clock','shift-clock');
 
 # The installed Wx::Demo launcher exposed a real PAR omission even when Perl's
 # runtime probe finds UNIVERSAL.pm. Exercise the actual shared packing path.

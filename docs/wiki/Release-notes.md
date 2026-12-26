@@ -6,6 +6,7 @@
 - Successful Quick Package and project reopen return directly to the dashboard.
 - Output folder selection distinguishes current and earlier builds, ZIPs and installers.
 - Artifact results persist for clean saved projects; inactive desktop artwork is not an installer input.
+- Correct the PAR launcher's named icon group before resource editing; remove the redundant configuration note to keep more log lines visible.
 
 ## 0.005_48 (import and activity test candidate)
 

@@ -8,6 +8,8 @@ Revision history for App-Martha
     - Remove routine success interruptions; show available output files
       and distinguish current artifacts from earlier files.
     - Improve stage eligibility, startup-mode paths and native qualification.
+    - Correct the named PAR launcher icon resource before editing and reclaim
+      dashboard log space by removing a redundant configuration note.
 
 0.005_52  2026-12-17
     - Normalize saved executable identities on reopen; retain verified builds

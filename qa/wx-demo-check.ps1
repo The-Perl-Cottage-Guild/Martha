@@ -73,16 +73,38 @@ try {
     $null = Run-Checked 'demo-install' $art.installer "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=""$installed""" $relocated 120
     try {
         Assert-Inventory 'demo-installed-list' (Join-Path $installed 'wxperl_demo.exe') $installed
-        # Source display, widget construction, and an asset-dependent demo.
+        # PAR can put its top-level window in a child process. Require the
+        # actual named window from this launch. Capture startup diagnostics.
         foreach ($widget in 'wxButton','wxArtProvider') {
             if ($reference -notcontains $widget) { throw "Missing upstream $widget" }
-            $p = Start-Process -FilePath (Join-Path $installed 'wxperl_demo.exe') -ArgumentList "--show $widget" -WorkingDirectory $installed -PassThru
+            $out = Join-Path $Work "demo-widget-$widget.stdout.txt"
+            $err = Join-Path $Work "demo-widget-$widget.stderr.txt"
+            $p = Start-Process -FilePath (Join-Path $installed 'wxperl_demo.exe') -ArgumentList "--show $widget" -WorkingDirectory $installed -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+            $window = $null
             try {
-                $deadline = (Get-Date).AddSeconds(35)
-                do { Start-Sleep -Milliseconds 250; $p.Refresh() } until ($p.HasExited -or $p.MainWindowTitle -match 'wxPerl demo' -or (Get-Date) -gt $deadline)
-                if ($p.HasExited -or $p.MainWindowTitle -notmatch 'wxPerl demo') { throw "Installed demo $widget did not open its named main window" }
+                $deadline = (Get-Date).AddSeconds(45)
+                do {
+                    Start-Sleep -Milliseconds 250
+                    $p.Refresh()
+                    $ids = @([int]$p.Id)
+                    $processes = @(Get-CimInstance Win32_Process)
+                    do {
+                        $previous = $ids.Count
+                        $ids += @($processes | Where-Object { $ids -contains [int]$_.ParentProcessId -and $ids -notcontains [int]$_.ProcessId } | ForEach-Object { [int]$_.ProcessId })
+                    } while ($ids.Count -gt $previous)
+                    $window = Get-Process -Id $ids -ErrorAction SilentlyContinue |
+                        Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'wxPerl demo' } |
+                        Select-Object -First 1
+                } until ($window -or $p.HasExited -or (Get-Date) -gt $deadline)
+                if (!$window) {
+                    Get-Content -LiteralPath $out -Tail 35 | Write-Host
+                    Get-Content -LiteralPath $err -Tail 35 | Write-Host
+                    throw "Installed demo $widget did not open its named main window (launcher exit: $($p.ExitCode))"
+                }
                 Start-Sleep -Seconds 2
-                if ($p.HasExited -or !$p.CloseMainWindow() -or !$p.WaitForExit(15000) -or $p.ExitCode) { throw "Installed demo $widget did not close normally" }
+                $window.Refresh()
+                if ($window.HasExited -or !$window.CloseMainWindow() -or !$window.WaitForExit(15000) -or $window.ExitCode) { throw "Installed demo $widget did not close normally" }
+                if (!$p.WaitForExit(15000) -or $p.ExitCode) { throw "Installed demo $widget launcher did not exit normally" }
                 Write-Host "Installed demo $widget opened and closed normally"
             } finally {
                 if (!$p.HasExited) { & taskkill.exe /F /T /PID $p.Id }

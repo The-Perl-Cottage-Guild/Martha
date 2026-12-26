@@ -382,14 +382,6 @@
                                 <object class="sizeritem">
                                     <option>0</option>
                                     <border>8</border>
-                                    <flag>wxALL|wxEXPAND</flag>
-                                    <object class="wxStaticText" name="general_helper_note" base="EditStaticText">
-                                        <label>DIST and EXE set the built application path. RELEASE holds the portable ZIP and installer.</label>
-                                    </object>
-                                </object>
-                                <object class="sizeritem">
-                                    <option>0</option>
-                                    <border>8</border>
                                     <flag>wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND</flag>
                                     <object class="wxBoxSizer" name="package_actions" base="EditBoxSizer">
                                         <orient>wxHORIZONTAL</orient>
