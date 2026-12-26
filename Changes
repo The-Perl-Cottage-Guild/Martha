@@ -1,5 +1,11 @@
 Revision history for App-Martha
 
+0.005_54  2026-12-26
+    - Preserve native Windows non-client rendering while keeping classic
+      client controls; restore ordinary resizable frame styles.
+    - Strengthen Windows acceptance checks for native window transitions,
+      inherited and explicitly overridden shortcut icons, and build status.
+
 0.005_53  2026-12-25
     - Stage and verify ZIP archives before publishing; reject changed inputs
       and preserve earlier artifacts. Use the same check in GUI and CLI.

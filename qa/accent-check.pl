@@ -79,8 +79,38 @@ sub capture {
     ok($bitmap->SaveFile($path,Wx::wxBITMAP_TYPE_PNG()), "save $path");
 }
 if ($^O eq 'MSWin32') {
-    is(App::Martha::ClassicControls::theme_flags(), 0,
-        'native process has classic controls enabled');
+    my $flags = App::Martha::ClassicControls::theme_flags();
+    ok($flags & App::Martha::ClassicControls::STAP_ALLOW_NONCLIENT(),
+        'native Windows caption and non-client frame remain themed');
+    ok(!($flags & App::Martha::ClassicControls::STAP_ALLOW_CONTROLS()),
+        'native process has classic client controls enabled');
+    my $style = $frame->GetWindowStyleFlag;
+    for my $flag (Wx::wxCAPTION(), Wx::wxRESIZE_BORDER(), Wx::wxSYSTEM_MENU(),
+                  Wx::wxMINIMIZE_BOX(), Wx::wxMAXIMIZE_BOX(), Wx::wxCLOSE_BOX()) {
+        ok($style & $flag, "native frame retains window style $flag");
+    }
+    require Time::HiRes;
+    my $await = sub {
+        my ($predicate) = @_;
+        my $deadline = Time::HiRes::time() + 3;
+        until ($predicate->() || Time::HiRes::time() >= $deadline) {
+            $app->Yield;
+            Time::HiRes::sleep(0.05);
+        }
+        $app->Yield;
+        return !!$predicate->();
+    };
+    $frame->Maximize(1);
+    ok($await->(sub { $frame->IsMaximized }), 'native frame maximizes');
+    $frame->Maximize(0);
+    ok($await->(sub { !$frame->IsMaximized }), 'native frame restores from maximized');
+    $frame->Iconize(1);
+    ok($await->(sub { $frame->IsIconized }), 'native frame minimizes');
+    $frame->Iconize(0);
+    ok($await->(sub { !$frame->IsIconized }), 'native frame restores from minimized');
+    $frame->Raise;
+    $frame->Layout;
+    $app->Yield;
 }
 ok($frame->{project_quick}->isa('Wx::Button'), 'Quick Package retains native button');
 is($frame->{project_quick}->GetName, 'Quick Package', 'Quick Package retains accessible name');

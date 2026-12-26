@@ -1,5 +1,11 @@
 # Martha release notes
 
+## 0.005_54 (title-bar qualification candidate)
+
+- Keep Windows-native title bar and window controls while retaining classic client controls.
+- Verify normal, maximized, minimized and restored window states; qualify both inherited and explicit shortcut icons.
+- Align build-profile acceptance with the dashboard's Current status.
+
 ## 0.005_53 (workflow candidate)
 
 - ZIP candidates stay private until the verified executable and project inputs are rechecked.

@@ -3,7 +3,7 @@
     <object class="MyFrame" name="frame" base="EditFrame">
         <size>1050, 755</size>
         <title>Martha — a wxPerl GUI Helper for Windows</title>
-        <style>wxCAPTION|wxMINIMIZE_BOX|wxCLOSE_BOX|wxMAXIMIZE_BOX|wxSYSTEM_MENU|wxCLIP_CHILDREN</style>
+        <style>wxCAPTION|wxMINIMIZE_BOX|wxCLOSE_BOX|wxMAXIMIZE_BOX|wxSYSTEM_MENU|wxCLIP_CHILDREN|wxRESIZE_BORDER</style>
         <menubar>1</menubar>
         <object class="wxMenuBar" name="frame_menubar" base="EditMenuBar">
             <menus>

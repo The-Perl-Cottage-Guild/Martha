@@ -133,7 +133,7 @@ sub new {
     $name   = ""                 unless defined $name;
 
     # begin wxGlade: MyFrame::new
-    $style = wxCAPTION|wxCLIP_CHILDREN|wxCLOSE_BOX|wxMAXIMIZE_BOX|wxMINIMIZE_BOX|wxSYSTEM_MENU
+    $style = wxCAPTION|wxCLIP_CHILDREN|wxCLOSE_BOX|wxMAXIMIZE_BOX|wxMINIMIZE_BOX|wxSYSTEM_MENU|wxRESIZE_BORDER
         unless defined $style;
 
     $self = $self->SUPER::new( $parent, $id, $title, $pos, $size, $style, $name );
@@ -9744,7 +9744,7 @@ use strict;
 sub OnInit {
     my( $self ) = shift;
 
-    # Only this Martha process opts out of Windows visual styles. This also
+    # Only this Martha process opts out of client-control visual styles. This also
     # covers controls created later in dialogs; no system-wide theme change.
     require App::Martha::ClassicControls;
     App::Martha::ClassicControls::enable();

@@ -88,6 +88,48 @@ $p = $bitmap.GetPixel([int]($bitmap.Width/2),[int]($bitmap.Height/2))
 if ($p.A -lt 250 -or [Math]::Abs($p.R-$R) -gt 2 -or [Math]::Abs($p.G-$G) -gt 2 -or [Math]::Abs($p.B-$B) -gt 2) { throw "Wrong application EXE icon: $p" }
 Write-Output "Verified NHC EXE icon: $p"
 PS
+my $verify_shortcuts = File::Spec->catfile($workspace, 'verify-nhc-shortcuts.ps1');
+write_text($verify_shortcuts, <<'PS');
+param([string]$Exe,[string]$ExpectedIcon,[string]$Mode)
+$ErrorActionPreference = 'Stop'
+$shell = New-Object -ComObject WScript.Shell
+$programs = [Environment]::GetFolderPath('Programs')
+$desktop = [Environment]::GetFolderPath('DesktopDirectory')
+$start = Join-Path $programs 'NHC Explorer\NHC Explorer.lnk'
+$desk = Join-Path $desktop 'NHC Explorer.lnk'
+if ($Mode -eq 'removed') {
+    if ((Test-Path -LiteralPath $start) -or (Test-Path -LiteralPath $desk)) {
+        throw 'Installed shortcuts survived uninstallation'
+    }
+    Write-Output 'NHC shortcuts removed'
+    exit 0
+}
+foreach ($path in @($start,$desk)) {
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing shortcut: $path" }
+    $link = $shell.CreateShortcut($path)
+    if ([IO.Path]::GetFullPath($link.TargetPath) -ine [IO.Path]::GetFullPath($Exe)) {
+        throw "Wrong shortcut target: $path -> $($link.TargetPath)"
+    }
+    $location = $link.IconLocation.Trim()
+    $iconPath = ''
+    $index = 0
+    if ($location -match '^(.*),\s*(-?\d+)$') {
+        $iconPath = $Matches[1].Trim().Trim('"')
+        $index = [int]$Matches[2]
+    } elseif ($location) {
+        $iconPath = $location.Trim('"')
+    }
+    if ($index -ne 0) { throw "Wrong icon index: $path -> $location" }
+    if ($path -eq $start) {
+        if (!$iconPath -or [IO.Path]::GetFullPath($iconPath) -ine [IO.Path]::GetFullPath($ExpectedIcon)) {
+            throw "Start Menu shortcut did not use its explicit artwork: $location"
+        }
+    } elseif ($iconPath -and [IO.Path]::GetFullPath($iconPath) -ine [IO.Path]::GetFullPath($Exe)) {
+        throw "Desktop shortcut did not inherit executable icon: $location"
+    }
+    Write-Output "Verified shortcut target and icon: $path -> $($link.TargetPath); $location"
+}
+PS
 my $powershell = File::Spec->catfile($ENV{SystemRoot},'System32','WindowsPowerShell','v1.0','powershell.exe');
 sub check_icon {
     my ($exe, @rgb) = @_;
@@ -260,8 +302,11 @@ my $ok = eval {
     print "NHC Explorer retained Perl and DLL discovery paths and PE import evidence.\n";
     $frame->{notebook_1}->SetSelection(2);
     $frame->{iss_chk_launch}->SetValue(1);
+    $frame->{iss_chk_desktop_icon}->SetValue(1);
     $frame->generate_iss_preview;
     my $preview = $frame->_iss_preview_text;
+    die 'Inherited shortcut icons should use the application EXE without copied overrides'
+        if $preview =~ /IconFilename:|DestName: "(?:start|desktop)_icon[.]ico"/;
     die 'NHC installer is missing the Finish-page launch option'
         unless $preview =~ /Flags:[^\r\n]*postinstall[^\r\n]*skipifsilent/ && $preview !~ /Flags:[^\r\n]*postinstall[^\r\n]*unchecked/;
     $frame->{_iss_saved_path} = File::Spec->catfile($root, 'NHC Explorer.iss');
@@ -293,6 +338,7 @@ my $ok = eval {
         }
         if ($round == 4) {
             $frame->{art_app_icon}->SetValue($new_icon);
+            $frame->{art_start_icon}->SetValue($icon);
         }
         $frame->{notebook_1}->SetSelection(0);
         $frame->_sync_derived_fields;
@@ -348,15 +394,19 @@ my $ok = eval {
 
     my $recipient = File::Spec->catdir($workspace, 'Installed NHC Explorer');
     unlink $marker or die "Could not clear startup marker: $!";
-    run_isolated($installer, $isolated, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$recipient");
+    run_isolated($installer, $isolated, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$recipient", '/TASKS=desktopicon');
     die 'Silent NHC installation unexpectedly launched the application' if -f $marker;
     my $installed = File::Spec->catfile($recipient, 'nhc-explorer.exe');
     die 'NHC Explorer was not installed' unless -f $installed;
     check_icon($installed, 23, 171, 93);
     my $shortcut_icon = File::Spec->catfile($recipient, 'branding', 'start_icon.ico');
-    die 'Installed shortcut artwork was not preserved' unless -f $shortcut_icon &&
-        read_text($shortcut_icon) eq read_text($new_icon);
-    print "NHC installed EXE and Start Menu shortcut artwork independently verified\n";
+    die 'Explicit Start Menu shortcut artwork was not preserved' unless -f $shortcut_icon &&
+        read_text($shortcut_icon) eq read_text($icon);
+    die 'Inherited desktop shortcut unexpectedly copied a separate icon'
+        if -e File::Spec->catfile($recipient, 'branding', 'desktop_icon.ico');
+    run_isolated($powershell, $workspace, '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', $verify_shortcuts, $installed, $shortcut_icon, 'installed');
+    print "NHC installed EXE, explicit Start Menu artwork and inherited Desktop icon independently verified\n";
 
     run_isolated($installed, $recipient);
     die 'Installed NHC Explorer did not open without Strawberry Perl'
@@ -364,6 +414,8 @@ my $ok = eval {
     run_isolated(File::Spec->catfile($recipient, 'unins000.exe'), $isolated,
         '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART');
     die 'NHC Explorer remained after uninstall' if -f $installed;
+    run_isolated($powershell, $workspace, '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', $verify_shortcuts, $installed, $shortcut_icon, 'removed');
     print "NHC Explorer passed clean install, launch, and uninstall with Strawberry Perl off PATH\n";
     1;
 };

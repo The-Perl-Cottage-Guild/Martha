@@ -175,7 +175,7 @@ sub click {
     $wait_for->(qr/\[make done\] exit_code=(\d+)/);
     die 'No current console build' unless $frame->_has_current_build();
     $frame->_refresh_packaging_dashboard;
-    die 'New console build not marked complete' unless $frame->{_packaging_controls}{build}[1]->GetLabel =~ /Complete/;
+    die 'New console build not marked complete' unless $frame->{_packaging_controls}{build}[1]->GetLabel =~ /\bCurrent\z/;
     die 'Package App was disabled after build' unless $frame->{package_build_through}->IsEnabled;
     die 'Show console produced a GUI executable' unless MyFrame::_pe_subsystem($frame->_built_exe_path) == 3;
     {
@@ -215,7 +215,7 @@ sub click {
     die 'Saved WXP is not portable' unless $saved->{version} == 9 && $saved->{source_root} eq '.'
         && $saved->{perl_script_path} eq 'app.pl' && $saved->{local_environment_id} eq $profile_id;
     $frame->_switch_build_mode('release');
-    die 'Unbuilt release configuration reports success' if $frame->{_packaging_controls}{build}[1]->GetLabel =~ /Complete|Up to date/;
+    die 'Unbuilt release configuration reports success' if $frame->{_packaging_controls}{build}[1]->GetLabel =~ /Current|Complete|Up to date/;
     die 'Unbuilt release configuration disables Run EXE or Package App'
         unless $frame->{package_test_exe}->IsEnabled && $frame->{package_build_through}->IsEnabled;
     die 'Unbuilt release configuration enables ZIP' if $frame->{package_zip}->IsEnabled;
@@ -237,7 +237,7 @@ sub click {
     $frame->_switch_build_mode('console');
     die 'Console lost the selected profile' unless $frame->_active_environment_key eq $key;
     die 'Switching back lost the existing console build' unless $frame->_has_current_build();
-    die 'Retained console build was not marked complete' unless $frame->{_packaging_controls}{build}[1]->GetLabel =~ /Complete\z/;
+    die 'Retained console build was not marked complete' unless $frame->{_packaging_controls}{build}[1]->GetLabel =~ /\bCurrent\z/;
     {
         my $path = $frame->_built_exe_path;
         my $backup = "$path.saved";
